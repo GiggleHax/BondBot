@@ -68,11 +68,13 @@ describe("noVNC storage shim gate", () => {
     expect(view).toContain("#noVNC_status{display:none!important}");
     expect(view).toContain("#noVNC_control_bar_anchor{display:none!important}");
     expect(view).not.toContain("rk-click-ring");
+    expect(view).not.toContain("data-rakazo-live-badge");
     expect(control).toContain("#noVNC_status{display:none!important}");
     expect(control).not.toContain("noVNC_control_bar_anchor");
+    expect(control).not.toContain("data-rakazo-live-badge");
     expect(control).toContain("data:image/svg+xml");
     expect(control).toContain("rk-click-ring");
-    expect(control).toContain("IN CONTROL");
+    expect(control).toContain("rakazoScreenFps");
   });
 
   it("adds the clipboard bridge only to the interactive stock viewer", () => {

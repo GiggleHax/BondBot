@@ -289,14 +289,42 @@ it("lets a running preview take control on click while keeping full screen on it
   });
   expect(container.querySelector('[data-testid="computer-preview-control"]')).toBeNull();
   expect(container.querySelector<HTMLIFrameElement>("iframe")?.style.pointerEvents).toBe("auto");
+  const preview = container.querySelector('[data-testid="computer-preview"]');
+  const bar = container.querySelector('[data-testid="computer-preview-bar"]');
   expect(container.querySelector('[data-testid="computer-preview-control-ring"]')).not.toBeNull();
   expect(
-    container.querySelector('[data-testid="computer-preview-control-tag"]')?.textContent,
-  ).toContain("You're in control");
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>('[data-testid="computer-preview-release"]')?.click(),
+    preview?.contains(container.querySelector('[data-testid="computer-preview-control-ring"]')),
+  ).toBe(false);
+  const controlTag = container.querySelector('[data-testid="computer-preview-control-tag"]');
+  expect(controlTag?.textContent).toContain("You're in control");
+  expect(bar?.contains(controlTag)).toBe(true);
+  expect(preview?.contains(controlTag)).toBe(false);
+  expect(container.querySelector('[data-testid="computer-preview-release"]')).toBeNull();
+  const releaseBtn = container.querySelector<HTMLButtonElement>(
+    '[data-testid="computer-preview-release-button"]',
   );
+  expect(releaseBtn?.textContent).toContain("Release control");
+  expect(bar?.contains(releaseBtn)).toBe(true);
+  expect(preview?.contains(releaseBtn)).toBe(false);
+  const openBtn = container.querySelector('[data-testid="computer-preview-open"]');
+  expect(bar?.contains(openBtn)).toBe(true);
+  expect(preview?.contains(openBtn)).toBe(false);
+  await act(async () => releaseBtn?.click());
   expect(onRelease).toHaveBeenCalledOnce();
+
+  const frame = container.querySelector("iframe");
+  await act(async () => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { rakazoScreenFps: 30 },
+        source: frame?.contentWindow ?? window,
+      }),
+    );
+  });
+  const fpsBadge = container.querySelector('[data-testid="computer-screen-fps"]');
+  expect(fpsBadge?.textContent).toContain("30 fps");
+  expect(bar?.contains(fpsBadge)).toBe(true);
+  expect(preview?.contains(fpsBadge)).toBe(false);
 });
 
 it("always lets the preview and dedicated button take or release control even when controlHolder is bot", async () => {

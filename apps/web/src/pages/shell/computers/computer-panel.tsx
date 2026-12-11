@@ -6,6 +6,7 @@ import { BotAvatar, Button } from "@rakazo/ui-web";
 import { HardDrive, Loader2, Maximize2, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { ComputersUnavailableHint } from "../../../components/computers/ComputersUnavailableHint";
+import { ScreenFpsBadge, useScreenFps } from "../../../components/computers/ScreenFpsBadge";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { screenFrames, screenIframeSandbox } from "../../../lib/computers/computer-screen";
 import { DesktopKindEmptyState, resolveOwnedComputerScreen } from "./computer-view";
@@ -131,6 +132,21 @@ function ComputerPreview({
     !showComputerRecoveryHint &&
     !runsOnUserMachine(computer) &&
     (!computer || computer.state === "stopped" || computer.state === "suspended");
+  const canOpen = !computerScreenError && !showingRecoveryHint;
+  const showingScreen = Boolean(
+    !idle &&
+      !computerOpen &&
+      !shownAbove &&
+      !runsOnUserMachine(computer) &&
+      computer?.state === "running" &&
+      embeddedScreenUrl &&
+      !computerScreenError,
+  );
+  const { fps, ref: trackedFrameRef } = useScreenFps({
+    active: showingScreen,
+    screenUrl: embeddedScreenUrl,
+    externalRef: screenFrameRef,
+  });
   if (idle) {
     return (
       <div
@@ -159,143 +175,135 @@ function ComputerPreview({
       </div>
     );
   }
-  const canOpen = !computerScreenError && !showingRecoveryHint;
-  const showingScreen = Boolean(
-    !computerOpen &&
-      !shownAbove &&
-      !runsOnUserMachine(computer) &&
-      computer?.state === "running" &&
-      embeddedScreenUrl &&
-      !computerScreenError,
-  );
   const controlling = Boolean(hasControl && showingScreen);
   const taking = Boolean(takingControl && showingScreen && !controlling);
   // Always allow grabbing control straight from the preview; backend takeover safely pauses any active run.
   const canControlOnClick = Boolean(onTakeControl && showingScreen && !controlling && !taking);
+  const showFooter = Boolean(
+    canOpen || (showingScreen && (controlling || taking || onTakeControl || fps !== null)),
+  );
   return (
     <div>
-      <div
-        data-testid="computer-preview"
-        data-state={
-          computer?.state === "running" && !runsOnUserMachine(computer) ? "running" : undefined
-        }
-        className={`group relative rounded-xl bg-muted/50 ${
-          showingRecoveryHint ? "" : "aspect-[16/10] overflow-hidden"
-        }`}
-      >
-        {computerOpen ? (
-          <div className="grid h-full place-items-center text-body text-muted-foreground/80">
-            <Trans>Open in full window</Trans>
-          </div>
-        ) : shownAbove ? (
-          // A second frame of one screen would spend a sign-in link that only works once.
-          <div className="grid h-full place-items-center text-body text-muted-foreground/80">
-            <Trans>Shown above chat</Trans>
-          </div>
-        ) : runsOnUserMachine(computer) ? (
-          <DesktopKindEmptyState className="grid h-full place-items-center px-6 text-center text-body text-muted-foreground/80" />
-        ) : computer?.state === "running" && embeddedScreenUrl && !computerScreenError ? (
-          screenFrames(screenFrameKey, embeddedScreenUrl, heldScreen).map((frame) => (
-            <iframe
-              key={frame.key}
-              title={frame.held ? undefined : t`Bot screen preview`}
-              aria-hidden={frame.held || undefined}
-              tabIndex={-1}
-              ref={frame.held ? undefined : screenFrameRef}
-              src={frame.url}
-              sandbox={screenIframeSandbox(frame.url)}
-              className={`h-full w-full border-0 bg-black ${frame.held ? "absolute inset-0 z-[2]" : "relative z-[1]"}`}
-              allow="clipboard-read; clipboard-write"
-              style={{ pointerEvents: !frame.held && controlling ? "auto" : "none" }}
-            />
-          ))
-        ) : (
-          <div className="grid h-full place-items-center px-6 text-center text-body text-muted-foreground/80">
-            {computerScreenError ??
-              (showComputerRecoveryHint ? (
-                <ComputersUnavailableHint
-                  sandboxProvider={sandboxProvider}
-                  onRecovered={onRecovered}
-                  onRecoveryDismissed={onRecoveryDismissed}
-                  onOpenComputerSettings={onOpenComputerSettings}
-                />
-              ) : (
-                (computerBooting ?? computerPreviewPlaceholder(computer?.state, booting))
-              ))}
-          </div>
-        )}
-        {controlling ? (
-          <>
-            <div
-              aria-hidden="true"
-              data-testid="computer-preview-control-ring"
-              className="pointer-events-none absolute inset-0 z-[5] rounded-[inherit] ring-2 ring-inset ring-emerald-400/80"
-            />
-            <div
-              data-testid="computer-preview-control-tag"
-              // off-scale: tag over the screen preview.
-              className="absolute bottom-2 start-2 z-10 flex items-center gap-2 rounded-full bg-black/70 py-1 pe-1 ps-2.5 text-caption text-white ring-1 ring-white/20"
-            >
-              <span
-                aria-hidden="true"
-                className="size-[7px] rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)]"
-              />
-              You&apos;re in control
-              {onRelease ? (
-                <button
-                  type="button"
-                  data-testid="computer-preview-release"
-                  onClick={onRelease}
-                  className="rounded-full bg-white/20 px-2 py-0.5 font-semibold hover:bg-white/30"
-                >
-                  Release
-                </button>
-              ) : null}
+      <div className="relative rounded-xl">
+        <div
+          data-testid="computer-preview"
+          data-state={
+            computer?.state === "running" && !runsOnUserMachine(computer) ? "running" : undefined
+          }
+          className={`group relative rounded-xl bg-muted/50 ${
+            showingRecoveryHint ? "" : "aspect-[16/10] overflow-hidden"
+          }`}
+        >
+          {computerOpen ? (
+            <div className="grid h-full place-items-center text-body text-muted-foreground/80">
+              <Trans>Open in full window</Trans>
             </div>
-          </>
+          ) : shownAbove ? (
+            // A second frame of one screen would spend a sign-in link that only works once.
+            <div className="grid h-full place-items-center text-body text-muted-foreground/80">
+              <Trans>Shown above chat</Trans>
+            </div>
+          ) : runsOnUserMachine(computer) ? (
+            <DesktopKindEmptyState className="grid h-full place-items-center px-6 text-center text-body text-muted-foreground/80" />
+          ) : computer?.state === "running" && embeddedScreenUrl && !computerScreenError ? (
+            screenFrames(screenFrameKey, embeddedScreenUrl, heldScreen).map((frame) => (
+              <iframe
+                key={frame.key}
+                title={frame.held ? undefined : t`Bot screen preview`}
+                aria-hidden={frame.held || undefined}
+                tabIndex={-1}
+                ref={frame.held ? undefined : trackedFrameRef}
+                src={frame.url}
+                sandbox={screenIframeSandbox(frame.url)}
+                className={`h-full w-full border-0 bg-black ${frame.held ? "absolute inset-0 z-[2]" : "relative z-[1]"}`}
+                allow="clipboard-read; clipboard-write"
+                style={{ pointerEvents: !frame.held && controlling ? "auto" : "none" }}
+              />
+            ))
+          ) : (
+            <div className="grid h-full place-items-center px-6 text-center text-body text-muted-foreground/80">
+              {computerScreenError ??
+                (showComputerRecoveryHint ? (
+                  <ComputersUnavailableHint
+                    sandboxProvider={sandboxProvider}
+                    onRecovered={onRecovered}
+                    onRecoveryDismissed={onRecoveryDismissed}
+                    onOpenComputerSettings={onOpenComputerSettings}
+                  />
+                ) : (
+                  (computerBooting ?? computerPreviewPlaceholder(computer?.state, booting))
+                ))}
+            </div>
+          )}
+          {canControlOnClick ? (
+            <button
+              type="button"
+              data-testid="computer-preview-control"
+              aria-label="Take control of computer"
+              title="Click to take control"
+              onClick={onTakeControl}
+              className="absolute inset-0 z-[5] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <span className="sr-only">Click to take control</span>
+            </button>
+          ) : null}
+        </div>
+        {controlling ? (
+          <div
+            aria-hidden="true"
+            data-testid="computer-preview-control-ring"
+            className="pointer-events-none absolute -inset-[2px] rounded-[14px] ring-2 ring-emerald-400/80"
+          />
         ) : null}
-        {taking ? (
-          <div className="pointer-events-none absolute inset-x-0 bottom-2 z-[5] flex justify-center">
-            {/* off-scale: tag over the screen preview. */}
-            <span className="rounded-full bg-black/75 px-3 py-1 text-caption font-medium text-white shadow-sm ring-1 ring-white/20">
-              Taking control…
-            </span>
-          </div>
-        ) : null}
-        {canControlOnClick ? (
-          <button
-            type="button"
-            data-testid="computer-preview-control"
-            aria-label="Take control of computer"
-            onClick={onTakeControl}
-            className="group/preview absolute inset-0 z-[5] flex cursor-pointer items-end justify-start p-2 outline-none transition-all hover:bg-black/15 hover:ring-2 hover:ring-inset hover:ring-emerald-400/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          >
-            {/* off-scale: hint over the screen preview. */}
-            <span className="pointer-events-none rounded-full bg-black/75 px-3 py-1 text-caption font-medium text-white opacity-0 shadow-sm ring-1 ring-emerald-400/50 transition-opacity group-hover/preview:opacity-100 group-focus-visible/preview:opacity-100">
-              Click to take control
-            </span>
-          </button>
-        ) : null}
-        {showingScreen && (onTakeControl || (controlling && onRelease)) ? (
-          <div className="absolute bottom-2 end-2 z-10">
+      </div>
+      {showFooter ? (
+        <div
+          data-testid="computer-preview-bar"
+          className="mt-2 flex flex-wrap items-center justify-between gap-2"
+        >
+          <div className="flex min-w-0 items-center gap-2">
             {controlling ? (
-              onRelease ? (
-                <button
-                  type="button"
-                  data-testid="computer-preview-release-button"
-                  onClick={onRelease}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-full bg-black/75 px-3 text-caption font-medium text-white shadow-sm ring-1 ring-white/20 backdrop-blur-sm transition-colors hover:bg-black/90"
-                >
-                  <Trans>Release control</Trans>
-                </button>
-              ) : null
-            ) : onTakeControl ? (
-              <button
+              <span
+                data-testid="computer-preview-control-tag"
+                className="inline-flex items-center gap-1.5 text-caption font-medium text-foreground"
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-[7px] rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)]"
+                />
+                You&apos;re in control
+              </span>
+            ) : taking ? (
+              <span className="inline-flex items-center gap-1.5 text-caption font-medium text-muted-foreground">
+                <Loader2
+                  size={12}
+                  className="animate-spin motion-reduce:animate-none"
+                  aria-hidden
+                />
+                <Trans>Taking control…</Trans>
+              </span>
+            ) : null}
+            {showingScreen ? <ScreenFpsBadge fps={fps} /> : null}
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            {showingScreen && controlling && onRelease ? (
+              <Button
                 type="button"
+                variant="outline"
+                size="xs"
+                data-testid="computer-preview-release-button"
+                onClick={onRelease}
+              >
+                <Trans>Release control</Trans>
+              </Button>
+            ) : showingScreen && !controlling && onTakeControl ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
                 data-testid="computer-preview-take-control-button"
                 disabled={taking}
                 onClick={onTakeControl}
-                className="inline-flex h-7 items-center gap-1.5 rounded-full bg-black/75 px-3 text-caption font-medium text-white shadow-sm ring-1 ring-white/20 backdrop-blur-sm transition-colors hover:bg-black/90 disabled:opacity-60"
               >
                 {taking ? (
                   <>
@@ -309,24 +317,24 @@ function ComputerPreview({
                 ) : (
                   <Trans>Take control</Trans>
                 )}
-              </button>
+              </Button>
+            ) : null}
+            {canOpen ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                data-testid="computer-preview-open"
+                aria-label="Full screen"
+                title="Full screen"
+                onClick={onOpen}
+              >
+                <Maximize2 strokeWidth={1.9} aria-hidden />
+              </Button>
             ) : null}
           </div>
-        ) : null}
-        {canOpen ? (
-          <Button
-            variant="floating"
-            size="icon-sm"
-            data-testid="computer-preview-open"
-            className="absolute end-2 top-2 z-10"
-            aria-label="Full screen"
-            title="Full screen"
-            onClick={onOpen}
-          >
-            <Maximize2 strokeWidth={1.9} aria-hidden />
-          </Button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }
