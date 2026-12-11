@@ -1,7 +1,12 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useTypedText } from "@rakazo/chat-ui/hooks";
-import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
+import {
+  ChatMarkdown,
+  ChatReasoningMarkdown,
+  LinkifiedText,
+  withBlockMentions,
+} from "@rakazo/chat-ui/web";
 import type {
   BotAvatarSet,
   ComputerReleaseReason,
@@ -1014,9 +1019,9 @@ function ReasoningBlock({ reasoning, live = false }: { reasoning: string; live?:
           ref={box}
           dir="auto"
           data-chat-part-body
-          className="mt-0.5 max-h-[50vh] overflow-y-auto whitespace-pre-wrap border-s-2 border-border ps-3 text-body-sm leading-relaxed text-muted-foreground"
+          className="mt-0.5 max-h-[50vh] overflow-y-auto border-s-2 border-border ps-3 text-body-sm leading-relaxed text-muted-foreground"
         >
-          {shown}
+          <ChatReasoningMarkdown>{shown}</ChatReasoningMarkdown>
         </div>
       ) : null}
       <CopyTextFallback

@@ -858,6 +858,31 @@ function splitSource(text: string, previous: SplitSource | undefined): SplitSour
   };
 }
 
+const reasoningComponents: Components = {
+  a: ({ children }) => children,
+  img: ({ alt }) => alt,
+};
+
+export const ChatReasoningMarkdown = memo(function ChatReasoningMarkdown({
+  children,
+}: {
+  children: string;
+}) {
+  return (
+    <div className="rk-chat-markdown">
+      <PlainTextOnFailure text={children}>
+        <ReactMarkdown
+          components={reasoningComponents}
+          remarkPlugins={[remarkGfm, remarkBreaks]}
+          skipHtml
+        >
+          {children}
+        </ReactMarkdown>
+      </PlainTextOnFailure>
+    </div>
+  );
+});
+
 export const ChatMarkdown = memo(function ChatMarkdown({
   children,
   streaming = false,
