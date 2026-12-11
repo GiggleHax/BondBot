@@ -17,6 +17,7 @@ import {
 import type { Logger } from "@rakazo/logging";
 import { bestEffort } from "@rakazo/logging";
 import type { Hono } from "hono";
+import { bondbotImages } from "./bondbot-images.js";
 import type { StepProgress } from "./bondbot-progress.js";
 import { buildProgressReader, gitProgressReader } from "./bondbot-progress.js";
 import type { UpdaterCommandRunner } from "./index.js";
@@ -255,6 +256,10 @@ export function mountBondbotRoutes(
     }
 
     const targetVersion = latestUiVersion ?? latestApiVersion;
+    const mostRecentAttempt = latestUiVersion !== null ? job.targetUiVersion : job.targetApiVersion;
+    if (job.phase === "failed" && mostRecentAttempt === targetVersion) {
+      return { started: false, targetVersion, reason: "previous-attempt-failed" };
+    }
     deps.logger?.info("detected newer BondBot release on GitHub; starting background update", {
       "bondbot.target_version": targetVersion,
     });
@@ -277,32 +282,41 @@ export function mountBondbotRoutes(
           );
         }
 
-        await syncSourceCheckout(sourceDir);
+        const expectedVersion = job.targetUiVersion;
+        await syncSourceCheckout(sourceDir, expectedVersion);
 
-        const [shortSha, targetVersions] = await Promise.all([
+        const [sha, targetVersions] = await Promise.all([
           readHeadSha(sourceDir),
           readCheckoutVersions(sourceDir),
         ]);
-        const targetUiVersion = targetVersions.uiVersion ?? job.targetUiVersion;
-        const targetApiVersion = targetVersions.apiVersion;
-
-        const downgradeError = describeDowngrade(beforeVersions, {
-          uiVersion: targetUiVersion,
-          apiVersion: targetApiVersion,
-        });
-        if (downgradeError) {
+        const { uiVersion: targetUiVersion, apiVersion: targetApiVersion } = targetVersions;
+        const sourceError =
+          describeDowngrade(beforeVersions, targetVersions) ??
+          (expectedVersion &&
+          targetUiVersion !== expectedVersion &&
+          targetApiVersion !== expectedVersion
+            ? `The fetched source does not contain BondBot v${expectedVersion}. Check for updates again.`
+            : null);
+        if (sourceError) {
           if (beforeHead) {
             await bestEffort(
-              "restore pre-downgrade checkout",
+              "restore previous build checkout",
               deps.run("git", ["reset", "--hard", beforeHead], {
                 cwd: sourceDir,
                 timeoutMs: 30_000,
               }),
             );
           }
-          throw new UpdateFailure(downgradeError, "");
+          throw new UpdateFailure(sourceError, "");
+        }
+        if (!sha || !targetUiVersion || !targetApiVersion) {
+          throw new UpdateFailure(
+            "Could not identify the BondBot source revision and versions.",
+            "",
+          );
         }
 
+        const shortSha = sha.slice(0, 10);
         job = {
           ...job,
           targetCommit: shortSha,
@@ -316,6 +330,44 @@ export function mountBondbotRoutes(
         const imageRef = `${imageRepo}:${tagState.currentTag}`;
         const backupRef = `${imageRepo}:pre-bondbot-update`;
 
+        const composeEnv = { COMPOSE_PROJECT_NAME: deps.config.projectName };
+        const composeArgs = [
+          "compose",
+          "--project-directory",
+          deps.config.deployDir,
+          "-p",
+          deps.config.projectName,
+          "--env-file",
+          deps.config.envFile,
+          ...deps.composeTarget.composeFiles.flatMap((file) => ["--file", file]),
+        ];
+        const images = bondbotImages({
+          run: deps.run,
+          cwd: deps.config.deployDir,
+          composeArgs,
+          env: composeEnv,
+        });
+        const versionSuffix = `-v${targetUiVersion.replace(/[^0-9A-Za-z]/g, "")}`;
+        const gitShaArg = `${sha}${versionSuffix}`;
+        const runningImage = await images.running();
+        const runningRevision = runningImage ? await images.revision(runningImage) : null;
+        if (
+          runningRevision === gitShaArg ||
+          runningRevision === sha ||
+          runningRevision === `${shortSha}${versionSuffix}` ||
+          runningRevision === shortSha
+        ) {
+          job = {
+            ...job,
+            running: false,
+            phase: "succeeded",
+            progress: 100,
+            message: `BondBot v${targetUiVersion} is already installed.`,
+            finishedAt: new Date().toISOString(),
+          };
+          return;
+        }
+
         job = {
           ...job,
           phase: "building",
@@ -323,24 +375,29 @@ export function mountBondbotRoutes(
           detail: null,
           downloadedBytes: undefined,
           bytesPerSecond: undefined,
-          message: targetUiVersion
-            ? `Building BondBot v${targetUiVersion}...`
-            : "Building BondBot image...",
+          message: `Building BondBot v${targetUiVersion}...`,
         };
 
         // Preserve the running image tag for manual rollback if build succeeds and something breaks later.
         const backup = await bestEffort(
           "tag previous BondBot image",
-          deps.run("docker", ["tag", imageRef, backupRef], {
+          deps.run("docker", ["tag", runningImage ?? imageRef, backupRef], {
             cwd: deps.config.deployDir,
             timeoutMs: 30_000,
           }),
         );
 
-        const versionSuffix = targetUiVersion
-          ? `-v${targetUiVersion.replace(/[^0-9A-Za-z]/g, "")}`
-          : "";
-        const gitShaArg = `${shortSha ?? "unknown"}${versionSuffix}`;
+        async function restoreImageTag() {
+          if (!backup?.ok) return;
+          await bestEffort(
+            "restore previous BondBot image tag",
+            deps.run("docker", ["tag", backupRef, imageRef], {
+              cwd: deps.config.deployDir,
+              timeoutMs: 30_000,
+            }),
+          );
+        }
+
         const buildResult = await deps.run(
           "docker",
           [
@@ -373,16 +430,14 @@ export function mountBondbotRoutes(
           message: "Running database migrations...",
         };
 
-        const composeEnv = { COMPOSE_PROJECT_NAME: deps.config.projectName };
+        const builtImage = await images.tagged(imageRef);
+        if (!builtImage || (await images.revision(builtImage)) !== gitShaArg) {
+          await restoreImageTag();
+          throw new UpdateFailure("Could not verify the newly built BondBot image revision.", "");
+        }
+
         const migrateArgs = [
-          "compose",
-          "--project-directory",
-          deps.config.deployDir,
-          "-p",
-          deps.config.projectName,
-          "--env-file",
-          deps.config.envFile,
-          ...deps.composeTarget.composeFiles.flatMap((file) => ["--file", file]),
+          ...composeArgs,
           "run",
           "--rm",
           "--no-deps",
@@ -398,15 +453,7 @@ export function mountBondbotRoutes(
         if (!migrateResult.ok) {
           // Nothing was restarted, so the tag goes back to the image still running. A restart then
           // keeps the working build, and the next attempt backs that build up, not the failed one.
-          if (backup?.ok) {
-            await bestEffort(
-              "restore previous BondBot image tag",
-              deps.run("docker", ["tag", backupRef, imageRef], {
-                cwd: deps.config.deployDir,
-                timeoutMs: 30_000,
-              }),
-            );
-          }
+          await restoreImageTag();
           throw new UpdateFailure("Database migration failed.", migrateResult.output);
         }
 
@@ -438,13 +485,19 @@ export function mountBondbotRoutes(
         if (!upResult.ok) {
           throw new UpdateFailure("Service recreate failed.", upResult.output);
         }
+        if ((await images.running()) !== builtImage) {
+          throw new UpdateFailure(
+            "Running BondBot API and web did not switch to the built image.",
+            upResult.output,
+          );
+        }
 
         job = {
           ...job,
           running: false,
           phase: "succeeded",
           progress: 100,
-          message: targetUiVersion ? `Updated to BondBot v${targetUiVersion}.` : "Update complete.",
+          message: `Updated to BondBot v${targetUiVersion}.`,
           finishedAt: new Date().toISOString(),
           logTail: outputTail(upResult.output),
         };
@@ -473,46 +526,34 @@ export function mountBondbotRoutes(
     }
   }
 
-  async function syncSourceCheckout(sourceDir: string) {
+  async function syncSourceCheckout(sourceDir: string, expectedVersion: string | null) {
     job = {
       ...job,
       phase: "downloading",
       progress: 5,
-      message: "Downloading latest BondBot code from GitHub...",
+      message: "Downloading BondBot code from GitHub...",
     };
-    const onOutput = gitProgressReader(liveProgress(5, 20));
+    const options = {
+      cwd: sourceDir,
+      timeoutMs: CLONE_TIMEOUT_MS,
+      onOutput: gitProgressReader(liveProgress(5, 20)),
+    };
 
-    const hasRepo = await pathExists(path.join(sourceDir, ".git"));
-    if (!hasRepo) {
+    if (!(await pathExists(path.join(sourceDir, ".git")))) {
       await mkdir(sourceDir, { recursive: true });
-      const clone = await deps.run(
-        "git",
-        [
-          "clone",
-          "--progress",
-          "--depth",
-          "1",
-          "--branch",
-          BONDBOT_GITHUB_BRANCH,
-          "--single-branch",
-          BONDBOT_GIT_URL,
-          sourceDir,
-        ],
-        { cwd: deps.config.deployDir, timeoutMs: CLONE_TIMEOUT_MS, onOutput },
-      );
-      if (!clone.ok) {
-        throw new UpdateFailure("Could not clone BondBot from GitHub.", clone.output);
-      }
-      return;
+      const init = await deps.run("git", ["init"], options);
+      if (!init.ok)
+        throw new UpdateFailure("Could not create the BondBot build checkout.", init.output);
     }
 
-    const fetch = await deps.run(
-      "git",
-      ["fetch", "--progress", "--depth", "1", BONDBOT_GIT_URL, BONDBOT_GITHUB_BRANCH],
-      { cwd: sourceDir, timeoutMs: CLONE_TIMEOUT_MS, onOutput },
-    );
-    if (!fetch.ok) {
-      throw new UpdateFailure("Could not fetch latest changes from GitHub.", fetch.output);
+    const fetchRef = (ref: string) =>
+      deps.run("git", ["fetch", "--progress", "--depth", "1", BONDBOT_GIT_URL, ref], options);
+    const release = expectedVersion ? await fetchRef(`refs/tags/v${expectedVersion}`) : null;
+    if (!release?.ok) {
+      // Main can advertise a version before its release workflow creates the tag.
+      const branch = await fetchRef(`refs/heads/${BONDBOT_GITHUB_BRANCH}`);
+      if (!branch.ok)
+        throw new UpdateFailure("Could not fetch BondBot from GitHub.", branch.output);
     }
 
     const reset = await deps.run("git", ["reset", "--hard", "FETCH_HEAD"], {
@@ -525,7 +566,7 @@ export function mountBondbotRoutes(
   }
 
   async function readHeadSha(sourceDir: string): Promise<string | null> {
-    const rev = await deps.run("git", ["rev-parse", "--short=10", "HEAD"], {
+    const rev = await deps.run("git", ["rev-parse", "--verify", "HEAD"], {
       cwd: sourceDir,
       timeoutMs: 10_000,
     });
