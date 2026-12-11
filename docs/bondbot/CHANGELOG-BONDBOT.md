@@ -3,6 +3,32 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.28.2 / 1.30.2 (2026-12-11)  VPN Prompt Buttons & Quieter Upstream Notice
+
+- **VPN prompt**: the choice between giving one bot its own computer and applying to the whole Team Computer no longer spills text out of its buttons. The labels are shorter and wrap when a bot name is long.
+- **Rakazo base notice**: it now appears only when upstream is 1,000 or more commits ahead. A new upstream version number on its own no longer raises it, and a dismissed notice returns only after another 1,000 commits.
+
+## v0.28.1 / 1.30.1 (2026-12-11)  Fewer Sidebar Buttons
+
+- **Sidebar**: removed the bell (Approvals Inbox) button from the top of the sidebar. Approval requests still appear in each bot's chat, and Mission Control still shows which bots need you.
+
+## v0.28.0 / 1.30.0 (2026-12-11)  Smoother Streaming & Default Working Habits
+
+- **Streaming draws far less**: a reply streaming in no longer redraws every message in the chat for each chunk. In the nightly benchmark, work per streamed chunk drops from about 42 ms to 15 ms and long stalls while streaming go from 37 to none.
+- **No stalled sentence ends**: text held back by batching is sent as soon as the model pauses, so the end of a sentence no longer waits for the next tool call. The last word reaches the screen in about half the time.
+- **Typing effect keeps up**: a streamed chunk now appears in one step instead of trailing behind the stream. A reply that arrives all at once still types in.
+- **Shorter finish check**: the check after a turn waits at most 8 seconds instead of 20 (`RAKAZO_FINISH_CHECK_TIMEOUT_MS` still overrides it), and its log line records how long it took.
+- **Default working habits**: every bot now gets a short built-in paragraph: try before saying it cannot, do the task rather than describe it, look up independent things together, reach unlisted tools through `find_tool`, match effort to the request, and mention what the user will care about. Bots also say they run on BondBot.
+
+## v0.27.2 / 1.29.2 (2026-12-10)  Upstream Rakazo 0.24 Sync & Audit Fixes
+
+- **Upstream Rakazo sync**: merged upstream Rakazo `main` up to `c7d372a1e` (desktop 0.24.0, 240 commits past the previous base), including per-bot browser egress routing, organization allowed domains, approval-period tracking for host computer access, and moving the followed-stream helper into `@rakazo/core`. BondBot's model/thinking controls, reasoning capture, VPN Kill Switch and plain-string UI rules are kept.
+- **Bots**: the per-call wrap-up guard that stops a turn at its tool-call budget works again (parallel calls could overshoot it).
+- **VPN**: a Kill Switch lock set without a profile now survives a VPN manager restart; a tunnel is marked blocked only after 3 failed checks in a row again; a changed tunnel no longer reuses its old probe result; supervisor `/vpn/*` request bodies are size-capped.
+- **Permissions & privacy**: only people who can change a bot's settings can switch, rotate or unlock its VPN; VPN switch prompts are claimed before the host changes; raw supervisor and database errors are no longer shown to members; fleet and voice-note responses are not cached; **Stop all** no longer fails when another member has a private chat running.
+- **Voice notes**: finishing the same upload twice no longer transcribes it twice; a keyboard push-to-talk hold of 350-499 ms no longer leaves the microphone recording.
+- **Desktop**: Local Host Bridge folder grants are cleared when the app switches to another server.
+
 ## v0.27.0 / 1.29.0 (2026-12-08)  Bots Finish the Job, Live Updates & Finish Check
 
 - **Bots keep going**: bots now finish the whole request instead of stopping partway to ask "shall I continue?", try a genuinely different approach when a step fails, and put predictable steps into one `browser_act`, `computer_act` or shell call. A bot that keeps repeating a call that does not fail gets a nudge to change course before the loop guard stops it.

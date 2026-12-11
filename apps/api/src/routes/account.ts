@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
   changeUserTimezone,
   createReleaseFreshness,
@@ -9,6 +10,7 @@ import {
   incomingCallThreadWhere,
   isAutoReviewCheckerConfigured,
   loadUserIncomingCalls,
+  mainProviderReviewModel,
   meetingCalendarScope,
   nativeCalendarScope,
   PushSessionEndedError,
@@ -56,6 +58,7 @@ import {
   saveApprovalRule,
   saveAutoReviewPreference,
   selectVoicePreference,
+  signedOutAccessChangesScope,
   vaultChangesScope,
   voicePreferenceTarget,
   withTransactionRetry,
@@ -108,9 +111,11 @@ export function accountRoutes(ctx: RouterContext) {
       get: authed.signedOutAccess.get.handler(({ context }) =>
         getSignedOutAccess(deps, context.actor.userId),
       ),
-      update: authed.signedOutAccess.update.handler(({ context, input }) =>
-        updateSignedOutAccess(deps, context.actor.userId, input),
-      ),
+      update: authed.signedOutAccess.update.handler(async ({ context, input }) => {
+        const saved = await updateSignedOutAccess(deps, context.actor.userId, input);
+        void deps.events.publishSpaceChange?.(signedOutAccessChangesScope, "signedOutAccess");
+        return saved;
+      }),
     },
     releaseFreshness: authed.releaseFreshness.handler(async ({ context }) => {
       await requireAdmin(deps, context.actor.userId);
@@ -526,6 +531,7 @@ export function accountRoutes(ctx: RouterContext) {
             | "deviceWork"
             | "pages"
             | "deploymentModel"
+            | "signedOutAccess"
             | "preferences"
             | "vault",
         ): AsyncGenerator<{ spaceChange: SpaceChangeKind }> {
@@ -543,6 +549,8 @@ export function accountRoutes(ctx: RouterContext) {
             scope = pageChangesScope(userId);
           } else if (special === "deploymentModel") {
             scope = deploymentModelChangesScope;
+          } else if (special === "signedOutAccess") {
+            scope = signedOutAccessChangesScope;
           } else if (special === "preferences") {
             scope = accountPreferencesChangesScope(userId);
           } else if (special === "vault") {
@@ -562,6 +570,7 @@ export function accountRoutes(ctx: RouterContext) {
                     spaceChange !== "deviceWork" &&
                     spaceChange !== "pages" &&
                     spaceChange !== "deploymentModel" &&
+                    spaceChange !== "signedOutAccess" &&
                     spaceChange !== "preferences" &&
                     spaceChange !== "vault"
               )
@@ -595,6 +604,7 @@ export function accountRoutes(ctx: RouterContext) {
             ...(context.nativeSessionId ? [spaceChanges(signal, "deviceWork")] : []),
             spaceChanges(signal, "pages"),
             spaceChanges(signal, "deploymentModel"),
+            spaceChanges(signal, "signedOutAccess"),
             spaceChanges(signal, "preferences"),
             // Only provider logins change the vault behind the person's back.
             ...(credentialProviderOriginsFor(userId).length ? [spaceChanges(signal, "vault")] : []),
@@ -893,6 +903,19 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
       ? { provider: deploymentChecker.provider, model: deploymentChecker.modelId }
       : undefined,
   });
+  // Without a member's own reviewer, runs check with the small model of their main provider.
+  const mainProviderReviewerAvailable = async () =>
+    role.primarySource !== "member" &&
+    Boolean(
+      await mainProviderReviewModel(
+        { prisma: deps.prisma, secretStore: deps.secrets },
+        actor,
+        scope === "account" ? "account" : undefined,
+      ).catch((error: unknown) => {
+        if (error instanceof SecretStoreUnavailableError) return null;
+        throw error;
+      }),
+    );
   if (memberChoices.length === 0) {
     // The deployment's checker runs on its own configuration or on the member's key for it.
     const requiredUserProvider =
@@ -905,7 +928,11 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
           select: { id: true },
         })
       : null;
-    return { ...settings, checkerAvailable: environmentAvailable || Boolean(credential) };
+    return {
+      ...settings,
+      checkerAvailable:
+        environmentAvailable || Boolean(credential) || (await mainProviderReviewerAvailable()),
+    };
   }
   const connections = await Promise.all(
     memberChoices.map((choice) =>
@@ -939,7 +966,8 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
           hasHostedModelCredits(deps.prisma, actor, provider),
         ),
       )
-    ).some(Boolean);
+    ).some(Boolean) ||
+    (await mainProviderReviewerAvailable());
   return { ...settings, checkerAvailable };
 }
 
