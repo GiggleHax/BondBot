@@ -1,4 +1,5 @@
 import type {
+  AgentSkillCatalogEntry,
   CapabilityInstall,
   ConnectionCatalogItem,
   PluginMarketplaceEntry,
@@ -425,6 +426,80 @@ export function pluginSkillCount(install: CapabilityInstall): number | null {
   const parts = savedPluginParts(install.config);
   if (install.kind !== "plugin" || (parts && !parts.includes("skills"))) return 0;
   return installedPluginSkills(install.config)?.length ?? (parts ? null : 0);
+}
+
+type InstalledSkillPackScope =
+  | { kind: "organization" | "all" | "unknown" }
+  | { kind: "selected"; count: number };
+
+export type InstalledSkillPack = {
+  install: CapabilityInstall;
+  members: AgentSkillCatalogEntry[];
+  skillCount: number | null;
+  author: string | null;
+  scope: InstalledSkillPackScope;
+} & (
+  | { kind: "mixed"; retainedParts: ["connector"] }
+  | { kind: "skills-only"; retainedParts: [] }
+  | { kind: "indeterminate"; retainedParts: null }
+);
+
+function installedSkillPackScope(install: CapabilityInstall): InstalledSkillPackScope {
+  if (install.organization) return { kind: "organization" };
+  if (!install.availability) return { kind: "unknown" };
+  if (install.availability.allSpaces) return { kind: "all" };
+  return { kind: "selected", count: install.availability.spaceIds.length };
+}
+
+export function installedSkillPacks(
+  installs: readonly CapabilityInstall[],
+  skills: readonly AgentSkillCatalogEntry[] | undefined,
+): InstalledSkillPack[] {
+  const membersByInstall = new Map<string, AgentSkillCatalogEntry[]>();
+  for (const skill of skills ?? []) {
+    if (!skill.installId) continue;
+    const members = membersByInstall.get(skill.installId);
+    if (members) members.push(skill);
+    else membersByInstall.set(skill.installId, [skill]);
+  }
+  const packs: InstalledSkillPack[] = [];
+  for (const install of installs) {
+    if (install.kind !== "plugin") continue;
+    const parts = savedPluginParts(install.config);
+    const members = membersByInstall.get(install.id) ?? [];
+    if (
+      parts
+        ? !parts.includes("skills")
+        : members.length === 0 && installedPluginSkills(install.config)?.length === 0
+    )
+      continue;
+    const pack = {
+      install,
+      members,
+      // Plugin skills inherit the install's availability. An empty result can also be a stale
+      // snapshot or a legacy record that the current catalog does not describe.
+      skillCount: members.length || null,
+      author:
+        PluginPreviewSchema.shape.author.safeParse(install.config.author).data?.trim() || null,
+      scope: installedSkillPackScope(install),
+    };
+    if (!parts) packs.push({ ...pack, kind: "indeterminate", retainedParts: null });
+    else if (parts.includes("connector"))
+      packs.push({ ...pack, kind: "mixed", retainedParts: ["connector"] });
+    else packs.push({ ...pack, kind: "skills-only", retainedParts: [] });
+  }
+  return packs;
+}
+
+export function findInstalledSkillPack(packs: readonly InstalledSkillPack[], installId: string) {
+  return packs.find(({ install }) => install.id === installId);
+}
+
+export function matchesInstalledSkillPack(pack: InstalledSkillPack, query: string): boolean {
+  return (
+    matchesWordPrefixes(pack.install.name, query) ||
+    pack.members.some(({ name }) => matchesWordPrefixes(name, query))
+  );
 }
 
 /** GitHub homepages would give every plugin the same mark, so they never stand in for a site. */

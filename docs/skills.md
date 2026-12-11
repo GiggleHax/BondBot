@@ -13,7 +13,7 @@ at the start of a message and choose it.
 Open the account menu (your avatar at the bottom of the sidebar) and choose **Skills**.
 
 - **Your skills** lists skills you or your bots have saved.
-- **Plugins** lists skill sets you've added from plugins.
+- **Installed packs** lists skill packs you've added, including skills that came with integrations.
 - **Browse** finds ready-made skills. Open one and choose **Add skills**.
 
 Skills you add are available to all your bots. Choose **New skill** to write one yourself: a name,

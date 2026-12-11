@@ -22,7 +22,9 @@ import {
   pluginSite,
   selectPluginInstall,
 } from "@rakazo/core";
+import type { InstalledSkillPack } from "@rakazo/core/app-catalog";
 import { Button, Checkbox, Field, FieldLabel, Spinner } from "@rakazo/ui-web";
+import { useQuery } from "@tanstack/react-query";
 import {
   ArrowUpRight,
   Check,
@@ -43,10 +45,12 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { connectMcpOauth } from "../../lib/integrations/mcp-connect";
+import { useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import type { ErrorDetails } from "../../lib/query/user-error";
-import { errorCode, errorDetails } from "../../lib/query/user-error";
+import { errorCode, errorDetails, errorText } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
+import { ConfirmDialog } from "../ConfirmDialog";
 import { ErrorNotice } from "../ErrorNotice";
 import { McpOAuthClientSetup } from "./McpOAuthClientSetup";
 import { AvailabilityControl, reachesOtherSpaces, useOwnSpaces } from "./space-availability";
@@ -206,6 +210,225 @@ export function PluginRow({
 function sourceHref(source: string, sha: string | undefined) {
   const [repo, subdir] = source.split("#");
   return subdir ? `${repo}/tree/${sha ?? "HEAD"}/${subdir}` : repo;
+}
+
+function InstalledPackRecipe({ skillId }: { skillId: string }) {
+  const { t } = useLingui();
+  const queries = useSpaceQueries();
+  const skill = useQuery(queries.agentSkills.get.queryOptions({ input: { skillId } }));
+  if (skill.isError) {
+    return (
+      <div className="border-t border-border/60 px-4 py-3">
+        <ErrorNotice error={errorDetails(skill.error, t`Could not load skill`)} />
+        <Button variant="text" size="sm" onClick={() => void skill.refetch()}>
+          <Trans>Retry</Trans>
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <pre
+      data-testid="plugin-skill-recipe"
+      className="max-h-80 overflow-auto whitespace-pre-wrap border-t border-border/60 px-4 py-3 font-mono text-body-sm text-foreground"
+      dir="auto"
+    >
+      {skill.data?.content ?? <Spinner className="size-4 text-muted-foreground" />}
+    </pre>
+  );
+}
+
+export function InstalledSkillPackDetail({
+  pack,
+  onBack,
+  onRemoved,
+}: {
+  pack: InstalledSkillPack;
+  onBack: () => void;
+  onRemoved: (install: CapabilityInstall | null) => Promise<void>;
+}) {
+  const { t, i18n } = useLingui();
+  const organizationList = useOrganizations();
+  const canShare = canShareWithOrganization(activeOrganizationForSpace(organizationList));
+  const { install, author, members, retainedParts } = pack;
+  const { name, source } = install;
+  const added = new Date(install.createdAt);
+  const canRemove =
+    retainedParts !== null &&
+    !pluginInstallIsReadOnly(install, Boolean(install.organization), canShare);
+  const [openSkillId, setOpenSkillId] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useState<InstalledSkillPack | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const saving = useRef(false);
+
+  async function remove() {
+    if (!canRemove || !confirmation || confirmation.retainedParts === null || saving.current)
+      return;
+    saving.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await rpc.capabilities.pluginParts({
+        id: install.id,
+        parts: confirmation.retainedParts,
+        expectedParts: [...confirmation.retainedParts, "skills"],
+        ...(confirmation.install.availability && {
+          expectedAvailability: confirmation.install.availability,
+        }),
+      });
+      await onRemoved(result.install);
+    } catch (err) {
+      setError(errorText(err, t`Could not remove skill pack`));
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+
+  const { scope, skillCount } = confirmation ?? pack;
+  const where = {
+    organization: () => t`This affects the organization spaces where the pack is available.`,
+    all: () => t`This affects every space.`,
+    selected: () =>
+      scope.kind === "selected" ? (
+        <Plural value={scope.count} one="This affects # space." other="This affects # spaces." />
+      ) : null,
+    unknown: () => t`This affects the spaces where the pack is available.`,
+  }[scope.kind]();
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="-ms-2 text-muted-foreground"
+          aria-label={t`Back`}
+          onClick={onBack}
+        >
+          <ChevronLeft />
+        </Button>
+        <PluginLogo name={name} fallbackIcon="skill" large />
+        <h2 className="min-w-0 flex-1 break-words text-heading2 font-semibold">{name}</h2>
+      </div>
+      <dl className="space-y-2 text-body">
+        {source ? (
+          <div>
+            <dt className="font-medium">
+              <Trans>Source</Trans>
+            </dt>
+            <dd className="break-all text-muted-foreground">
+              {/^https?:\/\//i.test(source) ? (
+                <a
+                  href={sourceHref(source, install.version ?? undefined)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline underline-offset-3 hover:text-foreground"
+                >
+                  {source}
+                </a>
+              ) : (
+                source
+              )}
+            </dd>
+          </div>
+        ) : null}
+        {author ? (
+          <div>
+            <dt className="font-medium">
+              <Trans>Author</Trans>
+            </dt>
+            <dd className="text-muted-foreground">{author}</dd>
+          </div>
+        ) : null}
+        {Number.isFinite(added.getTime()) ? (
+          <div>
+            <dt className="font-medium">
+              <Trans>Added</Trans>
+            </dt>
+            <dd className="text-muted-foreground">
+              <time dateTime={install.createdAt}>
+                {added.toLocaleDateString(i18n.locale || undefined, { dateStyle: "medium" })}
+              </time>
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+      {members.length ? (
+        <section className="space-y-2">
+          <h3 className="text-body-lg font-medium">
+            <Trans>Skills</Trans>
+          </h3>
+          <ul className="divide-y divide-border/60 rounded-xl border border-border/70">
+            {members.map((skill) => {
+              const expanded = openSkillId === skill.id;
+              return (
+                <li key={skill.id}>
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    className="flex w-full items-center gap-3 px-4 py-3 text-start hover:bg-accent/60"
+                    onClick={() => setOpenSkillId(expanded ? null : skill.id)}
+                  >
+                    <FileText size={16} className="shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-body-lg font-medium">{skill.name}</span>
+                      <span className="block truncate text-body-sm text-muted-foreground">
+                        {skill.description}
+                      </span>
+                    </span>
+                  </button>
+                  {expanded ? <InstalledPackRecipe skillId={skill.id} /> : null}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
+      {canRemove ? (
+        <Button
+          variant="destructive"
+          onClick={() => {
+            setError(null);
+            setConfirmation(pack);
+          }}
+        >
+          <Trans>Remove skill pack</Trans>
+        </Button>
+      ) : null}
+      {confirmation && canRemove ? (
+        <ConfirmDialog
+          title={<Trans>Remove skill pack</Trans>}
+          description={
+            <>
+              {skillCount === null ? (
+                <Trans>Remove the skills from “{name}”?</Trans>
+              ) : (
+                <Plural
+                  value={skillCount}
+                  one={`Remove # skill from “${name}”?`}
+                  other={`Remove # skills from “${name}”?`}
+                />
+              )}{" "}
+              {where}
+              {confirmation.kind === "mixed" ? (
+                <>
+                  {" "}
+                  <Trans>The connector stays connected.</Trans>
+                </>
+              ) : null}
+            </>
+          }
+          error={error}
+          confirmLabel={<Trans>Remove</Trans>}
+          busy={busy}
+          onCancel={() => setConfirmation(null)}
+          onConfirm={() => void remove()}
+        />
+      ) : null}
+    </div>
+  );
 }
 
 const SKILLS_SHOWN = 5;

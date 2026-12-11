@@ -6,9 +6,11 @@ import type { ReactElement, ReactNode } from "react";
 import { act, useEffect } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
+import type { AlertButton } from "react-native";
+import { Alert } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import PluginRoute from "../../app/(settings)/plugin";
-import { queryClient } from "../query/query";
+import { queryClient, rpcQuery } from "../query/query";
 
 const SOURCE = "https://plugins.example.test/notes";
 vi.mock("../spaces/organizations", () => ({
@@ -16,12 +18,18 @@ vi.mock("../spaces/organizations", () => ({
   activeOrganization: () => undefined,
 }));
 vi.mock("../../components/settings/settings-group", () => ({
-  SettingsGroup: () => null,
+  SettingsGroup: ({ children }: { children?: ReactNode }) => <section>{children}</section>,
+  SettingsRow: ({ title, value, detail }: { title: string; value?: string; detail?: string }) => (
+    <p>
+      {title} {value} {detail}
+    </p>
+  ),
   SettingsSwitch: () => null,
 }));
 
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
+  back: vi.fn(),
   copy: vi.fn(async () => true),
   openExternalUrl: vi.fn(async () => undefined),
   signIn: vi.fn(),
@@ -65,7 +73,7 @@ vi.mock("../api/roster-signals", () => ({ useLiveStream: () => {} }));
 vi.mock("expo-router", () => ({
   useIsFocused: () => state.focused,
   Redirect: () => null,
-  useRouter: () => ({ navigate: vi.fn() }),
+  useRouter: () => ({ navigate: vi.fn(), back: state.back }),
   useLocalSearchParams: () => state.params,
   useNavigation: () => ({
     setOptions: (options: { headerRight?: typeof state.header }) => {
@@ -215,6 +223,8 @@ beforeEach(() => {
   state.rpc.mockReset().mockImplementation((proc: string) => answers[proc]?.());
   state.copy.mockClear();
   state.openExternalUrl.mockClear();
+  state.back.mockClear();
+  vi.mocked(Alert.alert).mockClear();
   state.signIn.mockReset().mockResolvedValue("connected");
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -446,4 +456,142 @@ it("hides inline OAuth setup when the server is not manageable and opens it on M
   await render();
   await press("Sign in");
   expect(container.querySelector('input[aria-label="Client ID"]')).not.toBeNull();
+});
+
+it("keeps an exact-id skills-only Browse result in regular plugin details", async () => {
+  openInstalledPack(installedPack(["skills"]));
+  delete state.params.installedPack;
+  await render();
+  expect(container.textContent).not.toContain("Remove skill pack");
+});
+
+function installedPack(parts: string[], overrides = {}) {
+  return {
+    ...install,
+    createdAt: "2026-01-06T12:00:00Z",
+    config: { parts, author: "Saved Author", digest: "invalid-preview" },
+    availability: { allSpaces: false, spaceIds: ["one", "two"] },
+    ...overrides,
+  };
+}
+function packButton() {
+  return [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Remove skill pack",
+  );
+}
+function openInstalledPack(value: unknown) {
+  state.params = { ...state.params, skillsOnly: "1", installedPack: "1", installId: install.id };
+  answers["capabilities/list"] = async () => [value];
+  answers["agentSkills/list"] = async () => [
+    { id: "member", installId: install.id, source: "plugin", name: "Summarize Notes" },
+  ];
+}
+function removalAlert(): [string | null | undefined, AlertButton[] | undefined] {
+  const call = vi.mocked(Alert.alert).mock.lastCall;
+  return [call?.[1], call?.[2]];
+}
+
+it.each([
+  [["skills", "connector"], ["connector"]],
+  [["skills"], []],
+])("removes only the selected skill part (%j)", async (parts, retained) => {
+  openInstalledPack(installedPack(parts));
+  answers["capabilities/pluginParts"] = async () => ({
+    install: retained.length ? installedPack(retained) : null,
+  });
+  await render();
+  expect(container.textContent).toContain(SOURCE);
+  expect(container.textContent).toContain("Saved Author");
+  expect(container.textContent).toContain("Jan 6, 2026");
+  expect(container.textContent).toContain("Summarize Notes");
+  expect(state.rpc.mock.calls.some(([proc]) => proc === "capabilities/pluginPreview")).toBe(false);
+  await act(async () => packButton()?.click());
+  const [message, buttons] = removalAlert();
+  expect(message).toContain("Notes");
+  expect(message).toContain("1 skill");
+  expect(message).toContain("2 spaces");
+  expect(message?.includes("connector stays connected")).toBe(retained.length > 0);
+  expect(buttons?.some(({ style }) => style === "cancel")).toBe(true);
+  await act(async () => buttons?.find(({ style }) => style === "cancel")?.onPress?.());
+  expect(state.rpc.mock.calls.some(([proc]) => proc === "capabilities/pluginParts")).toBe(false);
+  await act(async () => packButton()?.click());
+  await act(async () =>
+    removalAlert()[1]
+      ?.find(({ style }) => style === "destructive")
+      ?.onPress?.(),
+  );
+  await act(flush);
+  expect(
+    state.rpc.mock.calls.find(([proc]) => proc === "capabilities/pluginParts")?.slice(0, 2),
+  ).toEqual([
+    "capabilities/pluginParts",
+    {
+      id: install.id,
+      parts: retained,
+      expectedParts: [...retained, "skills"],
+      expectedAvailability: { allSpaces: false, spaceIds: ["one", "two"] },
+    },
+  ]);
+  expect(state.rpc.mock.calls.filter(([proc]) => proc === "capabilities/list")).toHaveLength(2);
+  expect(state.rpc.mock.calls.filter(([proc]) => proc === "agentSkills/list")).toHaveLength(2);
+  expect(state.back).toHaveBeenCalledTimes(1);
+});
+
+it("leaves read-only and indeterminate installed packs readable but not removable", async () => {
+  openInstalledPack(installedPack(["skills"], { organization: true, manageable: false }));
+  await render();
+  expect(container.textContent).toContain("Saved Author");
+  expect(packButton()).toBeUndefined();
+  answers["capabilities/list"] = async () => [
+    installedPack([], { config: { author: "Legacy Author" } }),
+  ];
+  await act(async () => queryClient.invalidateQueries());
+  await act(flush);
+  expect(container.textContent).toContain("Legacy Author");
+  expect(packButton()).toBeUndefined();
+});
+
+it("does not resolve a missing installed ID to another pack with the same source", async () => {
+  openInstalledPack(installedPack(["skills"], { id: "replacement", name: "Replacement" }));
+  await render();
+  expect(container.textContent).toContain("Skill pack is no longer installed");
+  expect(packButton()).toBeUndefined();
+  expect(state.rpc.mock.calls.some(([proc]) => proc === "capabilities/pluginPreview")).toBe(false);
+});
+
+it("does not resurrect a removed pack when the inventory refresh fails", async () => {
+  openInstalledPack(installedPack(["skills", "connector"]));
+  const connectorOnly = installedPack(["connector"]);
+  answers["capabilities/pluginParts"] = async () => ({ install: connectorOnly });
+  await render();
+  answers["capabilities/list"] = answers["agentSkills/list"] = () =>
+    Promise.reject(new Error("Offline"));
+  await act(async () => packButton()?.click());
+  await act(async () =>
+    removalAlert()[1]
+      ?.find(({ style }) => style === "destructive")
+      ?.onPress?.(),
+  );
+  await act(flush);
+  expect(state.back).toHaveBeenCalledTimes(1);
+  expect(queryClient.getQueryData(rpcQuery("capabilities/list").queryKey)).toEqual([connectorOnly]);
+  expect(queryClient.getQueryData(rpcQuery("agentSkills/list").queryKey)).toEqual([]);
+});
+
+it("keeps the pack open when removal fails", async () => {
+  openInstalledPack(installedPack(["skills"]));
+  answers["capabilities/pluginParts"] = async () => {
+    throw new Error("offline");
+  };
+  await render();
+  await act(async () => packButton()?.click());
+  await act(async () =>
+    removalAlert()[1]
+      ?.find(({ style }) => style === "destructive")
+      ?.onPress?.(),
+  );
+  await act(flush);
+  expect(state.back).not.toHaveBeenCalled();
+  expect(packButton()?.disabled).toBe(false);
+  expect(container.textContent).toContain("offline");
 });

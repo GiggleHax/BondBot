@@ -19,6 +19,8 @@ export type PluginParams = {
   managedSlug?: string;
   /** "1" when opened from Skills: only the plugin's skills are added there. */
   skillsOnly?: string;
+  /** Exact-install detail opened from Installed packs, not Browse. */
+  installedPack?: "1";
 };
 
 export function pluginParams(entry: PluginMarketplaceEntry): PluginParams {
