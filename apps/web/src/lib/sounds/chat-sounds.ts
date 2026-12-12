@@ -14,10 +14,10 @@ import workingUrl3 from "./assets/working-3.m4a";
 import workingUrl4 from "./assets/working-4.m4a";
 import type { ChatSoundCue, StreamedChars } from "./chat-sound-events";
 import { chatSoundFor } from "./chat-sound-events";
-import type { TickState } from "./tick-plan";
-import { idleTicks, nextVariant, planTicks } from "./tick-plan";
+import type { BurstVoice, TickState } from "./tick-plan";
+import { burstVoice, idleTicks, nextVariant, planTicks } from "./tick-plan";
 import type { TickVoice } from "./tick-voices";
-import { renderVoice, THINKING_VOICES, TYPING_VOICES, voiceFor } from "./tick-voices";
+import { renderVoice, THINKING_VOICES, TYPING_VOICES } from "./tick-voices";
 
 /** The everyday cues have several versions. The two that ask for you stay recognisable. */
 const CUE_URLS: Record<ChatSoundCue, string[]> = {
@@ -62,7 +62,7 @@ const TAKES = 3;
 const DETUNE = 0.05;
 
 type TickBank = { ticks: AudioBuffer[]; tocks: AudioBuffer[] };
-type TickStream = { state: TickState; tock: boolean };
+type TickStream = { state: TickState; tock: boolean; voice: BurstVoice | null };
 
 class ChatSounds {
   private enabled = false;
@@ -212,13 +212,15 @@ class ChatSounds {
     const ctx = this.running();
     if (!ctx || muted(kind)) return;
     const voices = VOICES[kind];
-    const voice = voices[voiceFor(botId, voices.length)];
-    if (!voice) return;
     const key = `${botId}:${kind}`;
-    const stream = this.tickStreams.get(key) ?? { state: idleTicks, tock: false };
-    const planned = planTicks(chars, ctx.currentTime, stream.state);
+    const stream = this.tickStreams.get(key) ?? { state: idleTicks, tock: false, voice: null };
+    const now = ctx.currentTime;
+    stream.voice = burstVoice(voices.length, stream.voice, stream.state.lastArrival, now);
+    const planned = planTicks(chars, now, stream.state);
     stream.state = planned.state;
     this.tickStreams.set(key, stream);
+    const voice = voices[stream.voice.index];
+    if (!voice) return;
     const bank = this.tickBank(ctx, voice);
     for (const at of planned.times) {
       const takes = stream.tock ? bank.tocks : bank.ticks;

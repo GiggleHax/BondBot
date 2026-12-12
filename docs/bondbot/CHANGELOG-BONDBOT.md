@@ -3,6 +3,12 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.30.1 / 1.32.1 (2026-12-12)  Shuffled Thinking & Typing Sounds
+
+- **Sounds change as you listen**: a bot no longer keeps one thinking sound forever. The voice changes after a pause, or every few seconds of unbroken streaming, and never repeats back to back.
+- **More voices**: thinking adds Dead channel. Typing adds Soft blip, Soft radar, Velvet and Deep soft alongside Pin drop. Each has its own Play button in Settings.
+- Also ships the changes merged since v0.30.0: desktop sign-in through Cloudflare Access, mobile computer controls, narrow-screen chat fixes, safer self-host updates, and the repository's move to `GiggleHax/BondBot`.
+
 ## v0.30.0 / 1.32.0 (2026-12-11)  Sparse Chat Timestamps
 
 - **Chat timestamps**: tool activity shows wall-clock times at useful boundaries, and expanded activity shows start times for long calls. The clocks stay consistent when you reopen the chat.

@@ -163,13 +163,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     section: "bondbot",
     label: "Bot thinking",
     group: "Sounds",
-    words: "radar blip numbers station tritone cluster sound preview",
+    words: "radar blip numbers station tritone cluster dead channel sound preview",
   },
   {
     section: "bondbot",
     label: "Bot typing",
     group: "Sounds",
-    words: "pin drop sound preview",
+    words: "pin drop soft blip soft radar velvet deep soft sound preview",
   },
   {
     section: "bondbot",
