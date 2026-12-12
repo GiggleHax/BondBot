@@ -75,6 +75,21 @@ const CLUSTER: TickVoice = {
   detunes: [0.06, -0.055],
 };
 
+const DEAD_CHANNEL: TickVoice = {
+  ...NUMBERS_STATION,
+  id: "dead-channel",
+  name: "Dead channel",
+  ticks: [380],
+  tocks: [360],
+  length: 0.066,
+  level: 0.45,
+  pulseLength: 0.06,
+  wobble: 0.006,
+  hiss: 0.14,
+  cutoff: 900,
+  detunes: [0.015],
+};
+
 const PIN_DROP: TickVoice = {
   id: "pin-drop",
   name: "Pin drop",
@@ -88,21 +103,70 @@ const PIN_DROP: TickVoice = {
   cutoff: 1_400,
 };
 
+const SOFT_BLIP: TickVoice = {
+  ...PIN_DROP,
+  id: "soft-blip",
+  name: "Soft blip",
+  ticks: [620, 660],
+  tocks: [560],
+  length: 0.007,
+  level: 0.6,
+  pulseLength: 0.006,
+  cutoff: 1_200,
+};
+
+const SOFT_RADAR: TickVoice = {
+  ...PIN_DROP,
+  id: "soft-radar",
+  name: "Soft radar",
+  ticks: [620],
+  tocks: [560],
+  length: 0.013,
+  level: 0.6,
+  pulses: [0, 0.007],
+  pulseLength: 0.004,
+  cutoff: 1_200,
+};
+
+const VELVET: TickVoice = {
+  ...PIN_DROP,
+  id: "velvet",
+  name: "Velvet",
+  ticks: [500],
+  tocks: [470],
+  length: 0.009,
+  level: 0.6,
+  pulseLength: 0.008,
+  cutoff: 900,
+  detunes: [0.01],
+};
+
+const DEEP_SOFT: TickVoice = {
+  ...PIN_DROP,
+  id: "deep-soft",
+  name: "Deep soft",
+  ticks: [280],
+  tocks: [260],
+  length: 0.011,
+  level: 0.8,
+  pulseLength: 0.01,
+  cutoff: 700,
+};
+
 export const THINKING_VOICES: readonly TickVoice[] = [
   RADAR_BLIP,
   NUMBERS_STATION,
   TRITONE,
   CLUSTER,
+  DEAD_CHANNEL,
 ];
-export const TYPING_VOICES: readonly TickVoice[] = [PIN_DROP];
-
-/** Each bot keeps one voice, picked by its id, so it sounds the same in every chat and on every device. */
-export function voiceFor(botId: string, count: number): number {
-  let hash = 2_166_136_261;
-  for (let i = 0; i < botId.length; i += 1)
-    hash = Math.imul(hash ^ botId.charCodeAt(i), 16_777_619);
-  return (hash >>> 0) % count;
-}
+export const TYPING_VOICES: readonly TickVoice[] = [
+  PIN_DROP,
+  SOFT_BLIP,
+  SOFT_RADAR,
+  VELVET,
+  DEEP_SOFT,
+];
 
 const TAU = 2 * Math.PI;
 const PULSE_LEVELS = [1, 0.6];
