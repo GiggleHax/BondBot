@@ -40,9 +40,9 @@ export function bondbotImages({
   }
 
   return {
-    async running(): Promise<string | null> {
-      const [api, web] = await Promise.all([runningImage("api"), runningImage("web")]);
-      return api === web ? api : null;
+    async running(services: readonly string[] = ["api", "web"]): Promise<string | null> {
+      const [first, ...other] = await Promise.all(services.map(runningImage));
+      return first && other.every((id) => id === first) ? first : null;
     },
     async tagged(ref: string): Promise<string | null> {
       const result = await docker(["image", "inspect", "--format", "{{.Id}}", ref]);

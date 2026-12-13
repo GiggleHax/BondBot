@@ -23,15 +23,15 @@ describe("updater BondBot routes", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "bondbot-updater-test-"));
     dirs.push(dir);
     writeFileSync(path.join(dir, ".env"), "RAKAZO_IMAGE=rakazo-voice\nRAKAZO_IMAGE_TAG=local\n");
-    mkdirSync(path.join(dir, ".bondbot-source/.git"), { recursive: true });
-    mkdirSync(path.join(dir, ".bondbot-source/apps/web/src/lib"), { recursive: true });
-    mkdirSync(path.join(dir, ".bondbot-source/packages/contracts/src"), { recursive: true });
+    mkdirSync(path.join(dir, "src/.git"), { recursive: true });
+    mkdirSync(path.join(dir, "src/apps/web/src/lib"), { recursive: true });
+    mkdirSync(path.join(dir, "src/packages/contracts/src"), { recursive: true });
     writeFileSync(
-      path.join(dir, ".bondbot-source/apps/web/src/lib/bondbot-version.ts"),
+      path.join(dir, "src/apps/web/src/lib/bondbot-version.ts"),
       'export const BONDBOT_VERSION = "0.4.0";\n',
     );
     writeFileSync(
-      path.join(dir, ".bondbot-source/packages/contracts/src/bondbot-version.ts"),
+      path.join(dir, "src/packages/contracts/src/bondbot-version.ts"),
       'export const BONDBOT_API_VERSION = "1.9.0";\n',
     );
     return dir;
@@ -48,7 +48,7 @@ describe("updater BondBot routes", () => {
 
   function releaseFixture() {
     const dir = makeDeployDir();
-    const source = path.join(dir, ".bondbot-source");
+    const source = path.join(dir, "src");
     const remote = path.join(dir, "remote");
     const versionFile = "apps/web/src/lib/bondbot-version.ts";
     const apiVersionFile = "packages/contracts/src/bondbot-version.ts";
@@ -84,9 +84,19 @@ describe("updater BondBot routes", () => {
     const old = commit("0.29.0", "1.31.0");
     const url = pathToFileURL(remote).href;
     rmSync(source, { recursive: true });
-    git(dir, "clone", "--depth", "1", url, source);
+    git(dir, "clone", url, source);
     const release = commit("0.30.0", "1.32.0");
-    git(remote, "tag", "v0.30.0");
+    git(
+      remote,
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@example.test",
+      "tag",
+      "-am",
+      "release",
+      "v0.30.0",
+    );
     const main = commit("0.31.0", "1.33.0");
     return {
       dir,
@@ -99,8 +109,12 @@ describe("updater BondBot routes", () => {
     };
   }
 
-  function runWithFixture(fixture: ReturnType<typeof releaseFixture>, wrongImage = false) {
+  function runWithFixture(
+    fixture: ReturnType<typeof releaseFixture>,
+    mode: "missing" | "published" | "unauthorized" | "wrong-revision" | "stale-compose" = "missing",
+  ) {
     const builds: string[] = [];
+    const pulls: string[] = [];
     const oldImage = `sha256:${"1".repeat(64)}`;
     const newImage = `sha256:${"2".repeat(64)}`;
     let tag = oldImage;
@@ -110,7 +124,9 @@ describe("updater BondBot routes", () => {
       if (command === "git") {
         const result = spawnSync(
           command,
-          args.map((arg) => (arg === BONDBOT_GIT_URL ? fixture.url : arg)),
+          args
+            .slice(args[0] === "-c" ? 4 : 0)
+            .map((arg) => (arg === BONDBOT_GIT_URL ? fixture.url : arg)),
           {
             cwd,
             encoding: "utf8",
@@ -125,13 +141,26 @@ describe("updater BondBot routes", () => {
         };
       }
       let stdout = "";
-      if (args[0] === "build") {
+      if (args[0] === "pull") {
+        pulls.push(args.at(-1) ?? "");
+        if (mode === "missing" || mode === "stale-compose") {
+          return { ok: false, exitCode: 1, stdout: "", output: "manifest unknown" };
+        }
+        if (mode === "unauthorized") {
+          return { ok: false, exitCode: 1, stdout: "", output: "unauthorized" };
+        }
+        builtRevision = `GIT_SHA=${mode === "wrong-revision" ? fixture.main : fixture.release}`;
+      } else if (args[0] === "tag" && args.at(-1) === "rakazo-voice:local") {
+        tag = args[1] === newImage ? newImage : oldImage;
+      } else if (args[0] === "build") {
         builds.push(fixture.head());
         tag = newImage;
         builtRevision = args.find((arg) => arg.startsWith("GIT_SHA=")) ?? "";
       } else if (args[0] === "image" && args[1] === "inspect") {
         stdout = args.includes("{{.Id}}")
-          ? tag
+          ? args.at(-1)?.includes(":v")
+            ? newImage
+            : tag
           : args.at(-1) === newImage
             ? builtRevision
             : `GIT_SHA=${fixture.old}`;
@@ -144,7 +173,7 @@ describe("updater BondBot routes", () => {
         builds.push(fixture.old);
         tag = oldImage;
       } else if (args.includes("up")) {
-        running = wrongImage ? oldImage : tag;
+        running = mode === "stale-compose" ? oldImage : tag;
       }
       return { ok: true, exitCode: 0, stdout, output: "" };
     };
@@ -164,20 +193,44 @@ describe("updater BondBot routes", () => {
         return job;
       });
     };
-    return { app, apply, builds };
+    return { app, apply, builds, pulls };
   }
 
-  it("builds the offered release once without updating the manual checkout", async () => {
+  it("pulls the requested release without updating src or building", async () => {
     const fixture = releaseFixture();
-    const { apply, builds } = runWithFixture(fixture);
-    expect(fixture.head()).toBe(fixture.old);
-    expect(fixture.main).not.toBe(fixture.release);
+    const { apply, builds, pulls } = runWithFixture(fixture, "published");
     const job = await apply("0.30.0");
     expect(job.phase).toBe("succeeded");
     expect(job.targetCommit).toBe(fixture.release.slice(0, 10));
-    expect(builds).toEqual([fixture.release]);
-    expect((await apply("0.30.0")).phase).toBe("succeeded");
-    expect(builds).toEqual([fixture.release]);
+    expect(pulls).toEqual(["ghcr.io/gigglehax/bondbot/app:v0.30.0"]);
+    expect(builds).toEqual([]);
+    expect(fixture.head()).toBe(fixture.old);
+  });
+
+  it.each(["unauthorized", "wrong-revision"] as const)("does not build on %s", async (mode) => {
+    const fixture = releaseFixture();
+    const { apply, builds } = runWithFixture(fixture, mode);
+    expect((await apply("0.30.0")).phase).toBe("failed");
+    expect(builds).toEqual([]);
+    expect(fixture.head()).toBe(fixture.old);
+  });
+
+  it("does not advance src if the missing release no longer matches main", async () => {
+    const fixture = releaseFixture();
+    const { apply, builds } = runWithFixture(fixture);
+    expect((await apply("0.30.0")).phase).toBe("failed");
+    expect(builds).toEqual([]);
+    expect(fixture.head()).toBe(fixture.old);
+  });
+
+  it("does not build over a dirty src checkout", async () => {
+    const fixture = releaseFixture();
+    writeFileSync(path.join(fixture.dir, "src", "local-change"), "do not delete");
+    const { apply, builds } = runWithFixture(fixture);
+    expect((await apply("0.31.0")).error).toContain("clean BondBot checkout");
+    expect(fixture.head()).toBe(fixture.old);
+    expect(existsSync(path.join(fixture.dir, "src", "local-change"))).toBe(true);
+    expect(builds).toEqual([]);
   });
 
   it("accepts published main versions before their release tag exists", async () => {
@@ -197,34 +250,46 @@ describe("updater BondBot routes", () => {
 
   it("does not record success or repeat a scheduled build when Compose leaves the old image running", async () => {
     const fixture = releaseFixture();
-    const { app, apply, builds } = runWithFixture(fixture, true);
-    expect((await apply("0.30.0")).phase).toBe("failed");
+    const { app, apply, builds } = runWithFixture(fixture, "stale-compose");
+    expect((await apply("0.31.0")).phase).toBe("failed");
     expect(existsSync(path.join(fixture.dir, ".bondbot-update-last.json"))).toBe(false);
     const fetchImpl: typeof fetch = async (input) =>
       new Response(
         String(input).includes("contracts")
-          ? 'export const BONDBOT_VERSION = "1.32.0";'
-          : 'export const BONDBOT_VERSION = "0.30.0";',
+          ? 'export const BONDBOT_VERSION = "1.33.0";'
+          : 'export const BONDBOT_VERSION = "0.31.0";',
       );
     fixture.resetToOld();
     expect(await app.checkAndApplyBondbotUpdate({ fetchImpl })).toEqual({
       started: false,
-      targetVersion: "0.30.0",
+      targetVersion: "0.31.0",
       reason: "previous-attempt-failed",
     });
-    expect(builds).toEqual([fixture.release]);
+    expect(builds).toEqual([fixture.main]);
   });
 
-  function withDockerImages(run: UpdaterCommandRunner): UpdaterCommandRunner {
+  function withDockerImages(
+    run: UpdaterCommandRunner,
+    versions = { ui: "0.4.0", api: "1.9.0" },
+  ): UpdaterCommandRunner {
     const image = `sha256:${"3".repeat(64)}`;
     let revision: string | undefined;
     let deployed = false;
     return async (command, args, options) => {
-      if (command === "git" && args[0] === "rev-parse") {
-        const result = await run(command, args, options);
-        return { ...result, stdout: result.stdout || "abcdef1234" };
+      if (command === "git") {
+        const gitArgs = args[0] === "-c" ? args.slice(4) : args;
+        const result = await run(command, gitArgs, options);
+        if (gitArgs[0] === "rev-parse") return { ...result, stdout: result.stdout || "abcdef1234" };
+        if (gitArgs[0] === "show") {
+          const version = gitArgs[1]?.includes("contracts") ? versions.api : versions.ui;
+          return { ...result, stdout: `export const BONDBOT_VERSION = "${version}";` };
+        }
+        return result;
       }
       if (command === "docker") {
+        if (args[0] === "pull") {
+          return { ok: false, exitCode: 1, stdout: "", output: "manifest unknown" };
+        }
         if (args[0] === "build") revision = args.find((arg) => arg.startsWith("GIT_SHA="));
         if (args.includes("up")) deployed = true;
         if (args.includes("ps"))
@@ -243,7 +308,7 @@ describe("updater BondBot routes", () => {
     };
   }
 
-  it("clones/fetches, builds, migrates, and recreates non-updater services", async () => {
+  it("fast-forwards, builds, migrates, and recreates non-updater services", async () => {
     const deployDir = makeDeployDir();
     const token = "secret-updater-token-00000000000000";
     const calls: Array<{ command: string; args: string[] }> = [];
@@ -389,21 +454,11 @@ describe("updater BondBot routes", () => {
       if (command === "git" && args[0] === "rev-parse") {
         return { ok: true, exitCode: 0, stdout: "fedcba9876\n", output: "" };
       }
-      if (command === "git" && args[0] === "reset" && args[2] === "FETCH_HEAD") {
-        writeFileSync(
-          path.join(deployDir, ".bondbot-source/apps/web/src/lib/bondbot-version.ts"),
-          'export const BONDBOT_VERSION = "0.5.0";',
-        );
-        writeFileSync(
-          path.join(deployDir, ".bondbot-source/packages/contracts/src/bondbot-version.ts"),
-          'export const BONDBOT_VERSION = "1.10.0";',
-        );
-      }
       return { ok: true, exitCode: 0, stdout: "", output: "ok" };
     });
     const app = createUpdaterApp(
       resolveUpdaterConfig({ RAKAZO_DEPLOY_DIR: deployDir, RAKAZO_UPDATER_TOKEN: token }),
-      { run: withDockerImages(run) },
+      { run: withDockerImages(run, { ui: "0.5.0", api: "1.10.0" }) },
     );
 
     const sameVersionFetch: typeof fetch = async (input) => {
@@ -456,19 +511,12 @@ describe("updater BondBot routes", () => {
       if (command === "git" && args[0] === "rev-parse") {
         return { ok: true, exitCode: 0, stdout: "abcdef1234\n", output: "" };
       }
-      if (command === "git" && args[0] === "reset" && args[2] === "FETCH_HEAD") {
-        // Simulate fetching an older release branch commit (e.g. 0.15.0 < 0.27.0 / 0.4.0).
-        writeFileSync(
-          path.join(deployDir, ".bondbot-source/apps/web/src/lib/bondbot-version.ts"),
-          'export const BONDBOT_VERSION = "0.1.0";\n',
-        );
-      }
       return { ok: true, exitCode: 0, stdout: "", output: "done" };
     });
 
     const app = createUpdaterApp(
       resolveUpdaterConfig({ RAKAZO_DEPLOY_DIR: deployDir, RAKAZO_UPDATER_TOKEN: token }),
-      { run: withDockerImages(run) },
+      { run: withDockerImages(run, { ui: "0.1.0", api: "1.9.0" }) },
     );
 
     const res = await app.request("/bondbot/apply", {
@@ -487,12 +535,6 @@ describe("updater BondBot routes", () => {
       expect(job.error).toContain("Refusing to downgrade BondBot UI from v0.4.0 to v0.1.0");
     });
 
-    expect(calls.some((call) => call.command === "docker")).toBe(false);
-    expect(
-      calls.some(
-        (call) =>
-          call.command === "git" && call.args[0] === "reset" && call.args[2] === "abcdef1234",
-      ),
-    ).toBe(true);
+    expect(calls.some(({ args }) => args.includes("build") || args.includes("merge"))).toBe(false);
   });
 });
