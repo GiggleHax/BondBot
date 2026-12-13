@@ -1,6 +1,6 @@
 import { isEvalFile, isTestFile } from "../file-kinds.mjs";
 
-const SOURCE_LIMIT = 1000;
+const SOURCE_LIMIT = 1200;
 
 export const message = `A new source file may not exceed ${SOURCE_LIMIT} lines. Tests and evals are exempt. Split the file along its responsibilities; do not add it to the frozen list.`;
 

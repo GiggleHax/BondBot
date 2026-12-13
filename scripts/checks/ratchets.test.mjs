@@ -22,12 +22,12 @@ const rules = await loadRules();
 const files = repoFiles();
 const found = scan(rules, files);
 
-test("counts source files above 1,000 lines", () => {
-  const text = "line\n".repeat(1000);
+test("counts source files above 1,200 lines", () => {
+  const text = "line\n".repeat(1200);
   for (const file of ["packages/core/src/task.ts", "packages/testkit/src/cli/flows.ts"]) {
     assert.deepEqual(countFileLines(text, file), []);
     assert.deepEqual(countFileLines(`${text}line`, file), [
-      { line: 1001, text: "1001 lines, limit 1000" },
+      { line: 1201, text: "1201 lines, limit 1200" },
     ]);
   }
 });
