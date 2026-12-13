@@ -3,6 +3,12 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.33.2 / 1.35.2 (2026-12-13)  Chat, macOS Icon & Update Notes
+
+- **Chat**: Thinking and Reasoning panels render Markdown. Shell timeline steps name the computer that ran the command.
+- **macOS**: BondBot uses the skull app icon, including on older macOS versions.
+- **Updates**: The sidebar shows Markdown release notes without blocking the update. An old failure card clears after reconnect once the server is running the requested version or newer.
+
 ## v0.33.1 / 1.35.1 (2026-12-13)  Copy and Paste on Bot Computers
 
 - **Copy and paste on a bot's computer**: while you have control, text copied there lands on your clipboard, and pasting works, including text in other scripts.
