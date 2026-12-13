@@ -330,6 +330,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
     skip: "a computer's lease ends with the run that held it",
     ...leftWith(`"computerId" IN (${SPACE_COMPUTERS})`),
   },
+  computer_background_work: {
+    skip: "tracks commands still running on the source's computer",
+    ...leftWith(IN_SPACES),
+  },
   // BondBot: active VPN failover prompt bound to the source host's WireGuard profiles.
   vpn_switch_prompts: {
     skip: TRANSIENT,

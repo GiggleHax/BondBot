@@ -613,6 +613,7 @@ describe("a shell command's use of its variables", () => {
     const { ctx, execute, run } = shell(db);
     expect(await run()).toMatchObject({ stdout: "ok\n", code: 0 });
     expect(execute.mock.calls[0]![1].env).toEqual({
+      RAKAZO_JOB_RUN: "run-1",
       CLI_TOKEN: "fake-shell-token-2",
       DEPLOY_TOKEN: value,
     });
@@ -709,7 +710,9 @@ describe("a shell command's use of its variables", () => {
       const { execute, run } = shell(db, botId);
       await run();
       return {
-        exported: Object.keys(execute.mock.calls[0]![1].env ?? {}),
+        exported: Object.keys(execute.mock.calls[0]![1].env ?? {}).filter(
+          (name) => name !== "RAKAZO_JOB_RUN",
+        ),
         recorded: rows.map((row) => row.targetLabel),
       };
     };

@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ComposioConnector, FakeComposioClient } from "@rakazo/adapters";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { discardBotIntroRun } from "../discard-bot-intro.js";
 import { sessionCookieHeader } from "../index.js";
 import type { ModelEmulatorRequest } from "../model-emulator.js";
@@ -19,6 +19,8 @@ const lastToolResult = (request: ModelEmulatorRequest) =>
 
 describe.skipIf(!enabled)("earlier files through history tools", () => {
   it("finds a file shared before the recent turns and reads it on the computer", async () => {
+    // The script holds only the turn's own requests, with none for the finish check.
+    vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
     let leasePath = "";
     let leaseId = "";
     const model = await startModelEmulator({

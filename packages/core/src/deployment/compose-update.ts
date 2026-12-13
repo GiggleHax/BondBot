@@ -326,7 +326,7 @@ export function composePullArgv(
 
 export function composeUpArgv(
   target: ComposeTarget,
-  options: { build?: boolean; services?: readonly string[] } = {},
+  options: { build?: boolean; services?: readonly string[]; waitTimeoutSeconds?: number } = {},
 ): ComposeInvocation {
   const args = [
     ...composeBase(target),
@@ -334,7 +334,7 @@ export function composeUpArgv(
     "--detach",
     "--wait",
     "--wait-timeout",
-    "300",
+    String(options.waitTimeoutSeconds ?? 300),
     "--pull",
     "never",
   ];

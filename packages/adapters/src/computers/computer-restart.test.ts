@@ -8,6 +8,7 @@ import { SandboxUnavailableError } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lazyRunComputer } from "../runs/assembly/run-computer.js";
+import { probeBackgroundWork } from "./computer-idle.js";
 import {
   describeComputerRestartReason,
   handleUnexpectedComputerRestart,
@@ -173,7 +174,7 @@ function fakeDeps(
     : undefined;
 
   return {
-    deps: { prisma, events, jobs, notifications, sandbox },
+    deps: { prisma, events, jobs, notifications, sandbox, probeBackgroundWork },
     createdTasks,
     createdRuns,
     computerUpdates,

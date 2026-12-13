@@ -57,6 +57,8 @@ describe.skipIf(!databaseAvailable)("recall eval through the product", () => {
   ])(
     "$id passes=$read",
     async ({ id, read }) => {
+      // Each scripted turn has one answer; a finish-check request would consume the next step.
+      vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
       const judge = vi.fn(async () => ({ pass: true, reason: "Offline fixture verdict" }));
       const scenario = RECALL_EVAL_CASES.find((c) => c.id === id)!;
       const model = await startModelEmulator({ apiKey: fixtureKey, steps: findLease(read) });

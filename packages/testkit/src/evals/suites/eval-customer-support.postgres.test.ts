@@ -15,6 +15,8 @@ const reply =
 
 describe.skipIf(!databaseAvailable)("offline Slack customer-support eval", () => {
   it("runs the messaging, Salesforce, Zendesk, and reply path through the product", async () => {
+    // The script holds only the turn's own requests, with none for the finish check.
+    vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
     const fixtureKey = "offline-customer-support-key";
     const model = await startModelEmulator({
       apiKey: fixtureKey,

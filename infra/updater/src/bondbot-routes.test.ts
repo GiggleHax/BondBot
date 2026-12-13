@@ -371,6 +371,13 @@ describe("updater BondBot routes", () => {
     expect(upCall?.args).toContain("supervisor");
     expect(upCall?.args).not.toContain("computer");
     expect(upCall?.args).not.toContain("updater");
+
+    // A slow data volume walk must not outlast the restart's wait and leave the app stopped.
+    const dataInit = calls.findIndex((c) => c.args.at(-1) === "data-init");
+    expect(dataInit).toBeGreaterThan(calls.indexOf(migrateCall!));
+    expect(dataInit).toBeLessThan(calls.indexOf(upCall!));
+    const waitSeconds = upCall!.args[upCall!.args.indexOf("--wait-timeout") + 1];
+    expect(Number(waitSeconds)).toBeGreaterThanOrEqual(600);
   });
 
   it("puts the running image's tag back when the migration fails", async () => {

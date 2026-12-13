@@ -33,7 +33,7 @@ import {
 import { cliModelRuntime } from "../../cli-models/runtime.js";
 import { reconcileCloudAgents } from "../../cloud-agents/cloud-agent-service.js";
 import { browserEgressRouteIssuer } from "../../computers/browser-egress-run.js";
-import { createIdleComputerSweeper } from "../../computers/computer-idle.js";
+import { createIdleComputerSweeper, probeBackgroundWork } from "../../computers/computer-idle.js";
 import { reconcileRunningComputers } from "../../computers/computer-restart.js";
 import { reconcileComputerUpdates } from "../../computers/computer-update.js";
 import { createConnectorStack } from "../../integrations/connector-registry.js";
@@ -539,6 +539,7 @@ export function createRunReconciler(
               events: deps.events,
               jobs,
               notifications: deps.notifications,
+              probeBackgroundWork,
             });
           }
         : undefined,
