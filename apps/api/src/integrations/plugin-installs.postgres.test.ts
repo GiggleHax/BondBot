@@ -7,7 +7,7 @@ import {
   skillReadFromTool,
   withSecretPersistence,
 } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, PluginPart } from "@rakazo/contracts";
 import { buildSkillMd } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { createDb, runAsSystem, runAsTenant } from "@rakazo/db";
@@ -641,6 +641,7 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
       const connectorOnly = await rpc.capabilities.pluginParts({
         id: install.id,
         parts: ["connector"],
+        expectedParts: ["connector", "skills"],
       });
       expect(connectorOnly.install?.config).toMatchObject({ parts: ["connector"] });
       expect(await prisma.agentSkill.count({ where: { installId: install.id } })).toBe(0);
@@ -652,6 +653,127 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
       expect(await prisma.capabilityInstall.findUnique({ where: { id: install.id } })).toBeNull();
       expect(await prisma.mcpServer.count({ where: { installId: install.id } })).toBe(0);
       expect(await prisma.secret.findUnique({ where: { id: server.secretId! } })).toBeNull();
+    }),
+  );
+
+  it(
+    "deletes a skills-only install and all its members when the last part is removed",
+    asActor(async () => {
+      const rpc = client();
+      const install = await rpc.capabilities.install({
+        ...(await input()),
+        kind: "plugin",
+        pluginParts: ["skills"],
+      });
+      expect(await prisma.agentSkill.count({ where: { installId: install.id } })).toBe(1);
+
+      expect(
+        await rpc.capabilities.pluginParts({
+          id: install.id,
+          parts: [],
+          expectedParts: ["skills"],
+        }),
+      ).toEqual({
+        install: null,
+      });
+      expect(await prisma.capabilityInstall.findUnique({ where: { id: install.id } })).toBeNull();
+      expect(await prisma.agentSkill.count({ where: { installId: install.id } })).toBe(0);
+    }),
+  );
+
+  it(
+    "does not disconnect a connector added after the skills-only removal was confirmed",
+    asActor(async () => {
+      const rpc = client();
+      const install = await rpc.capabilities.install({
+        ...(await input()),
+        kind: "plugin",
+        pluginParts: ["skills"],
+      });
+      await rpc.capabilities.pluginParts({ id: install.id, parts: ["skills", "connector"] });
+
+      try {
+        await expect(
+          rpc.capabilities.pluginParts({ id: install.id, parts: [], expectedParts: ["skills"] }),
+        ).rejects.toMatchObject({ code: "CONFLICT" });
+        expect(await prisma.mcpServer.count({ where: { installId: install.id } })).toBe(1);
+        expect(await prisma.agentSkill.count({ where: { installId: install.id } })).toBe(1);
+      } finally {
+        await rpc.capabilities.remove({ id: install.id });
+      }
+    }),
+  );
+
+  it.each([false, true])(
+    "rejects removal after the confirmed placement changes (mixed: %s)",
+    (mixed) =>
+      asActor(async () => {
+        const rpc = client();
+        const parts: PluginPart[] = mixed ? ["skills", "connector"] : ["skills"];
+        const install = await rpc.capabilities.install({
+          ...(await input()),
+          kind: "plugin",
+          pluginParts: parts,
+        });
+        try {
+          const expectedAvailability = await rpc.availability.set({
+            kind: "install",
+            id: install.id,
+            allSpaces: false,
+            spaceIds: [actor.spaceId],
+          });
+          const currentAvailability = await rpc.availability.set({
+            kind: "install",
+            id: install.id,
+            ...expectedAvailability,
+            allSpaces: true,
+          });
+          await expect(
+            rpc.capabilities.pluginParts({
+              id: install.id,
+              parts: mixed ? ["connector"] : [],
+              expectedParts: parts,
+              expectedAvailability,
+            }),
+          ).rejects.toMatchObject({ code: "CONFLICT" });
+          expect(await prisma.agentSkill.count({ where: { installId: install.id } })).toBe(1);
+          const removed = await rpc.capabilities.pluginParts({
+            id: install.id,
+            parts: mixed ? ["connector"] : [],
+            expectedParts: parts,
+            expectedAvailability: currentAvailability,
+          });
+          expect(removed.install?.config.parts ?? null).toEqual(mixed ? ["connector"] : null);
+          expect(await prisma.agentSkill.count({ where: { installId: install.id } })).toBe(0);
+        } finally {
+          await rpc.capabilities.remove({ id: install.id });
+        }
+      })(),
+  );
+
+  it(
+    "does not reconnect a connector removed after the mixed pack removal was confirmed",
+    asActor(async () => {
+      const rpc = client();
+      const install = await rpc.capabilities.install({
+        ...(await input()),
+        kind: "plugin",
+        pluginParts: ["skills", "connector"],
+      });
+      try {
+        await rpc.capabilities.pluginParts({ id: install.id, parts: ["skills"] });
+        await expect(
+          rpc.capabilities.pluginParts({
+            id: install.id,
+            parts: ["connector"],
+            expectedParts: ["skills", "connector"],
+          }),
+        ).rejects.toMatchObject({ code: "CONFLICT" });
+        expect(await prisma.mcpServer.count({ where: { installId: install.id } })).toBe(0);
+        expect(await prisma.agentSkill.count({ where: { installId: install.id } })).toBe(1);
+      } finally {
+        await rpc.capabilities.remove({ id: install.id });
+      }
     }),
   );
 });

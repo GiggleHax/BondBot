@@ -1,5 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { SpaceAvailabilitySchema } from "../account/space-availability.js";
 import { hasNoNulByte, Id, NO_NUL_MESSAGE } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import { settingsScopeInput } from "../settings-scope.js";
@@ -154,7 +155,16 @@ export const integrationsRpc = {
       .output(CapabilityInstallSchema),
     /** Add or remove parts of an installed plugin at its pinned version; no parts removes it. */
     pluginParts: oc
-      .input(z.object({ id: Id, parts: z.array(PluginPartSchema).max(2) }))
+      .input(
+        z.object({
+          id: Id,
+          parts: z.array(PluginPartSchema).max(2),
+          /** For a confirmed change, reject if these are no longer the saved parts. */
+          expectedParts: z.array(PluginPartSchema).min(1).max(2).optional(),
+          /** Personal pack placement shown when removal was confirmed. */
+          expectedAvailability: SpaceAvailabilitySchema.optional(),
+        }),
+      )
       .output(z.object({ install: CapabilityInstallSchema.nullable() })),
     /** Fetch and parse a plugin repo without installing: shows the skills,
      * MCP endpoints, variables, and skipped parts before confirmation. */

@@ -10,8 +10,8 @@ import {
   pluginPreviewDto,
   previewPluginInstall,
 } from "@rakazo/adapters";
-import type { Actor, CapabilityInstall, PluginPart } from "@rakazo/contracts";
-import { spaceToolKey } from "@rakazo/contracts";
+import type { Actor, CapabilityInstall, PluginPart, SpaceAvailability } from "@rakazo/contracts";
+import { PluginPartSchema, spaceToolKey } from "@rakazo/contracts";
 import { ClientError, installedPluginParts } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
@@ -486,6 +486,36 @@ function pinnedSource(install: { source: string; version: string | null }): stri
   return `${repo}@${install.version}${subdir ? `#${subdir}` : ""}`;
 }
 
+export function assertExpectedPluginParts(config: Record<string, unknown>, expected: PluginPart[]) {
+  const stored = PluginPartSchema.array().safeParse(config.parts).data;
+  if (!stored || !sameParts(stored, expected)) {
+    throw new ClientError("CONFLICT", "Plugin changed. Reload and try again");
+  }
+}
+
+export function assertExpectedPluginAvailability(
+  row: Parameters<typeof spaceAvailability>[0],
+  expected: SpaceAvailability,
+) {
+  const actual = spaceAvailability(row);
+  const spaceIds = new Set(expected.spaceIds);
+  if (
+    actual.allSpaces !== expected.allSpaces ||
+    actual.spaceIds.length !== spaceIds.size ||
+    actual.spaceIds.some((id) => !spaceIds.has(id))
+  ) {
+    throw new ClientError("CONFLICT", "Plugin changed. Reload and try again");
+  }
+}
+
+function sameParts(left: PluginPart[], right: PluginPart[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((part) => right.includes(part)) &&
+    right.every((part) => left.includes(part))
+  );
+}
+
 /**
  * Adds or removes a plugin's connector or skills. Added parts are read again at the
  * install's pinned commit and must match its digest. Returns null when no part is left,
@@ -499,7 +529,12 @@ export async function setPluginParts(
     ) => Promise<unknown>;
   },
   actor: Actor,
-  input: { id: string; parts: PluginPart[] },
+  input: {
+    id: string;
+    parts: PluginPart[];
+    expectedParts?: PluginPart[];
+    expectedAvailability?: SpaceAvailability;
+  },
   signal?: AbortSignal,
 ): Promise<CapabilityInstall | null> {
   const existing = await deps.prisma.capabilityInstall.findFirst({
@@ -516,8 +551,10 @@ export async function setPluginParts(
       existing.organizationId !== (await managedOrganizationId(deps.prisma, actor)))
   )
     throw new ORPCError("NOT_FOUND", { message: "Plugin is not installed" });
+  const saved = installConfig(existing, "reject");
+  if (input.expectedParts) assertExpectedPluginParts(saved, input.expectedParts);
   if (!input.parts.length) return null;
-  const current = installedPluginParts(installConfig(existing, "reject"));
+  const current = installedPluginParts(saved);
   const adding = input.parts.filter((part) => !current.includes(part));
   const removing = current.filter((part) => !input.parts.includes(part));
   const plugin = adding.length
@@ -552,8 +589,12 @@ export async function setPluginParts(
           // The plan above was made from an unlocked read; another change since then invalidates it.
           const config = installConfig(install, "reject");
           const locked = installedPluginParts(config);
-          if (locked.length !== current.length || locked.some((part) => !current.includes(part)))
-            throw new ORPCError("CONFLICT", { message: "Plugin changed. Reload and try again" });
+          if (input.expectedParts) assertExpectedPluginParts(config, input.expectedParts);
+          if (input.expectedAvailability)
+            assertExpectedPluginAvailability(install, input.expectedAvailability);
+          if (!sameParts(locked, current)) {
+            throw new ClientError("CONFLICT", "Plugin changed. Reload and try again");
+          }
           if (removing.includes("connector")) {
             const rows = await tx.mcpServer.findMany({
               where: owned,

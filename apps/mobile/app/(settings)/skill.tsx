@@ -1,6 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { canShareWithOrganization } from "@rakazo/core";
+import { typeScale } from "@rakazo/ui-tokens";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
@@ -12,6 +13,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeActionButton } from "../../components/native/native-action-button";
@@ -48,10 +50,16 @@ function SkillEditor({ id }: { id?: string }) {
   const router = useRouter();
   const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const skillRead = formRead(rpcQuery("agentSkills/get", { skillId: id ?? "" }));
   const skillQuery = useQuery({ ...skillRead, enabled: Boolean(id) }, queryClient);
   const skill = skillQuery.data ?? null;
+  const source =
+    skill?.source === "builtin" ? t`Built-in` : skill?.source === "plugin" ? t`Plugin` : t`Custom`;
+  const addedAt = skill && skill.source !== "builtin" ? Date.parse(skill.createdAt) : NaN;
+  const addedDate = Number.isFinite(addedAt)
+    ? new Date(addedAt).toLocaleDateString(i18n.locale || undefined, { dateStyle: "medium" })
+    : null;
   const loading = skillQuery.isFetching && !skill;
   const [edited, setDraft] = useState<string | null>(null);
   const draft = edited ?? skill?.content ?? (id ? "" : NEW_SKILL_TEMPLATE);
@@ -141,7 +149,13 @@ function SkillEditor({ id }: { id?: string }) {
             />
           </SettingsGroup>
         ) : null}
-        {skill?.organization ? <Text>{t`Organization`}</Text> : null}
+        {skill ? (
+          <View style={styles.provenance}>
+            {skill.organization ? <Text style={styles.metadata}>{t`Organization`}</Text> : null}
+            <Text style={styles.metadata}>{t`Source: ${source}`}</Text>
+            {addedDate ? <Text style={styles.metadata}>{t`Added: ${addedDate}`}</Text> : null}
+          </View>
+        ) : null}
         {loading ? (
           <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
         ) : unloaded ? null : (
@@ -189,6 +203,8 @@ function createStyles() {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: native.page },
     content: { padding: 16, gap: 14 },
+    provenance: { flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 4 },
+    metadata: { color: native.secondaryLabel, ...typeScale.caption },
     editor: {
       minHeight: 320,
       borderRadius: 12,

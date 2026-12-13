@@ -3,6 +3,10 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.32.2 / 1.34.2 (2026-12-13)  Installed Skill Packs
+
+- **Skills** — View installed skill packs and their contents on web, desktop, and mobile. Remove a pack’s skills from selected spaces without disconnecting its connector.
+
 ## v0.32.1 / 1.34.1 (2026-12-12)  Translation & Self-Host Fixes
 
 - **Mobile** — Translation helpers use the language selected in the app.

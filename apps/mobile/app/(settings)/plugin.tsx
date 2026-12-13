@@ -1,6 +1,6 @@
-import { ph } from "@lingui/core/macro";
+import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { McpServer, PluginPart } from "@rakazo/contracts";
+import type { McpServer, PluginPart, SpaceAvailability } from "@rakazo/contracts";
 import {
   MCP_OAUTH_CLIENT_REQUIRED,
   mcpServerConnection,
@@ -13,7 +13,9 @@ import {
   connectCatalogItem,
   connectionSharingOrganization,
   errorCode,
+  findInstalledSkillPack,
   installedPluginParts,
+  installedSkillPacks,
   isCatalogItemConnected,
   pluginInstallIsReadOnly,
   pluginInstallScope,
@@ -44,7 +46,11 @@ import { PluginIcon } from "../../components/integrations/plugin-icon";
 import { SkillSymbol } from "../../components/integrations/skill-symbol";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
-import { SettingsGroup, SettingsSwitch } from "../../components/settings/settings-group";
+import {
+  SettingsGroup,
+  SettingsRow,
+  SettingsSwitch,
+} from "../../components/settings/settings-group";
 import {
   reachesOtherSpaces,
   SpaceAvailabilityPicker,
@@ -70,8 +76,199 @@ const SKILLS_SHOWN = 5;
 
 /** A link without a plugin (an old link, a restored route) lands on Integrations instead. */
 export default function PluginRoute() {
-  const { source, installedSource, name } = useLocalSearchParams<PluginParams>();
-  return source && installedSource && name ? <PluginScreen /> : <Redirect href="/integrations" />;
+  const params = useLocalSearchParams<PluginParams>();
+  if (params.skillsOnly === "1" && params.installedPack === "1" && params.installId) {
+    return (
+      <InstalledSkillPackScreen
+        key={params.installId}
+        params={params}
+        installId={params.installId}
+      />
+    );
+  }
+  return params.source && params.installedSource && params.name ? (
+    <PluginScreen />
+  ) : (
+    <Redirect href="/integrations" />
+  );
+}
+
+function InstalledSkillPackScreen({
+  params,
+  installId,
+}: {
+  params: PluginParams;
+  installId: string;
+}) {
+  const router = useRouter();
+  const { t, i18n } = useLingui();
+  const styles = useThemedStyles(createStyles);
+  const sideInsets = useSideInsets();
+  useLiveStream(useIsFocused());
+  const installsRead = rpcQuery("capabilities/list");
+  const skillsRead = rpcQuery("agentSkills/list");
+  const installs = useScreenQuery(installsRead);
+  const skills = useScreenQuery(skillsRead);
+  const canShare = canShareWithOrganization(activeOrganization(useOrganizations().data));
+  const pack = findInstalledSkillPack(
+    installedSkillPacks(installs.data ?? [], skills.data),
+    installId,
+  );
+  const remove = useSave({
+    save: (
+      { parts, availability }: { parts: PluginPart[]; availability?: SpaceAvailability },
+      send,
+    ) =>
+      send("capabilities/pluginParts", {
+        id: installId,
+        parts,
+        expectedParts: [...parts, "skills"],
+        ...(availability && { expectedAvailability: availability }),
+      }),
+    stale: [installsRead.queryKey, skillsRead.queryKey],
+    onSaved: ({ install: updated }) => {
+      if (queryClient.getQueryState(installsRead.queryKey)?.status === "error") {
+        queryClient.setQueryData(installsRead.queryKey, (rows) =>
+          rows?.flatMap((row) => (row.id === installId ? (updated ? [updated] : []) : [row])),
+        );
+      }
+      if (queryClient.getQueryState(skillsRead.queryKey)?.status === "error") {
+        queryClient.setQueryData(skillsRead.queryKey, (rows) =>
+          rows?.filter((row) => row.installId !== installId),
+        );
+      }
+      router.back();
+    },
+    closesScreen: true,
+  });
+  useScreenHeader({ title: pack?.install.name ?? t`Skill pack`, action: null });
+  const failure = installs.error ?? skills.error;
+  const pending = installs.isPending || skills.isPending;
+  const source = pack && sourceHref(pack.install.source, pack.install.version ?? undefined);
+  const added = pack && new Date(pack.install.createdAt);
+  const readOnly =
+    !pack || pluginInstallIsReadOnly(pack.install, Boolean(pack.install.organization), canShare);
+
+  function confirmRemove() {
+    if (!pack || readOnly || pack.retainedParts === null || remove.pending) return;
+    const { retainedParts, scope, skillCount } = pack;
+    const name = pack.install.name;
+    const skillsToRemove =
+      skillCount === null
+        ? t`Remove the skills from “${name}”?`
+        : t`Remove ${plural(skillCount, { one: "# skill", other: "# skills" })} from “${name}”?`;
+    let where: string;
+    switch (scope.kind) {
+      case "organization":
+        where = t`This affects the organization spaces where the pack is available.`;
+        break;
+      case "all":
+        where = t`This affects every space.`;
+        break;
+      case "selected": {
+        const count = scope.count;
+        where = t`This affects ${plural(count, { one: "# space", other: "# spaces" })} where the pack is installed.`;
+        break;
+      }
+      case "unknown":
+        where = t`This affects every space where the pack is available.`;
+        break;
+    }
+    const message = [
+      skillsToRemove,
+      where,
+      pack.kind === "mixed" ? t`The connector stays connected.` : null,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const confirmed = { parts: retainedParts, availability: pack.install.availability };
+    Alert.alert(t`Remove skill pack?`, message, [
+      { text: t`Cancel`, style: "cancel" },
+      { text: t`Remove`, style: "destructive", onPress: () => remove.run(confirmed) },
+    ]);
+  }
+
+  return (
+    <SafeAreaView edges={["bottom"]} style={styles.screen}>
+      <ScrollView
+        style={sideInsets}
+        contentContainerStyle={styles.content}
+        contentInsetAdjustmentBehavior="automatic"
+      >
+        {pack ? (
+          <>
+            <View style={styles.hero}>
+              <PluginIcon
+                logo={params.logo}
+                name={pack.install.name}
+                site={params.site}
+                size={56}
+              />
+              <Text style={[styles.name, styles.grow]}>{pack.install.name}</Text>
+            </View>
+            {pack.members.length ? (
+              <SettingsGroup label={t`Installed skills`}>
+                {pack.members.map((skill) => (
+                  <SettingsRow key={skill.id} title={skill.name} detail={skill.description} />
+                ))}
+              </SettingsGroup>
+            ) : null}
+            <SettingsGroup>
+              {pack.install.source ? (
+                <SettingsRow
+                  title={t`Source`}
+                  detail={pack.install.source}
+                  accessibilityRole={source ? "link" : undefined}
+                  onPress={source ? () => void openExternalUrl(source) : undefined}
+                />
+              ) : null}
+              {pack.author ? <SettingsRow title={t`Author`} detail={pack.author} /> : null}
+              {added && added.getTime() > 0 ? (
+                <SettingsRow
+                  title={t`Added`}
+                  detail={new Intl.DateTimeFormat(i18n.locale || undefined, {
+                    dateStyle: "medium",
+                  }).format(added)}
+                />
+              ) : null}
+            </SettingsGroup>
+            {!readOnly && pack.retainedParts !== null ? (
+              <NativeActionButton
+                label={t`Remove skill pack`}
+                prominence="destructive"
+                disabled={remove.pending || Boolean(failure)}
+                onPress={confirmRemove}
+              />
+            ) : null}
+          </>
+        ) : null}
+        {remove.error ? (
+          <Text accessibilityRole="alert" style={styles.error}>
+            {errorText(remove.error, t`Could not remove skill pack`)}
+          </Text>
+        ) : null}
+        {failure ? (
+          <View style={styles.errorRow}>
+            <Text accessibilityRole="alert" style={styles.error}>
+              {errorText(failure, t`Could not load installed skill pack`)}
+            </Text>
+            <NativeActionButton
+              label={t`Retry`}
+              prominence="secondary"
+              onPress={() => {
+                void installs.refetch();
+                void skills.refetch();
+              }}
+            />
+          </View>
+        ) : pending ? (
+          <ActivityIndicator color={native.secondaryLabel} accessibilityLabel={t`Loading…`} />
+        ) : !pack && !remove.pending ? (
+          <Text style={styles.secondary}>{t`Skill pack is no longer installed`}</Text>
+        ) : null}
+      </ScrollView>
+    </SafeAreaView>
+  );
 }
 
 function PluginScreen() {
