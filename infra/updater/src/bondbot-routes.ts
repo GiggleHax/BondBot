@@ -36,6 +36,8 @@ const CLONE_TIMEOUT_MS = 300_000;
 const BUILD_TIMEOUT_MS = 1_800_000;
 const MIGRATE_TIMEOUT_MS = 600_000;
 const RECREATE_TIMEOUT_MS = 900_000;
+/** Under `RECREATE_TIMEOUT_MS`, so Compose reports what it was waiting for before it is killed. */
+const RECREATE_WAIT_SECONDS = 840;
 const GITHUB_CHECK_TIMEOUT_MS = 10_000;
 const DEFAULT_BONDBOT_AUTO_UPDATE_MINUTES = 15;
 
@@ -449,6 +451,18 @@ export function mountBondbotRoutes(
           throw new UpdateFailure("Database migration failed.", migrateResult.output);
         }
 
+        // The restart waits for data-init, which walks the whole data volume and can take minutes on
+        // a cold disk. Walking it first, while the old services still serve, keeps that wait short.
+        // A failure here is only logged: the restart runs data-init again and reports it.
+        await bestEffort(
+          "prepare the data volume before restarting",
+          deps.run(
+            "docker",
+            [...composeArgs, "run", "--rm", "--no-deps", "--pull", "never", "data-init"],
+            { cwd: deps.config.deployDir, timeoutMs: RECREATE_TIMEOUT_MS, env: composeEnv },
+          ),
+        );
+
         job = {
           ...job,
           phase: "restarting",
@@ -461,7 +475,7 @@ export function mountBondbotRoutes(
             ...deps.composeTarget,
             services: appServicesToRecreate(deps.config.updateServices),
           },
-          { build: false },
+          { build: false, waitTimeoutSeconds: RECREATE_WAIT_SECONDS },
         );
         const upArgs = [
           upInvocation.args[0]!,
