@@ -162,6 +162,7 @@ describe("server image publish workflow", () => {
       expect(concurrency["cancel-in-progress"]).toBe("${{ github.event_name == 'pull_request' }}");
     }
     for (const job of [
+      ci.jobs["publish-server-image"],
       ci.jobs["deploy-production"],
       ci.jobs["publish-mobile-update"],
       workflow.jobs["build-depot"],
@@ -179,13 +180,12 @@ describe("server image publish workflow", () => {
     for (const step of rest) expect(step.if).toBe("steps.head.outputs.current == 'true'");
   });
 
-  it("lets only the newest waiting main revision replace a queued one, never a running one", () => {
+  it("lets newer main validation replace waiting validation, never running validation", () => {
     const locks = [
       suites.jobs["static-checks"],
       suites.jobs["unit-tests-shard"],
       suites.jobs["unit-tests-processes"],
       suites.jobs["test-integration-shard"],
-      ci.jobs["publish-server-image"],
     ].map((job) => job?.concurrency);
     expect(new Set(locks.map((lock) => lock?.group)).size).toBe(locks.length);
     for (const lock of locks) {
@@ -193,8 +193,7 @@ describe("server image publish workflow", () => {
       expect(lock?.queue).toBeUndefined();
       expect(lock?.["cancel-in-progress"]).toBeUndefined();
     }
-    // Release prerequisites start with their run, so they reach these locks in push order and an
-    // older revision cannot replace a newer one that is already waiting.
+    // Validation and publication can start independently on every main push.
     for (const name of ["tests", "publish-server-image"]) {
       expect(ci.jobs[name]?.needs, name).toBeUndefined();
     }

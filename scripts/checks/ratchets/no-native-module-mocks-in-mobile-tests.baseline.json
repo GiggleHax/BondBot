@@ -145,7 +145,6 @@
   "apps/mobile/lib/integrations/mcp-server-screen.test.tsx": 2,
   "apps/mobile/lib/integrations/plugin-screen.test.tsx": 2,
   "apps/mobile/lib/integrations/skill-screen.test.tsx": 2,
-  "apps/mobile/lib/integrations/skills-screen.test.tsx": 1,
   "apps/mobile/lib/layout/fold-regions.test.ts": 1,
   "apps/mobile/lib/layout/side-insets.test.ts": 1,
   "apps/mobile/lib/layout/split-view-inbox.test.ts": 1,

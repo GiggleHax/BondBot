@@ -53,3 +53,9 @@
 
 - Desktop workflows create Git release tags with `GITHUB_TOKEN`, which does not trigger the tag-push image workflow. The main app build now tags the checked manifest with the exact version on a version bump and verifies it matches the commit tag. Unchanged versions are left alone; pending main image builds queue rather than replacing one another.
 - Publication regression smoke failed before the fix and passed after it. Compose smokes, ShellCheck, and Biome passed. The installed actionlint needs exclusions for documented queue syntax and the existing matrix output filter; repo checks reproduced the clean-main failures. Typecheck could not start without Turbo in the worktree. No live publishing or deployment was triggered.
+
+## 2026-12-13 — Skill-pack and image publication CI follow-up
+
+- Fixed the four skill-pack ratchets with scoped `useSave`, shared headings, separate mobile metadata, and library tests that run without native module mocks. Removed the now-unused mobile mock allowance.
+- Updated the image publication workflow test to require retained queued builds while validation jobs still replace waiting runs. The production workflow was not changed.
+- `pnpm checks` (327), targeted Vitest (35), `pnpm lint`, mobile typecheck, and `git diff --check` passed. Web typecheck reproduced all 59 diagnostics from clean main with the same dependency cache. The full Vitest run and native/browser smoke were not run.

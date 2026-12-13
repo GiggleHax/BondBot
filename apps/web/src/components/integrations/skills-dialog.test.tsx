@@ -26,7 +26,8 @@ const api = vi.hoisted(() => ({
 }));
 const installsKey = ["capabilities", "list"];
 
-vi.mock("../../lib/query/query", () => {
+vi.mock("../../lib/query/query", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/query/query")>();
   const queries = {
     marketplace: {
       catalog: {
@@ -56,12 +57,14 @@ vi.mock("../../lib/query/query", () => {
       },
     },
   };
-  return { useSpaceQueries: () => queries };
+  return { ...actual, useSpaceQueries: () => queries };
 });
 vi.mock("../../pages/space/KnowledgeSection", () => ({
   AgentSkills: () => <p>Personal skill fixture</p>,
 }));
 vi.mock("../../lib/query/rpc", () => ({
+  selectedSpaceId: () => null,
+  createSpaceRpc: () => ({ capabilities: { pluginParts: api.parts } }),
   rpc: {
     capabilities: { pluginPreview: api.preview, pluginParts: api.parts },
   },
