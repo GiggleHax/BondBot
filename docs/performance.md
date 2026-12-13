@@ -96,7 +96,7 @@ uses the next port).
 Build a Release simulator app pointed at the printed URL, then sign in with **Password**:
 
 ```sh
-EXPO_PUBLIC_API_URL=<printed URL> pnpm --filter @rakazo/mobile exec expo run:ios --configuration Release
+EXPO_PUBLIC_API_URL="<printed URL>" pnpm --filter @rakazo/mobile exec expo run:ios --scheme BondBot --configuration Release
 ```
 
 Simulators run on a remote Mac. The API listens on loopback only, so run the stack on that Mac, or

@@ -41,3 +41,10 @@
 
 - An expanded single tool call no longer repeats the header clock on its row when both show the same time. Distinct row clocks, multicall clocks, the three-minute threshold, collapse/expand, and reply clocks are unchanged.
 - Reproduced on `main` at `d54478ee`. Seeded Chromium before/after screenshots covered live, reload, pause/resume, collapsed, and expanded states. 72 focused tests across six suites, changed-file Biome, and `git diff --check` passed. The web typecheck reports the same two Markdown dependency errors in unchanged `markdown-math.ts` as clean `main`. Browser E2E suite and native were not run; nothing was pushed or deployed.
+
+## 2026-12-13 — Expo SDK 58 iOS simulator preflight
+
+- Aligned the four native dependencies with Expo 58.1.3 and moved the unchanged SwiftUI bottom-sheet patch to `@expo/ui` 58.1.2. Expo preflight and the frozen lockfile check pass without relaxing dependency policy.
+- Clean iOS prebuild replaced stale `expo-sharing` source paths and installed all 156 pods. The documented Release command now selects `--scheme BondBot` explicitly; without it, Expo selected the watch target.
+- Mobile typecheck, focused tests (51), manifest formatting and diff checks passed. The full mobile suite did not finish within 60 seconds.
+- The Release build succeeded and installed and opened version 1.0.25 (1) on an iPhone 18 Pro simulator; the installed app contains its JS bundle. Expo push and updates were detached. Physical-device signing, TestFlight and push delivery were not tested.
