@@ -49,7 +49,7 @@ start at the physical left, and table layout preserves the user's scroll
 position where it still fits. Drop when an upstream release handles both
 behaviors in a vertical chat list (#6368, #6369).
 
-## `@expo__ui@58.1.1.patch`
+## `@expo__ui@58.1.2.patch`
 
 SwiftUI bottom sheets request horizontal bars on the iPhone Duo outer display.
 Drop when Expo UI exposes the vertical bar behavior on the presented sheet
