@@ -280,6 +280,7 @@ export async function chooseForSpace(
   input: { spaceId: string; items: Array<{ kind: AvailabilityKind; id: string }> },
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
+    await lockOwner(tx, actor.userId, "plugin");
     const memberships = await tx.spaceMember.findMany({
       where: { userId: actor.userId, space: { deletingAt: null } },
       select: { spaceId: true },

@@ -220,7 +220,12 @@ it("badges built-in skills and leaves plugin skills to their plugin", async () =
   api.get.mockImplementation(async ({ skillId }: { skillId: string }) => {
     const entry = catalog.find((skill) => skill.id === skillId);
     if (!entry) throw new Error(`Missing skill: ${skillId}`);
-    return { ...entry, content: "Steps", createdAt: "", updatedAt: "" };
+    return {
+      ...entry,
+      content: "Steps",
+      createdAt: entry.source === "builtin" ? new Date(0).toISOString() : "2026-01-06T12:00:00Z",
+      updatedAt: "",
+    };
   });
   const container = document.createElement("div");
   document.body.append(container);
@@ -241,9 +246,16 @@ it("badges built-in skills and leaves plugin skills to their plugin", async () =
     expect(button("greeting").textContent).not.toContain("Plugin");
     await act(async () => button("Interrogate").click());
     expect(container.querySelector("textarea")?.readOnly).toBe(true);
-    expect(container.textContent).toContain("Built-in");
-    expect(button("Close")).toBeTruthy();
+    expect(container.textContent).toContain("Source: Built-in");
+    expect(container.querySelector("time")).toBeNull();
     expect(container.textContent).not.toContain("Delete");
+    await act(async () => button("Close").click());
+    await act(async () => button("greeting").click());
+    expect(container.textContent).toContain("Source: Custom");
+    const added = container.querySelector("time");
+    expect(added?.dateTime).toBe("2026-01-06T12:00:00Z");
+    expect(added?.textContent).toBeTruthy();
+    expect(button("Delete")).toBeTruthy();
   } finally {
     await act(async () => root.unmount());
     container.remove();

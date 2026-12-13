@@ -1,12 +1,19 @@
-import type { CapabilityInstall, PluginMarketplaceEntry } from "@rakazo/contracts";
+import type {
+  AgentSkillCatalogEntry,
+  CapabilityInstall,
+  PluginMarketplaceEntry,
+} from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   browsablePlugins,
   comparePlugins,
   filterPluginBrands,
   filterPlugins,
+  findInstalledSkillPack,
   installedPluginParts,
+  installedSkillPacks,
   managedAppFor,
+  matchesInstalledSkillPack,
   matchesPluginQuery,
   matchesWordPrefixes,
   OTHER_PLUGINS,
@@ -237,4 +244,114 @@ it("finds a reinstalled plugin in its original scope when the old ID is gone", (
   expect(selectPluginInstall([personal, replacement], [replacement.source], "removed", true)).toBe(
     replacement,
   );
+});
+
+const packInstall: CapabilityInstall = {
+  id: "pack",
+  kind: "plugin",
+  name: "Research",
+  source: "https://example.com/research",
+  version: "saved-version",
+  digest: "saved-digest",
+  secretConfigured: false,
+  config: { parts: ["skills", "connector"] },
+  createdAt: "2026-11-06T12:00:00Z",
+  availability: { allSpaces: false, spaceIds: ["one", "two"] },
+};
+
+function member(installId: string, name: string): AgentSkillCatalogEntry {
+  return {
+    id: `${installId}-${name}`,
+    name,
+    installId,
+    source: "plugin",
+    description: "",
+    readOnly: true,
+  };
+}
+
+it("uses installed members and exact IDs for same-source packs", () => {
+  const other = { ...packInstall, id: "other" };
+  const packs = installedSkillPacks(
+    [packInstall, other],
+    [member("pack", "Cite sources"), member("other", "Find news")],
+  );
+  expect(packs.map(({ install, skillCount }) => [install.id, skillCount])).toEqual([
+    ["pack", 1],
+    ["other", 1],
+  ]);
+  expect(
+    packs.filter((pack) => matchesInstalledSkillPack(pack, "cite")).map((pack) => pack.install.id),
+  ).toEqual(["pack"]);
+  expect(findInstalledSkillPack(packs, "deleted")).toBeUndefined();
+  expect(findInstalledSkillPack(packs, "other")?.members.map(({ name }) => name)).toEqual([
+    "Find news",
+  ]);
+});
+
+it("reports unknown counts and excludes connector-only installs even with saved manifest skills", () => {
+  const config = { skills: [{ name: "From manifest", description: "Candidate" }] };
+  const pack = { ...packInstall, config: { ...config, parts: ["skills"] } };
+  const connectorOnly = {
+    ...packInstall,
+    id: "connector-only",
+    config: { ...config, parts: ["connector"] },
+  };
+  expect(
+    installedSkillPacks([pack, connectorOnly], undefined).map(({ install, skillCount }) => [
+      install.id,
+      skillCount,
+    ]),
+  ).toEqual([["pack", null]]);
+  expect(installedSkillPacks([pack], [])[0]?.skillCount).toBeNull();
+});
+
+it("keeps incomplete legacy packs visible without a count or a removal action", () => {
+  const packs = installedSkillPacks([{ ...packInstall, config: {} }], []);
+  expect(findInstalledSkillPack(packs, packInstall.id)).toMatchObject({
+    kind: "indeterminate",
+    members: [],
+    skillCount: null,
+    retainedParts: null,
+  });
+});
+
+it("keeps legacy provenance without assuming a connector or a removal payload", () => {
+  const [pack] = installedSkillPacks(
+    [{ ...packInstall, config: { author: "  An Author  ", digest: "invalid" } }],
+    [member("pack", "Cite")],
+  );
+  expect(pack).toMatchObject({
+    kind: "indeterminate",
+    author: "An Author",
+    skillCount: 1,
+    retainedParts: null,
+    scope: { kind: "selected", count: 2 },
+  });
+  expect(pack?.install).toMatchObject({
+    source: packInstall.source,
+    createdAt: packInstall.createdAt,
+  });
+});
+
+it("describes only the selected pack's installed parts and sharing", () => {
+  const only = {
+    ...packInstall,
+    id: "only",
+    config: { parts: ["skills"] },
+    availability: { allSpaces: true, spaceIds: ["one"] },
+  };
+  const shared = {
+    ...packInstall,
+    id: "shared",
+    organization: true,
+    manageable: false,
+    availability: undefined,
+  };
+  const packs = installedSkillPacks([only, shared, packInstall], undefined);
+  expect(packs).toMatchObject([
+    { kind: "skills-only", retainedParts: [], scope: { kind: "all" } },
+    { kind: "mixed", retainedParts: ["connector"], scope: { kind: "organization" } },
+    { kind: "mixed", retainedParts: ["connector"], scope: { kind: "selected", count: 2 } },
+  ]);
 });

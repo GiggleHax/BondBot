@@ -37,12 +37,16 @@ export {
   remoteMcpServerUpdate,
   sameMcpServerAccess,
 } from "./mcp-server-update.js";
+export type { InstalledSkillPack } from "./plugin-catalog.js";
 export {
   browsablePlugins,
   filterPlugins,
+  findInstalledSkillPack,
   installedPluginParts,
   installedPluginSelection,
   installedPluginSkills,
+  installedSkillPacks,
+  matchesInstalledSkillPack,
   matchesPluginBrowse,
   matchesWordPrefixes,
   OTHER_PLUGINS,

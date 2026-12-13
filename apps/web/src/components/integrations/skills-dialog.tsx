@@ -1,5 +1,5 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import type { CapabilityInstall, PluginMarketplaceEntry } from "@rakazo/contracts";
+import type { PluginMarketplaceEntry } from "@rakazo/contracts";
 import {
   filterSkillDirectoryResults,
   installedPluginSelection,
@@ -7,6 +7,11 @@ import {
   skillDirectoryQuery,
   skillPacks,
 } from "@rakazo/core";
+import {
+  findInstalledSkillPack,
+  installedSkillPacks,
+  matchesInstalledSkillPack,
+} from "@rakazo/core/app-catalog";
 import {
   Button,
   Dialog,
@@ -27,6 +32,7 @@ import { useSpaceQueries } from "../../lib/query/query";
 import { AgentSkills } from "../../pages/space/KnowledgeSection";
 import type { PluginSelection } from "./plugin-marketplace";
 import {
+  InstalledSkillPackDetail,
   PluginDetail,
   PluginLogo,
   PluginRow,
@@ -53,7 +59,7 @@ export function SkillsDialog({
   const queryClient = useQueryClient();
   const [query, setQuery] = useState("");
   const [directoryTerm, setDirectoryTerm] = useState("");
-  const [selection, setSelection] = useState<PluginSelection | null>(null);
+  const [selection, setSelection] = useState<PluginSelection | string | null>(null);
   const [importing, setImporting] = useState(false);
   const [gitSource, setGitSource] = useState("");
   const catalog = useQuery({
@@ -70,19 +76,20 @@ export function SkillsDialog({
     staleTime: 60_000,
     retry: false,
   });
-  const installs = useQuery(queries.capabilities.list.queryOptions());
-  const packs = skillPacks(catalog.data?.entries ?? NO_ENTRIES, query);
+  const installsRead = queries.capabilities.list.queryOptions();
+  const installs = useQuery(installsRead);
+  const entries = catalog.data?.entries ?? NO_ENTRIES;
+  const packs = skillPacks(entries, query);
   const localSources = new Set(packs.map((entry) => entry.installedSource.toLowerCase()));
   const directoryResults = directorySearch.requested
     ? filterSkillDirectoryResults(directory.data?.results ?? [], localSources)
     : [];
   const waitingForDirectory = directorySearch.requested && directory.isFetching;
   const pluginInstalls = (installs.data ?? []).filter((row) => row.kind === "plugin");
-  const skillSets = pluginInstalls.filter((row) => pluginSkillCount(row) !== 0);
-  const catalogEntries = catalog.data?.entries ?? NO_ENTRIES;
-  function installedSelection(install: CapabilityInstall): PluginSelection {
-    return installedPluginSelection(install, catalogEntries);
-  }
+  const skillsRead = queries.agentSkills.list.queryOptions();
+  const skills = useQuery(skillsRead);
+  const installedPacks = installedSkillPacks(pluginInstalls, skills.data);
+  const skillSets = installedPacks.filter((pack) => matchesInstalledSkillPack(pack, query));
 
   async function refresh() {
     await Promise.all([
@@ -107,6 +114,36 @@ export function SkillsDialog({
   }
 
   function content() {
+    if (typeof selection === "string") {
+      const pack = findInstalledSkillPack(installedPacks, selection);
+      return pack ? (
+        <InstalledSkillPackDetail
+          key={selection}
+          pack={pack}
+          onBack={() => setSelection(null)}
+          onRemoved={async (updated) => {
+            await refresh();
+            // A successful write stays applied when a subsequent read fails.
+            if (queryClient.getQueryState(installsRead.queryKey)?.status === "error") {
+              queryClient.setQueryData(installsRead.queryKey, (rows) =>
+                rows?.flatMap((row) => (row.id === selection ? (updated ? [updated] : []) : [row])),
+              );
+            }
+            if (queryClient.getQueryState(skillsRead.queryKey)?.status === "error") {
+              queryClient.setQueryData(skillsRead.queryKey, (rows) =>
+                rows?.filter((row) => row.installId !== selection),
+              );
+            }
+            setSelection((current) => (current === selection ? null : current));
+          }}
+        />
+      ) : (
+        <div className="flex items-center gap-2">
+          {back(() => setSelection(null))}
+          <Trans>This skill pack is no longer installed.</Trans>
+        </div>
+      );
+    }
     if (selection)
       return (
         <PluginDetail
@@ -169,6 +206,17 @@ export function SkillsDialog({
           </h3>
           <AgentSkills onCreateWithChat={onCreateWithChat} />
         </section>
+        <Input
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setDirectoryTerm("");
+          }}
+          aria-label={t`Search skills`}
+          placeholder={t`Search skills`}
+          maxLength={200}
+          size="xl"
+        />
         {installs.isLoadingError ? (
           <div
             role="alert"
@@ -187,58 +235,46 @@ export function SkillsDialog({
         {skillSets.length ? (
           <section data-testid="plugin-skill-sets">
             <h3 className="mb-2 text-body font-medium text-muted-foreground">
-              <Trans>Plugins</Trans>
+              <Trans>Installed packs</Trans>
             </h3>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {skillSets.map((install) => {
-                const set = installedSelection(install);
-                const count = pluginSkillCount(install);
-                return (
-                  <button
-                    key={install.id}
-                    type="button"
-                    data-testid="plugin-skill-set"
-                    onClick={() => setSelection(set)}
-                    className={`flex min-w-0 items-center gap-3 rounded-xl px-2.5 py-2 text-start focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${ROW_HOVER}`}
-                  >
-                    <PluginLogo
-                      name={set.name}
-                      logo={set.logo}
-                      site={set.site}
-                      category={set.category}
-                      fallbackIcon="skill"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-body-lg font-medium">{set.name}</span>
-                      {install.organization || count !== null ? (
-                        <span className="block truncate text-body-sm text-muted-foreground">
-                          {install.organization ? (
+              {skillSets.map(({ install, kind, skillCount }) => (
+                <button
+                  key={install.id}
+                  type="button"
+                  data-testid="plugin-skill-set"
+                  onClick={() => setSelection(install.id)}
+                  className={`flex min-w-0 items-center gap-3 rounded-xl px-2.5 py-2 text-start focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${ROW_HOVER}`}
+                >
+                  <PluginLogo name={install.name} fallbackIcon="skill" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-body-lg font-medium">{install.name}</span>
+                    {skillCount !== null || kind === "mixed" || install.organization ? (
+                      <span className="flex flex-wrap gap-x-2 text-body-sm text-muted-foreground">
+                        {skillCount === null ? null : (
+                          <span>
+                            <Plural value={skillCount} one="# skill" other="# skills" />
+                          </span>
+                        )}
+                        {kind === "mixed" ? (
+                          <span>
+                            <Trans>Integration</Trans>
+                          </span>
+                        ) : null}
+                        {install.organization ? (
+                          <span>
                             <Trans>Organization</Trans>
-                          ) : (
-                            <Plural value={count ?? 0} one="# skill" other="# skills" />
-                          )}
-                        </span>
-                      ) : null}
-                    </span>
-                  </button>
-                );
-              })}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              ))}
             </div>
           </section>
         ) : null}
         <section data-testid="skill-packs-section">
-          <Input
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setDirectoryTerm("");
-            }}
-            aria-label={t`Search skills`}
-            placeholder={t`Search skills`}
-            maxLength={200}
-            size="xl"
-            className="mb-5"
-          />
           {catalog.isPending ? (
             <div className="grid place-items-center py-10">
               <Spinner className="size-5 text-muted-foreground" aria-label={t`Loading…`} />
@@ -278,6 +314,7 @@ export function SkillsDialog({
           !catalog.data?.unavailableRegistries.length &&
           directorySearch.term !== "" &&
           packs.length === 0 &&
+          skillSets.length === 0 &&
           directoryResults.length === 0 &&
           !waitingForDirectory &&
           !(directorySearch.requested && directory.isError) ? (
@@ -300,8 +337,10 @@ export function SkillsDialog({
               </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {directoryResults.map((entry) => {
-                  const existing = skillSets.find(
-                    (row) => row.source.toLowerCase() === entry.source.toLowerCase(),
+                  const existing = pluginInstalls.find(
+                    (row) =>
+                      pluginSkillCount(row) !== 0 &&
+                      row.source.toLowerCase() === entry.source.toLowerCase(),
                   );
                   return (
                     <PluginRow
@@ -313,7 +352,7 @@ export function SkillsDialog({
                       onOpen={() =>
                         setSelection(
                           existing
-                            ? installedSelection(existing)
+                            ? installedPluginSelection(existing, entries)
                             : {
                                 source: entry.source,
                                 installedSource: entry.source,
