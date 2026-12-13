@@ -40,7 +40,31 @@ while IFS= read -r tag; do
   [[ -n "$first_tag" ]] || first_tag="$tag"
 done <<< "${TAGS:?}"
 [[ -n "$first_tag" ]] || { echo "No image tags to publish." >&2; exit 1; }
+# Git tags created by the desktop release's GITHUB_TOKEN do not trigger tag workflows.
+release_tag=""
+if [[ -n "${BONDBOT_BEFORE:-}" && "$BONDBOT_BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+  [[ "$BONDBOT_BEFORE" =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid previous revision." >&2; exit 1; }
+  git fetch --no-tags --depth=1 origin "$BONDBOT_BEFORE"
+  version_file=apps/web/src/lib/bondbot-version.ts
+  pattern='s/^export const BONDBOT_VERSION = "([^"]+)";$/\1/p'
+  previous="$(git show "$BONDBOT_BEFORE:$version_file" | sed -En "$pattern")"
+  version="$(sed -En "$pattern" "$version_file")"
+  stable_version='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+  if ! [[ "$version" =~ $stable_version && "$previous" =~ $stable_version ]]; then
+    echo "Could not resolve stable BondBot versions for this push." >&2
+    exit 1
+  fi
+  if [[ "$version" != "$previous" ]]; then
+    release_tag="$IMAGE:v$version"
+    tag_args+=(-t "$release_tag")
+    first_tag="$IMAGE:sha-${GITHUB_SHA:?}"
+  fi
+fi
 docker buildx imagetools create "${tag_args[@]}" "${sources[@]}"
 published_digest="$(docker buildx imagetools inspect "$first_tag" --format '{{.Manifest.Digest}}')"
 [[ "$published_digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "Published image has no digest." >&2; exit 1; }
+if [[ -n "$release_tag" ]]; then
+  release_digest="$(docker buildx imagetools inspect "$release_tag" --format '{{.Manifest.Digest}}')"
+  [[ "$release_digest" == "$published_digest" ]] || { echo "Release tag points to a different digest." >&2; exit 1; }
+fi
 echo "digest=$published_digest" >> "${GITHUB_OUTPUT:?}"
