@@ -295,6 +295,7 @@ async function main() {
       jobs,
       events,
       notifications,
+      sandbox,
       cloudAgent,
       userCloudAgents: connectors.userCloudAgents,
       paymentWallet,

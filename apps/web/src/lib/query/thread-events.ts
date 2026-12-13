@@ -131,11 +131,28 @@ export function reduceComputerStatus(
   const status = event.payload.status;
   if (!isComputerState(status)) return prev;
   const screenAvailable = status === "running" || status === "booting" || prev.screenAvailable;
-  if (status === prev.state && screenAvailable === prev.screenAvailable) return prev;
+  const lastRestartAt =
+    typeof event.payload.lastRestartAt === "string"
+      ? event.payload.lastRestartAt
+      : prev.lastRestartAt;
+  const lastRestartReason =
+    typeof event.payload.lastRestartReason === "string"
+      ? event.payload.lastRestartReason
+      : prev.lastRestartReason;
+  if (
+    status === prev.state &&
+    screenAvailable === prev.screenAvailable &&
+    lastRestartAt === prev.lastRestartAt &&
+    lastRestartReason === prev.lastRestartReason
+  ) {
+    return prev;
+  }
   return {
     ...prev,
     state: status,
     screenAvailable,
+    ...(lastRestartAt !== undefined ? { lastRestartAt } : {}),
+    ...(lastRestartReason !== undefined ? { lastRestartReason } : {}),
   };
 }
 

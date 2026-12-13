@@ -335,6 +335,8 @@ export function holdRun(baseDeps: ExecutorDeps, claim: RunClaim): RunHold {
     reason: "none",
     tool: undefined,
     screenRelease: undefined,
+    usedShellOnComputer: false,
+    backgroundShellActive: false,
   };
   const abort: RunHold["abort"] = { controller: null };
   const runningHelpers = new Map<string, RunningHelper>();

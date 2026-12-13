@@ -11,6 +11,7 @@ import {
   readUsageArgs,
 } from "../../billing/read-usage.tool-definition.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
+import { isSandboxGoneError } from "../../computers/sandbox/sandbox-errors.js";
 import {
   credentialProxySignUpHeld,
   credentialProxyTools,
@@ -380,6 +381,11 @@ async function dispatchTool(
     try {
       result = await toolHandler(gate.call.name)(ctx, gate.call);
       return result;
+    } catch (error) {
+      if (isSandboxGoneError(error)) {
+        ctx.computer?.lazy?.invalidate?.();
+      }
+      throw error;
     } finally {
       // Editing its own profile returns only what this run wrote; a child's profile is another
       // bot's.

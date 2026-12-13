@@ -569,6 +569,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           jobs,
           events,
           notifications,
+          sandbox,
           cloudAgent,
           userCloudAgents,
           paymentWallet,

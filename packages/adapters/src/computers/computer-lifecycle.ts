@@ -4,6 +4,7 @@ import type {
   AgentHomeStore,
   ComputerRef,
   JobPublisher,
+  NotificationProvider,
   RealtimeFanout,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
@@ -50,6 +51,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { resolveAgentHomePath } from "../storage/home.js";
 import { ObjectAgentHomeStore, unwrapObjectAgentHomeStore } from "../storage/home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
+import { handleUnexpectedComputerRestart } from "./computer-restart.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import {
   checkpointComputerWorkspace,
@@ -233,6 +235,7 @@ export async function provisionComputer(
     home: AgentHomeStore;
     jobs: JobPublisher;
     events: ThreadEvents;
+    notifications?: NotificationProvider;
     dataDir?: string;
   },
   computerId: string,
@@ -607,6 +610,7 @@ export async function provisionComputer(
     )
       throw new SandboxAllowanceUsedError();
     await markReplacement(ref);
+    let autoRecovered = false;
     let replacement: boolean;
     try {
       replacement = await setUp(ref);
@@ -628,6 +632,7 @@ export async function provisionComputer(
         provisioned = ref;
         await markReplacement(ref);
         replacement = await setUp(ref);
+        autoRecovered = true;
       } catch (failure) {
         log.warn("computer.auto_recover", { provider: ref.kind, step: "failed", error: failure });
         // Only damage that outlived the recovery parks the computer; any other failure on the
@@ -652,10 +657,25 @@ export async function provisionComputer(
       });
     }
     const activeControl = hasActiveComputerControl(existing);
+    const refStartedAt = ref.startedAt ? new Date(ref.startedAt) : undefined;
+    const validRefStartedAt =
+      refStartedAt && !Number.isNaN(refStartedAt.getTime()) ? refStartedAt : undefined;
+    const inPlaceRestart = Boolean(
+      existing.state === "running" &&
+        validRefStartedAt &&
+        existing.providerStartedAt &&
+        Math.abs(validRefStartedAt.getTime() - existing.providerStartedAt.getTime()) > 2_000,
+    );
     // A reconnect to a computer that stayed up continues its stretch; any start begins one.
     const continued =
-      existing.state === "running" && existing.runningSince && !ref.started && !replacement;
+      existing.state === "running" &&
+      existing.runningSince &&
+      !ref.started &&
+      !replacement &&
+      !inPlaceRestart;
     const runningSince = continued ? existing.runningSince! : new Date();
+    const providerStartedAt =
+      validRefStartedAt ?? (continued ? (existing.providerStartedAt ?? null) : null);
     // Set the rate at the start of a stretch. If the provider cannot confirm size then, use
     // Standard for that stretch. Reconnects preserve both the rate and the active-lifetime clock.
     const usageSize =
@@ -681,6 +701,7 @@ export async function provisionComputer(
           ownConnection: ref.ownConnection === true,
           restorePending: false,
           runningSince,
+          providerStartedAt,
           ...sizing,
           ...(!reconnecting
             ? {
@@ -728,6 +749,43 @@ export async function provisionComputer(
       runningSince,
       existing.state === "running" ? "gone" : "reconciled",
     );
+    if (existing.state === "running" && (startedComputer || inPlaceRestart || autoRecovered)) {
+      const finishedAt = ref.stopDetail?.finishedAt
+        ? new Date(ref.stopDetail.finishedAt)
+        : undefined;
+      const occurredAt =
+        finishedAt && !Number.isNaN(finishedAt.getTime())
+          ? finishedAt
+          : (validRefStartedAt ?? runningSince);
+      await bestEffort(
+        "handle unexpected computer restart",
+        handleUnexpectedComputerRestart(
+          deps,
+          {
+            id: existing.id,
+            spaceId: existing.spaceId,
+            scope: existing.scope,
+            userId: existing.userId,
+            memberBotId: existing.memberBotId,
+            lastRestartAt: existing.lastRestartAt,
+            lastRestartReason: existing.lastRestartReason,
+          },
+          {
+            occurredAt,
+            stopDetail: autoRecovered
+              ? { ...(ref.stopDetail ?? {}), error: ref.stopDetail?.error ?? "auto_recovery" }
+              : (ref.stopDetail ??
+                (inPlaceRestart
+                  ? { error: "restarted_in_place" }
+                  : replacement
+                    ? { error: "container_not_found" }
+                    : { error: "provider_stopped" })),
+            status: "running",
+            suppressWakeBotIds: context.botId ? [context.botId] : [],
+          },
+        ),
+      );
+    }
     // The sidebar shows which computers are asleep, so a wake re-reads it.
     if (existing.state !== "running")
       void deps.events?.publishRosterChange?.({ spaceIds: [existing.spaceId] });

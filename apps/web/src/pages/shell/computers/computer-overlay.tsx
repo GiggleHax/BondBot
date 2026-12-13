@@ -4,7 +4,7 @@ import type { Bot, ComputerReleaseReason, ComputerStatus, TaughtSkill } from "@r
 import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
 import { computerLabel } from "@rakazo/i18n/computer-usage";
 import { BotAvatar, Button } from "@rakazo/ui-web";
-import { Loader2, X } from "lucide-react";
+import { Loader2, RotateCcw, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { SaveScreenshotButton } from "../../../components/computers/SaveScreenshotButton";
 import { ScreenBackdrop } from "../../../components/screen-backdrop/ScreenBackdrop";
@@ -51,6 +51,7 @@ type ComputerOverlayProps = {
   onTakeControl: () => void;
   onStart: () => void;
   onRefreshTeaching: () => Promise<void>;
+  onDismissRestartNotice?: () => void;
   onClose: () => void;
 };
 
@@ -79,6 +80,7 @@ export function ComputerOverlay({
   onTakeControl,
   onStart,
   onRefreshTeaching,
+  onDismissRestartNotice,
   onClose,
 }: ComputerOverlayProps) {
   const owned = resolveOwnedComputerScreen(
@@ -228,6 +230,38 @@ export function ComputerOverlay({
             className="border-b border-destructive/40 bg-destructive/10 px-[18px] py-2 text-body-sm text-destructive"
           >
             {sendError}
+          </div>
+        ) : null}
+        {computer?.lastRestartReason || computer?.lastRestartAt ? (
+          <div
+            data-testid="computer-overlay-restart-notice"
+            className="flex items-center gap-2 border-b border-warning/40 bg-warning/10 px-[18px] py-2 text-body-sm"
+          >
+            <RotateCcw aria-hidden size={14} strokeWidth={1.9} className="shrink-0 text-warning" />
+            <span className="min-w-0 flex-1 text-foreground">
+              {computer.lastRestartAt ? (
+                <Trans>
+                  Restarted at{" "}
+                  {new Date(computer.lastRestartAt).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </Trans>
+              ) : (
+                <Trans>Computer restarted</Trans>
+              )}
+              {computer.lastRestartReason ? `: ${computer.lastRestartReason}` : ""}
+            </span>
+            {onDismissRestartNotice ? (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t`Dismiss`}
+                onClick={onDismissRestartNotice}
+              >
+                <X size={14} aria-hidden />
+              </Button>
+            ) : null}
           </div>
         ) : null}
         <div className="relative min-h-0 flex-1 bg-background">

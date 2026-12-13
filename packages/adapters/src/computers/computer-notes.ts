@@ -31,18 +31,40 @@ export async function reportStuckComputer(
 /** Posts a system note once per `clientNonce` to the thread of every bot on the computer. */
 export async function postComputerNote(
   deps: { prisma: PrismaClient; events: ThreadEvents },
-  computer: { id: string; spaceId: string },
+  computer: {
+    id: string;
+    spaceId: string;
+    scope?: string;
+    userId?: string;
+    memberBotId?: string | null;
+  },
   clientNonce: string,
   text: string,
 ): Promise<void> {
   const blocks = [{ kind: "meta" as const, text }];
-  const bots = await deps.prisma.bot.findMany({
-    where: { computerId: computer.id },
-    select: { id: true, thread: { select: { id: true } } },
-  });
-  for (const bot of bots) {
-    if (!bot.thread) continue;
-    const threadId = bot.thread.id;
+  const targets: Array<{ botId: string; threadId: string }> = [];
+  if (computer.scope === "member" && computer.memberBotId && computer.userId) {
+    const thread = await deps.prisma.thread.findUnique({
+      where: {
+        memberBotId_memberUserId: {
+          memberBotId: computer.memberBotId,
+          memberUserId: computer.userId,
+        },
+      },
+      select: { id: true },
+    });
+    if (thread) targets.push({ botId: computer.memberBotId, threadId: thread.id });
+  } else {
+    const bots = await deps.prisma.bot.findMany({
+      where: { computerId: computer.id },
+      select: { id: true, thread: { select: { id: true } } },
+    });
+    for (const bot of bots) {
+      if (bot.thread) targets.push({ botId: bot.id, threadId: bot.thread.id });
+    }
+  }
+  for (const target of targets) {
+    const { botId, threadId } = target;
     try {
       const seq = await deps.prisma.$transaction(async (tx) => {
         const existing = await tx.message.findUnique({
@@ -52,7 +74,7 @@ export async function postComputerNote(
         if (existing) return undefined;
         const message = await createThreadMessageInTransaction(tx, {
           threadId,
-          botId: bot.id,
+          botId,
           role: "system",
           blocks,
           clientNonce,
@@ -60,7 +82,7 @@ export async function postComputerNote(
         const event = await appendEventInTransaction(tx, {
           spaceId: computer.spaceId,
           threadId,
-          botId: bot.id,
+          botId,
           type: "thread.message.created",
           payload: { messageId: message.id, role: "system", blocks },
         });

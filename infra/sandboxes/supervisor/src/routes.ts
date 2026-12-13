@@ -132,6 +132,25 @@ function identityHeaders(c: Context) {
   };
 }
 
+function validDockerTimestamp(value: string | undefined): string | undefined {
+  if (!value || value.startsWith("0001-01-01")) return undefined;
+  return Number.isFinite(Date.parse(value)) ? value : undefined;
+}
+
+function containerStateDetail(state: Docker.ContainerInspectInfo["State"] | undefined) {
+  if (!state) return undefined;
+  const startedAt = validDockerTimestamp(state.StartedAt);
+  const finishedAt = validDockerTimestamp(state.FinishedAt);
+  const error = state.Error?.trim() || undefined;
+  return {
+    ...(startedAt ? { startedAt } : {}),
+    ...(finishedAt ? { finishedAt } : {}),
+    ...(typeof state.ExitCode === "number" ? { exitCode: state.ExitCode } : {}),
+    ...(state.OOMKilled ? { oomKilled: true } : {}),
+    ...(error ? { error } : {}),
+  };
+}
+
 /** The only paths that answer without the service token. */
 export const SUPERVISOR_PUBLIC_PATHS: ReadonlySet<string> = new Set(["/health"]);
 
@@ -207,8 +226,10 @@ app.post("/computers", async (c) => {
       );
       const computerUser = runtimeInfo ? COMPUTER_USER : hostComputerUser(hostUid, hostGid);
       const existing = await findBotContainer(body.botId, body.spaceId);
+      let existingInfo: Docker.ContainerInspectInfo | undefined;
       if (existing) {
         const info = await existing.inspect();
+        existingInfo = info;
         const desired = await docker.getImage(COMPUTER_IMAGE).inspect();
         const controlPublishOk = controlPortPublicationMatches(
           info.HostConfig.PortBindings,
@@ -302,13 +323,19 @@ app.post("/computers", async (c) => {
             (await reconnectBotComputer(existing, body.botId, networkOwner, Boolean(endpoint))))
         ) {
           const started = !info.State.Running;
+          const previousExit = started ? containerStateDetail(info.State) : undefined;
           if (started) await existing.start();
+          const startedAt = started
+            ? await inspectStartedAt(existing)
+            : validDockerTimestamp(info.State.StartedAt);
           await syncBotVpnGeoOnBoot(body.botId, existing, vpnGeo);
           return c.json({
             id: existing.id,
             image: COMPUTER_IMAGE,
             resumed: true,
             started,
+            ...(startedAt ? { startedAt } : {}),
+            ...(previousExit ? { previousExit } : {}),
           });
         }
       }
@@ -378,6 +405,10 @@ app.post("/computers", async (c) => {
             (info) => isRakazoContainer(info, body.botId, body.spaceId),
             (id) => clearComputerScreenRegistry(computerScreens, computerScreenBoots, id),
           );
+        const previousExit = existingInfo
+          ? { ...containerStateDetail(existingInfo.State), reasonCode: "replaced" }
+          : undefined;
+        let startedAt: string | undefined;
         try {
           if (existing) {
             await withComputerScreenLock(existing.id, async () => {
@@ -398,6 +429,7 @@ app.post("/computers", async (c) => {
             removeNamedComputer,
           );
           await container.start();
+          startedAt = await inspectStartedAt(container);
           await syncBotVpnGeoOnBoot(body.botId, container, vpnGeo);
         } catch (error) {
           // Never force removal: a lost start response may hide a running computer.
@@ -410,6 +442,8 @@ app.post("/computers", async (c) => {
           id: container.id,
           image: COMPUTER_IMAGE,
           resumed: false,
+          ...(startedAt ? { startedAt } : {}),
+          ...(previousExit ? { previousExit } : {}),
         });
       };
 
@@ -434,6 +468,7 @@ app.get("/computers/:id", async (c) => {
       id,
       running: Boolean(info.State.Running),
       image: info.Config.Image,
+      ...containerStateDetail(info.State),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -879,3 +914,13 @@ app.delete("/computers/:id", async (c) => {
     return c.json({ error: "computer failed to delete" }, 500);
   }
 });
+
+async function inspectStartedAt(container: Docker.Container): Promise<string | undefined> {
+  try {
+    const fresh = await container.inspect();
+    return validDockerTimestamp(fresh.State?.StartedAt);
+  } catch (error) {
+    getLogger().warn("computer.inspect_started_at_failed", { error });
+    return undefined;
+  }
+}

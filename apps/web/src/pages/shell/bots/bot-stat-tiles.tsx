@@ -77,7 +77,10 @@ export function BotStatTiles({
             <Trans>Computer</Trans>
           )}
         </div>
-        <div className="mt-0.5 truncate text-body-sm font-medium text-foreground tabular-nums">
+        <div
+          className="mt-0.5 truncate text-body-sm font-medium text-foreground tabular-nums"
+          title={computerStatus?.lastRestartReason}
+        >
           {computerStatus?.diskFullPercent !== undefined
             ? `${computerStatus.diskFullPercent}%`
             : activeVpnProfile?.latencyMs != null
@@ -86,18 +89,25 @@ export function BotStatTiles({
                 ? activeVpnProfile.up
                   ? t`Up`
                   : t`Down`
-                : computerMode === "dedicated"
-                  ? t`Own`
-                  : t`Team`}
+                : computerStatus?.lastRestartAt
+                  ? t`Restarted`
+                  : computerMode === "dedicated"
+                    ? t`Own`
+                    : t`Team`}
         </div>
-        <div className="truncate text-label text-muted-foreground tabular-nums">
+        <div
+          className="truncate text-label text-muted-foreground tabular-nums"
+          title={computerStatus?.lastRestartReason}
+        >
           {computerStatus?.diskFullPercent !== undefined
             ? t`used`
             : activeVpnProfile?.handshakeAgeSec != null
               ? t`hs ${activeVpnProfile.handshakeAgeSec}s`
-              : computerStatus?.state === "error"
-                ? t`unavailable`
-                : (computerStatus?.state ?? t`ready`)}
+              : computerStatus?.lastRestartAt
+                ? (computerStatus.lastRestartReason ?? t`restarted`)
+                : computerStatus?.state === "error"
+                  ? t`unavailable`
+                  : (computerStatus?.state ?? t`ready`)}
         </div>
       </div>
     </div>

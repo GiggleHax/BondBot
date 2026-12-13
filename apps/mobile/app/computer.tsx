@@ -71,6 +71,7 @@ import { useMobileTokens } from "../lib/native/native";
 import { iosAtLeast } from "../lib/native/native-controls";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { useAppForeground } from "../lib/platform/app-foreground";
+import { useSave } from "../lib/query/query";
 
 export default function Computer() {
   const sideInsets = useSideInsets();
@@ -364,6 +365,21 @@ export default function Computer() {
     void rpc("computer/dismissDiskWarning", { botId: botId ?? "" }).catch(() => undefined);
   }
 
+  const saveRestartDismissal = useSave({
+    save: (targetBotId: string, send) =>
+      send("computer/dismissRestartNotice", { botId: targetBotId }),
+  });
+
+  function dismissRestartNotice() {
+    setComputer(
+      (current) =>
+        current && { ...current, lastRestartAt: undefined, lastRestartReason: undefined },
+    );
+    if (botId) {
+      saveRestartDismissal.run(botId);
+    }
+  }
+
   async function cleanUpDisk() {
     setCleaningUp(true);
     try {
@@ -598,6 +614,30 @@ export default function Computer() {
           />
         )}
       </View>
+      {computer?.lastRestartReason || computer?.lastRestartAt ? (
+        <View
+          style={{
+            marginTop: 16,
+            flexDirection: stacked ? "column" : "row",
+            alignItems: stacked ? "flex-start" : "center",
+            gap: 12,
+          }}
+        >
+          <Text
+            style={{ color: tokens.warning, ...(stacked ? { alignSelf: "stretch" } : { flex: 1 }) }}
+          >
+            {computer.lastRestartAt
+              ? `Restarted at ${new Date(computer.lastRestartAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+              : "Computer restarted"}
+            {computer.lastRestartReason ? `: ${computer.lastRestartReason}` : ""}
+          </Text>
+          <NativeActionButton
+            label={t`Dismiss`}
+            prominence="plain"
+            onPress={dismissRestartNotice}
+          />
+        </View>
+      ) : null}
       {computer?.diskFullPercent !== undefined ? (
         <View
           style={{

@@ -102,6 +102,12 @@ export interface RunComputerUseState {
   tool: string | undefined;
   /** Set once the computer started, so cleanup releases its screen. */
   screenRelease: ScreenRelease | undefined;
+  /** Whether this attempt ran at least one shell command on the bot's computer. */
+  usedShellOnComputer?: boolean;
+  /** Whether a shell command returned as still running in the background. */
+  backgroundShellActive?: boolean;
+  /** Redacted summary of the last shell command executed during this attempt. */
+  lastShellCommandSummary?: string;
 }
 
 export interface ReplyState {
