@@ -84,6 +84,10 @@ export const ComputerStatusSchema = z.object({
   runsOnUserMachine: z.boolean().optional(),
   /** Set only while the user should see that the disk is nearly full. */
   diskFullPercent: z.number().int().min(0).max(100).optional(),
+  /** Set while an un-dismissed unexpected computer restart or stop should be indicated. */
+  lastRestartAt: IsoDate.optional(),
+  /** Concise explanation of why the computer restarted or stopped unexpectedly. */
+  lastRestartReason: z.string().optional(),
   /** True when other people share the Space, and with it this computer and its browser sign-ins. */
   shared: z.boolean().optional(),
   /** True when another person in the Space has control, so this viewer only watches. */

@@ -39,6 +39,7 @@ import type {
   RemoteDiskCapabilities,
   RemoteDiskMount,
   SandboxCapabilities,
+  SandboxRuntimeStatus,
   ScreenRequest,
   ScreenSession,
   SnapshotRef,
@@ -207,6 +208,14 @@ export interface SandboxProvider {
    * throws when it cannot tell.
    */
   isRunning?(computer: ComputerRef, context: AdapterContext): Promise<boolean>;
+  /**
+   * Read-only runtime inspection: whether the machine is running plus boot/exit metadata
+   * (e.g. StartedAt, FinishedAt, ExitCode, OOMKilled) when the provider exposes it.
+   */
+  inspectRuntime?(
+    computer: ComputerRef,
+    context: AdapterContext,
+  ): Promise<SandboxRuntimeStatus | null>;
   /**
    * Read-only probe: true only when the provider already holds this reference stopped with its
    * disk kept, so it resumes as it was without anything running now.

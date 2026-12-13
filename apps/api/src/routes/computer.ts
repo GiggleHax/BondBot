@@ -415,6 +415,19 @@ export function computerRoutes(ctx: RouterContext) {
         }
         return { ok: true as const };
       }),
+      dismissRestartNotice: authed.computer.dismissRestartNotice.handler(
+        async ({ context, input }) => {
+          const computer = (await getComputerBot(deps, context.actor, input.botId)).computer;
+          if (computer?.lastRestartAt) {
+            await deps.prisma.computer.updateMany({
+              where: { id: computer.id },
+              data: { restartDismissedAt: new Date() },
+            });
+            await deps.events.publishRosterChange?.({ spaceIds: [context.actor.spaceId] });
+          }
+          return { ok: true as const };
+        },
+      ),
       homeVersions: authed.computer.homeVersions.handler(async ({ context, input }) => {
         const computer = (await getComputerBot(deps, context.actor, input.botId)).computer;
         if (!computer) return [];

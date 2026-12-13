@@ -1467,3 +1467,44 @@ describe("Docker sandbox large file writes", () => {
     ]);
   });
 });
+
+describe("Docker sandbox runtime inspection", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("returns runtime start, finish, exitCode, and oomKilled details", async () => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        id: "computer",
+        running: false,
+        startedAt: "2026-12-13T16:00:00.000Z",
+        finishedAt: "2026-12-13T16:20:00.000Z",
+        exitCode: 137,
+        oomKilled: true,
+      }),
+    );
+    const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
+    const status = await provider.inspectRuntime(
+      { id: "computer", botId: "bot", kind: "docker", providerRef: "computer" },
+      context,
+    );
+    expect(status).toEqual({
+      running: false,
+      startedAt: "2026-12-13T16:00:00.000Z",
+      finishedAt: "2026-12-13T16:20:00.000Z",
+      exitCode: 137,
+      oomKilled: true,
+    });
+  });
+
+  it("reports container_not_found when GET /computers/:id returns 404", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({ error: "not found" }, { status: 404 }));
+    const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
+    const status = await provider.inspectRuntime(
+      { id: "computer", botId: "bot", kind: "docker", providerRef: "computer" },
+      context,
+    );
+    expect(status).toEqual({ running: false, error: "container_not_found" });
+  });
+});

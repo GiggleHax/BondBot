@@ -374,3 +374,41 @@ it("always lets the preview and dedicated button take or release control even wh
   await act(async () => releaseBtn?.click());
   expect(onRelease).toHaveBeenCalledOnce();
 });
+
+it("shows the restart notice with reason and calls onDismissRestartNotice", async () => {
+  const onDismissRestartNotice = vi.fn();
+  await act(async () => {
+    root.render(
+      <ComputerPanel
+        bot={bot}
+        computer={{
+          ...computer("running"),
+          lastRestartAt: "2026-12-13T16:20:00.000Z",
+          lastRestartReason: "The computer ran out of memory (OOM killed) and stopped.",
+        }}
+        computerOpen={false}
+        embeddedScreenUrl={null}
+        screenFrameRef={() => undefined}
+        computerScreenError={null}
+        computerBooting={null}
+        booting={false}
+        showingRecoveryHint={false}
+        showComputerRecoveryHint={false}
+        onRecovered={() => undefined}
+        onRecoveryDismissed={() => undefined}
+        onWake={vi.fn()}
+        onOpen={vi.fn()}
+        onDismissRestartNotice={onDismissRestartNotice}
+      />,
+    );
+  });
+
+  const banner = container.querySelector('[data-testid="computer-restart-notice"]');
+  expect(banner?.textContent).toContain("out of memory");
+  const dismissBtn = banner?.querySelector('button[aria-label="Dismiss"]');
+  expect(dismissBtn).not.toBeNull();
+  await act(async () => {
+    dismissBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(onDismissRestartNotice).toHaveBeenCalledOnce();
+});

@@ -479,4 +479,22 @@ describe("screen read ownership", () => {
     expect(screenReadLoaded("running", "booting")).toBe(false);
     expect(screenReadLoaded("running", "running")).toBe(true);
   });
+
+  it("updates restart notice metadata from computer.status events", () => {
+    const prev = computer({ state: "running" });
+    const next = reduceComputerStatus(
+      prev,
+      event({
+        type: "computer.status",
+        payload: {
+          status: "stopped",
+          lastRestartAt: "2026-12-13T16:20:00.000Z",
+          lastRestartReason: "The computer stopped unexpectedly on its own.",
+        },
+      }),
+    );
+    expect(next?.state).toBe("stopped");
+    expect(next?.lastRestartAt).toBe("2026-12-13T16:20:00.000Z");
+    expect(next?.lastRestartReason).toBe("The computer stopped unexpectedly on its own.");
+  });
 });

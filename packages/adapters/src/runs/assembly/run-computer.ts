@@ -76,6 +76,12 @@ export function lazyRunComputer(start: () => Promise<ComputerRef>, onFailure?: (
     get failed(): boolean {
       return failed;
     },
+    invalidate(): void {
+      started = undefined;
+      ready = undefined;
+      failed = false;
+      failure = undefined;
+    },
     throwIfFailed(): void {
       if (failed) throw failure;
     },

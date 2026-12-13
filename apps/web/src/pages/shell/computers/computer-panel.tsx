@@ -3,7 +3,7 @@ import { Trans } from "@lingui/react/macro";
 import type { Bot, ComputerStatus } from "@rakazo/contracts";
 import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
 import { BotAvatar, Button } from "@rakazo/ui-web";
-import { HardDrive, Loader2, Maximize2, X } from "lucide-react";
+import { HardDrive, Loader2, Maximize2, RotateCcw, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { ComputersUnavailableHint } from "../../../components/computers/ComputersUnavailableHint";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
@@ -45,12 +45,21 @@ type ComputerPanelProps = {
   cleaningUpDisk?: boolean;
   onCleanUpDisk?: () => void;
   onDismissDiskWarning?: () => void;
+  onDismissRestartNotice?: () => void;
 };
+
+function formatRestartTime(iso?: string): string {
+  if (!iso) return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
 
 export function ComputerPanel({
   cleaningUpDisk,
   onCleanUpDisk,
   onDismissDiskWarning,
+  onDismissRestartNotice,
   ...props
 }: ComputerPanelProps) {
   const owned = resolveOwnedComputerScreen(
@@ -60,6 +69,8 @@ export function ComputerPanel({
     props.screenBotId,
     props.heldScreen,
   );
+  const restartTime = formatRestartTime(owned.computer?.lastRestartAt);
+  const restartReason = owned.computer?.lastRestartReason;
   const percent = owned.computer?.diskFullPercent;
   const warn = percent !== undefined && onCleanUpDisk && onDismissDiskWarning;
   // The preview keeps its place either way, so the warning never remounts the live screen.
@@ -71,6 +82,41 @@ export function ComputerPanel({
         embeddedScreenUrl={owned.embeddedScreenUrl}
         heldScreen={owned.heldScreen}
       />
+      {restartReason || owned.computer?.lastRestartAt ? (
+        <div
+          data-testid="computer-restart-notice"
+          className="mt-2 flex items-start gap-2 rounded-[14px] border border-warning/40 py-1.5 ps-3 pe-1.5 text-body"
+        >
+          <RotateCcw
+            aria-hidden
+            size={15}
+            strokeWidth={1.9}
+            className="mt-0.5 shrink-0 text-warning"
+          />
+          <span className="min-w-0 flex-1 text-body-sm">
+            <span className="font-medium text-foreground">
+              {restartTime ? (
+                <Trans>Restarted at {restartTime}</Trans>
+              ) : (
+                <Trans>Computer restarted</Trans>
+              )}
+            </span>
+            {restartReason ? (
+              <span className="text-muted-foreground">: {restartReason}</span>
+            ) : null}
+          </span>
+          {onDismissRestartNotice ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t`Dismiss`}
+              onClick={onDismissRestartNotice}
+            >
+              <X size={15} aria-hidden />
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {warn && (
         <div
           data-testid="computer-disk-warning"

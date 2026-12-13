@@ -347,4 +347,14 @@ export async function finishThreadStop(
     }),
   );
   await expireComputerExecutionLeases(deps.prisma, { runId: { in: runIds } });
+  if (deps.prisma.computerBackgroundWork) {
+    await deps.prisma.computerBackgroundWork
+      .deleteMany({ where: { threadId: target.threadId, spaceId: actor.spaceId } })
+      .catch((error: unknown) => {
+        getLogger().warn("thread.stop_clear_background_work_failed", {
+          "thread.id": target.threadId,
+          error,
+        });
+      });
+  }
 }
