@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import type {
@@ -72,13 +71,6 @@ class BondbotUpdateForbiddenError extends ClientError {
 }
 
 declare const __BONDBOT_SERVER_UI_VERSION__: string;
-
-const serverUiVersion =
-  typeof __BONDBOT_SERVER_UI_VERSION__ === "string"
-    ? __BONDBOT_SERVER_UI_VERSION__
-    : (parseBondbotVersionFile(
-        readFileSync(new URL("../../../web/src/lib/bondbot-version.ts", import.meta.url), "utf8"),
-      ) ?? undefined);
 
 const CHECK_CACHE_TTL_MS = 5 * 60 * 1000;
 const UPSTREAM_CACHE_TTL_MS = 60 * 60 * 1000;
@@ -631,26 +623,17 @@ async function fetchUpstreamRakazoStatus(
   return work;
 }
 
-async function resolveCurrentUiVersion(
-  explicitUiVersion: string | undefined,
-  repoRoot: string | null,
-): Promise<string> {
-  if (explicitUiVersion && parseBondbotVersionFile(`BONDBOT_VERSION = "${explicitUiVersion}"`)) {
-    return explicitUiVersion.replace(/^v/i, "");
+async function readSourceUiVersion(repoRoot: string | null): Promise<string | undefined> {
+  if (!repoRoot) return undefined;
+  try {
+    const content = await readFile(
+      path.join(repoRoot, "apps/web/src/lib/bondbot-version.ts"),
+      "utf8",
+    );
+    return parseBondbotVersionFile(content) ?? undefined;
+  } catch {
+    return undefined;
   }
-  if (repoRoot) {
-    try {
-      const content = await readFile(
-        path.join(repoRoot, "apps/web/src/lib/bondbot-version.ts"),
-        "utf8",
-      );
-      const parsed = parseBondbotVersionFile(content);
-      if (parsed) return parsed;
-    } catch {
-      // Fallback below.
-    }
-  }
-  return BONDBOT_API_VERSION;
 }
 
 export async function getBondbotUpdateAvailability(
@@ -662,7 +645,13 @@ export async function getBondbotUpdateAvailability(
   const canManage = await canManageBondbotUpdate(deps, actor);
   const repoRoot = await findSourceRepoRoot(options?.startDir);
   const mode = await resolveUpdateMode(deps, repoRoot);
-  const currentUiVersion = await resolveCurrentUiVersion(input?.uiVersion, repoRoot);
+  const sourceUiVersion = await readSourceUiVersion(repoRoot);
+  const serverUiVersion =
+    typeof __BONDBOT_SERVER_UI_VERSION__ === "string"
+      ? __BONDBOT_SERVER_UI_VERSION__
+      : sourceUiVersion;
+  const currentUiVersion =
+    normalizeSemverTag(input?.uiVersion) ?? sourceUiVersion ?? BONDBOT_API_VERSION;
   const currentApiVersion = BONDBOT_API_VERSION;
   const currentCommit = deps.env?.gitSha ?? null;
 

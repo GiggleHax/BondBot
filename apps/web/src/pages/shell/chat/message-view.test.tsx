@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import { typingEffectPreference } from "../../../lib/preferences/chat-style-prefs";
 import { rpc } from "../../../lib/query/rpc";
-import { MessageView, ReasoningBlock } from "./message-view";
+import { MessageView } from "./message-view";
 
 const skills = vi.hoisted(() => ({
   updateDraft: vi.fn(async () => ({})),
@@ -62,9 +62,10 @@ function renderView(
   role: ThreadMessage["role"],
   blocks: ThreadMessage["blocks"],
   props: Partial<ComponentProps<typeof MessageView>> = {},
+  id = "message",
 ) {
   const message: ThreadMessage = {
-    id: "message",
+    id,
     threadId: "thread",
     seq: 1,
     role,
@@ -591,7 +592,12 @@ it.each([
   const previous = typingEffectPreference.get();
   typingEffectPreference.set(false);
   try {
-    act(() => root.render(<ReasoningBlock reasoning={reasoning} live={live} />));
+    renderView(
+      "bot",
+      [{ kind: "reasoning", reasoning }],
+      {},
+      live ? "progress:reasoning" : "message",
+    );
   } finally {
     act(() => typingEffectPreference.set(previous));
   }
