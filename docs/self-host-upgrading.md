@@ -225,7 +225,8 @@ and refuses the official path until a stable `vX.Y.Z` exists.
 A versioned BondBot update pulls `ghcr.io/gigglehax/bondbot/app:vX.Y.Z` and checks the
 image revision against the Git release tag. It does not pull `latest`. With a verified
 image, the updater leaves the `src` checkout alone and uses that image for migration
-and restart.
+and restart. The main build that bumps the BondBot version publishes the exact app version
+tag alongside its full commit tag. Later commits with the same version do not move it.
 
 If GHCR reports that the tag does not exist, the updater can build instead when the
 stack uses `RAKAZO_IMAGE_TAG=local` and has a clean Git checkout at `src/` under the

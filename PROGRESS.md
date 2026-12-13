@@ -48,3 +48,8 @@
 - Clean iOS prebuild replaced stale `expo-sharing` source paths and installed all 156 pods. The documented Release command now selects `--scheme BondBot` explicitly; without it, Expo selected the watch target.
 - Mobile typecheck, focused tests (51), manifest formatting and diff checks passed. The full mobile suite did not finish within 60 seconds.
 - The Release build succeeded and installed and opened version 1.0.25 (1) on an iPhone 18 Pro simulator; the installed app contains its JS bundle. Expo push and updates were detached. Physical-device signing, TestFlight and push delivery were not tested.
+
+## 2026-12-13 — BondBot app image release tags
+
+- Desktop workflows create Git release tags with `GITHUB_TOKEN`, which does not trigger the tag-push image workflow. The main app build now tags the checked manifest with the exact version on a version bump and verifies it matches the commit tag. Unchanged versions are left alone; pending main image builds queue rather than replacing one another.
+- Publication regression smoke failed before the fix and passed after it. Compose smokes, ShellCheck, and Biome passed. The installed actionlint needs exclusions for documented queue syntax and the existing matrix output filter; repo checks reproduced the clean-main failures. Typecheck could not start without Turbo in the worktree. No live publishing or deployment was triggered.

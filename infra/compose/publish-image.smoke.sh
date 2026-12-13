@@ -22,7 +22,11 @@ case "$3" in
     ;;
   inspect)
     [[ "${FAIL_INSPECT:-0}" != 1 ]] || exit 1
-    printf 'sha256:%064d\n' 9
+    if [[ "${WRONG_RELEASE_DIGEST:-0}" == 1 && "$4" == *:v1.2.3 ]]; then
+      printf 'sha256:%064d\n' 8
+    else
+      printf 'sha256:%064d\n' 9
+    fi
     ;;
   *) exit 1 ;;
 esac
@@ -30,6 +34,15 @@ FAKE
 cat > "$scratch/bin/git" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "$1" == show ]]; then
+  [[ "$2" == "$PREVIOUS_SHA:apps/web/src/lib/bondbot-version.ts" ]] || exit 1
+  printf 'export const BONDBOT_VERSION = "%s";\n' "$PREVIOUS_VERSION"
+  exit 0
+fi
+if [[ "$1" == fetch ]]; then
+  [[ "$*" == "fetch --no-tags --depth=1 origin $PREVIOUS_SHA" ]]
+  exit
+fi
 [[ "$*" == 'ls-remote --exit-code origin refs/heads/main' ]] || exit 1
 [[ "${FAIL_MAIN:-0}" != 1 ]] || exit 1
 printf '%s\trefs/heads/main\n' "$MAIN_SHA"
@@ -53,7 +66,7 @@ two="$(printf '%064d' 2)"
 : > "$DIGESTS_DIRECTORY/$one"
 publish() {
   rm -f "$PUSHED" "$GITHUB_OUTPUT"
-  bash "$root/.github/actions/publish-image/publish.sh" > "$scratch/log" 2>&1
+  (cd "$scratch" && bash "$root/.github/actions/publish-image/publish.sh") > "$scratch/log" 2>&1
 }
 publish || fail 'Depot multi-platform publication failed'
 grep -Fxq "$IMAGE:edge" "$PUSHED" || fail 'current main did not publish edge'
@@ -67,6 +80,22 @@ grep -Fxq "$IMAGE@sha256:$two" "$PUSHED" || fail 'second architecture was omitte
 MAIN_SHA=2222222222222222222222222222222222222222 publish || fail 'superseded main lost its commit publication'
 grep -Fxq "$IMAGE:sha-$GITHUB_SHA" "$PUSHED" || fail 'superseded main lost its commit tag'
 if grep -Fxq "$IMAGE:edge" "$PUSHED"; then fail 'superseded main moved edge'; fi
+
+export PREVIOUS_SHA=3333333333333333333333333333333333333333
+export PREVIOUS_VERSION=1.2.2
+mkdir -p "$scratch/apps/web/src/lib"
+printf 'export const BONDBOT_VERSION = "1.2.3";\n' > "$scratch/apps/web/src/lib/bondbot-version.ts"
+BONDBOT_BEFORE="$PREVIOUS_SHA" publish || fail 'version bump failed to publish'
+grep -Fxq "$IMAGE:v1.2.3" "$PUSHED" || fail 'main version bump did not publish its version tag'
+WRONG_RELEASE_DIGEST=1 BONDBOT_BEFORE="$PREVIOUS_SHA" publish && fail 'different release digest passed verification'
+[[ ! -s "$GITHUB_OUTPUT" ]] || fail 'mismatched release tag returned a successful attestation digest'
+MAIN_SHA=2222222222222222222222222222222222222222 BONDBOT_BEFORE="$PREVIOUS_SHA" publish || fail 'superseded bump lost its release publication'
+grep -Fxq "$IMAGE:v1.2.3" "$PUSHED" || fail 'superseded bump lost its version tag'
+if grep -Fxq "$IMAGE:edge" "$PUSHED"; then fail 'superseded bump moved edge'; fi
+PREVIOUS_VERSION=1.2.3 BONDBOT_BEFORE="$PREVIOUS_SHA" publish || fail 'unchanged version failed to publish'
+if grep -Fxq "$IMAGE:v1.2.3" "$PUSHED"; then fail 'unchanged version moved the release tag'; fi
+BONDBOT_BEFORE=invalid publish && fail 'invalid prior revision passed validation'
+[[ ! -e "$PUSHED" ]] || fail 'invalid prior revision published tags'
 
 export GITHUB_REF=refs/tags/v1.2.3
 export TAGS="$IMAGE:v1.2.3"$'\n'"$IMAGE:v1.2"$'\n'"$IMAGE:latest"

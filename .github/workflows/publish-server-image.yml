@@ -2,7 +2,8 @@ name: publish-server-image
 
 # Release tags publish the source-addressed image used by in-app updates plus the human-readable
 # semver tags. Main commits publish `sha-<commit>` and `edge` through ci.yml, which calls this
-# workflow so a production deploy starts only once its image exists. Pull requests build with a
+# workflow so a production deploy starts only once its image exists. BondBot also publishes an
+# exact app version tag on the main push that bumps it. Pull requests build with a
 # read-only token and an isolated cache, so untrusted code can validate the images without
 # receiving package-publish authority.
 #
@@ -336,6 +337,7 @@ jobs:
         with:
           image: ${{ steps.repo.outputs.image }}/${{ matrix.name }}
           digests-directory: /tmp/digests
+          bondbot-before: ${{ github.repository == 'GiggleHax/BondBot' && github.ref == 'refs/heads/main' && github.event_name == 'push' && matrix.name == 'app' && github.event.before || '' }}
           # Installs made before the repository moved still pull the personal account's packages.
           # Only main and release tags publish there, so only they receive the token.
           mirror-image: ${{ github.repository == 'rakazobot/rakazo' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && format('ghcr.io/elie222/rakazo/{0}', matrix.name) || '' }}
@@ -387,6 +389,7 @@ jobs:
         with:
           image: ${{ steps.repo.outputs.image }}/${{ matrix.name }}
           digests-directory: /tmp/digests
+          bondbot-before: ${{ github.repository == 'GiggleHax/BondBot' && github.ref == 'refs/heads/main' && github.event_name == 'push' && matrix.name == 'app' && github.event.before || '' }}
           # Installs made before the repository moved still pull the personal account's packages.
           # Only main and release tags publish there, so only they receive the token.
           mirror-image: ${{ github.repository == 'rakazobot/rakazo' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && format('ghcr.io/elie222/rakazo/{0}', matrix.name) || '' }}

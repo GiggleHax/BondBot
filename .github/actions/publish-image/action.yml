@@ -7,6 +7,10 @@ inputs:
   digests-directory:
     description: Directory containing one multi-platform digest or two architecture digests.
     required: true
+  bondbot-before:
+    description: Previous revision of a BondBot main push, used to detect an app version bump.
+    required: false
+    default: ""
   mirror-image:
     description: A second GHCR image name that receives the same tags, or empty for none.
     required: false
@@ -37,6 +41,7 @@ runs:
         IMAGE: ${{ inputs.image }}
         DIGESTS_DIRECTORY: ${{ inputs.digests-directory }}
         TAGS: ${{ steps.meta.outputs.tags }}
+        BONDBOT_BEFORE: ${{ inputs.bondbot-before }}
       run: bash "$ACTION_PATH/publish.sh"
     # The repository moved to an organization, but installs made before the move pull the images
     # from the personal account's packages, which do not move with it. Every tag this run published
