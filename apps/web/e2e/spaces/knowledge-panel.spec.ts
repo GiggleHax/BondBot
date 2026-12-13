@@ -203,10 +203,14 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   const builtinSkill = knowledge.getByRole("button", { name: /Interrogate/ });
   await expect(builtinSkill).toBeVisible();
   await expect(builtinSkill.getByText("Built-in", { exact: true })).toBeVisible();
+  const composer = page.getByRole("combobox", { name: "Message Chief", exact: true });
   await knowledge.getByRole("button", { name: "New skill", exact: true }).click();
-  const editor = knowledge.locator("textarea");
-  await editor.fill(
-    [
+  await expect(skillsDialog).toBeHidden();
+  await expect(composer).toHaveValue(/^Help me create a new skill for/);
+  await composer.fill("");
+
+  await rpc(page, "agentSkills/create", {
+    content: [
       "---",
       "name: greet-politely",
       "description: Say hello before anything else.",
@@ -214,9 +218,8 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
       "",
       "Always open with a greeting.",
     ].join("\n"),
-  );
-  await captureScreenshot(page, testInfo, "81-knowledge-skill-editor");
-  await knowledge.getByRole("button", { name: "Save", exact: true }).click();
+  });
+  await openSkills();
   const skillRow = knowledge.getByRole("button", { name: /greet-politely/ });
   await expect(skillRow).toBeVisible();
   await expect(knowledge.getByText("Say hello before anything else.")).toBeVisible();
@@ -228,7 +231,6 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
     path: listedShot,
   });
   await closeSkills();
-  const composer = page.getByRole("combobox", { name: /^Message/ });
   await composer.fill("/");
   await expect(
     page.getByRole("option", { name: "Skill greet-politely", exact: true }),
@@ -250,6 +252,7 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
     { times: 1 },
   );
   await skillRow.click();
+  const editor = knowledge.getByRole("textbox", { name: "SKILL.md", exact: true });
   await expect(editor).toHaveAttribute("readonly", "");
   await expect(knowledge.getByText("Plugin", { exact: true })).toBeVisible();
   await expect(knowledge.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
@@ -267,6 +270,7 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
       "Open with a warm greeting.",
     ].join("\n"),
   );
+  await captureScreenshot(page, testInfo, "81-knowledge-skill-editor");
   let releaseSkillRefresh!: () => void;
   const skillRefreshGate = new Promise<void>((resolve) => {
     releaseSkillRefresh = resolve;

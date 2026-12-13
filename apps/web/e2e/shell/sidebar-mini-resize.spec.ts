@@ -106,7 +106,7 @@ test("sidebar rail keeps chats interactive and remembers a dragged width", async
   await page.getByRole("button", { name: "Open navigation" }).click();
   await expect(sidebar).toHaveCSS("width", "316px");
   await expect(sidebar.getByTestId("sidebar-search-trigger")).toBeHidden();
-  await expect(sidebar.getByRole("textbox", { name: "Search", exact: true })).toHaveCount(0);
+  await expect(sidebar.getByRole("textbox", { name: "Search", exact: true })).toBeVisible();
   await expect(row.locator("[data-roster-bot-name]")).toBeVisible();
 });
 

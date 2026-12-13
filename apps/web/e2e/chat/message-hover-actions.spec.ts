@@ -162,7 +162,7 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
 
   const botRail = await revealHoverRail(botRow);
   const botToolbar = botRow.getByTestId("message-hover-actions");
-  await expect(botRow.locator("time")).toHaveCount(0);
+  await expect(botToolbar.locator("time")).toBeVisible();
 
   await expect(botToolbar.getByRole("button", { name: "Reply" })).toBeVisible();
   await expect(botToolbar.getByRole("button", { name: "More" })).toBeVisible();
@@ -256,8 +256,7 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
 
   await revealHoverRail(parentRow);
   await toolbar.getByRole("button", { name: "More" }).click();
-  await expect(page.getByRole("menu")).toBeVisible();
-  await expect(page.getByRole("menu").locator("time")).toHaveCount(0);
+  await expect(page.getByRole("menu").getByTestId("message-exact-time")).toBeVisible();
   // Escape closes More and restores focus to the trigger so the rail stays up.
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
@@ -310,7 +309,7 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
 
   await parentRow.hover();
   await toolbar.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Copy" }).click();
+  await page.getByRole("menuitem", { name: "Copy", exact: true }).click();
   await expect
     .poll(async () => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(parentText);
@@ -438,6 +437,7 @@ test.describe("touch message actions", () => {
     const rail = row.getByTestId("message-hover-rail");
     await expect(rail).toHaveCSS("opacity", "1");
     await expect(rail.getByRole("button", { name: "Reply", exact: true })).toBeVisible();
+    await expect(rail.locator("time")).toBeHidden();
     const botBubble = row.getByTestId("message-bot-bubble").first();
     const bubbleBox = await botBubble.boundingBox();
     const railBox = await rail.boundingBox();
@@ -450,9 +450,9 @@ test.describe("touch message actions", () => {
     await expect(rail.getByRole("button", { name: "React", exact: true })).toHaveCount(0);
     await expect(rail.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
     await rail.getByRole("button", { name: "More" }).tap();
-    await expect(page.getByRole("menuitem", { name: "Copy" })).toBeVisible();
-    await expect(page.getByRole("menu")).toBeVisible();
-    await expect(page.getByRole("menu").locator("time")).toHaveCount(0);
+    const menu = page.getByRole("menu");
+    await expect(menu.getByRole("menuitem", { name: "Copy", exact: true })).toBeVisible();
+    await expect(menu.getByTestId("message-exact-time")).toBeVisible();
     await captureScreenshot(page, testInfo, "message-actions-touch-menu");
     await page.keyboard.press("Escape");
     const composer = page.getByRole("combobox", { name: /^Message/ });
