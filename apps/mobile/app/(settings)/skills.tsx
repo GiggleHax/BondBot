@@ -1,14 +1,7 @@
 import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { CapabilityInstall, SkillDirectoryEntry } from "@rakazo/contracts";
-import {
-  filterSkillDirectoryResults,
-  installedSkillPacks,
-  matchesInstalledSkillPack,
-  pluginSite,
-  pluginSkillCount,
-  skillDirectoryQuery,
-} from "@rakazo/core";
+import type { CapabilityInstall } from "@rakazo/contracts";
+import { pluginSite } from "@rakazo/core";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import {
@@ -33,13 +26,11 @@ import {
   gitImportParams,
   installedPluginParams,
   pluginParams,
-  skillPacks,
 } from "../../lib/integrations/plugin-marketplace";
+import { useSkillLibrary } from "../../lib/integrations/use-skill-library";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { rpcQuery } from "../../lib/query/query";
-import { useScreenQuery } from "../../lib/query/screen-query";
 
 const LOGO_SIZE = 32;
 
@@ -49,25 +40,27 @@ export default function SkillsScreen() {
   const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
-  const skills = useScreenQuery(rpcQuery("agentSkills/list"));
-  const catalog = useScreenQuery(rpcQuery("marketplace/catalog", { query: "" }));
-  const capabilities = useScreenQuery(rpcQuery("capabilities/list"));
   const [query, setQuery] = useState("");
   const [directoryTerm, setDirectoryTerm] = useState("");
   const [importing, setImporting] = useState(false);
   const [gitUrl, setGitUrl] = useState("");
-  const directorySearch = skillDirectoryQuery(query, directoryTerm);
-  const directory = useScreenQuery(
-    rpcQuery("marketplace/skillDirectorySearch", { query: directorySearch.term }),
-    { enabled: directorySearch.requested, onFocus: false, onForeground: false },
-  );
-
-  // Plugin skills are listed by their plugin, not one by one.
-  const ownSkills = (skills.data ?? []).filter((skill) => skill.source !== "plugin");
-  const entries = catalog.data?.entries ?? [];
-  const partial = catalog.isError || Boolean(catalog.data?.unavailableRegistries.length);
-  const state =
-    catalog.isFetching && (!catalog.data || partial) ? "loading" : partial ? "partial" : "ready";
+  const library = useSkillLibrary(query, directoryTerm);
+  const {
+    ownSkills,
+    skills,
+    capabilities,
+    matchingPacks,
+    catalog,
+    state,
+    packs,
+    installedSkillSources,
+    directorySearch,
+    directory,
+    waitingForDirectory,
+    directoryResults,
+    browseInstalls,
+    entries,
+  } = library;
 
   useScreenHeader({
     action: {
@@ -77,19 +70,6 @@ export default function SkillsScreen() {
     },
   });
 
-  const packs = skillPacks(entries, query);
-  const localSources = new Set(packs.map((entry) => entry.installedSource.toLowerCase()));
-  const directoryResults: SkillDirectoryEntry[] = directorySearch.requested
-    ? filterSkillDirectoryResults(directory.data?.results ?? [], localSources)
-    : [];
-  const waitingForDirectory = directorySearch.requested && directory.isFetching;
-  const installs = (capabilities.data ?? []).filter((row) => row.kind === "plugin");
-  const installedPacks = installedSkillPacks(installs, skills.data);
-  const browseInstalls = installs.filter((row) => pluginSkillCount(row) !== 0);
-  const matchingPacks = installedPacks.filter((pack) => matchesInstalledSkillPack(pack, query));
-  const installedSkillSources = new Set(
-    browseInstalls.map((install) => install.source.toLowerCase()),
-  );
   const openSkills = (params: PluginParams) =>
     router.push({ pathname: "/plugin", params: { ...params, skillsOnly: "1" } });
   function setParams(install: CapabilityInstall): PluginParams {
@@ -209,23 +189,28 @@ export default function SkillsScreen() {
         {matchingPacks.length ? (
           <SettingsGroup label={t`Installed packs`} accessibilityLabel={t`Installed packs`}>
             {matchingPacks.map(({ install, kind, skillCount }) => {
-              const params = setParams(install);
+              const params = library.installedPackParams(install);
               const count =
                 skillCount === null
                   ? null
                   : t`${plural(skillCount, { one: "# skill", other: "# skills" })}`;
-              const summary = [
-                count,
-                kind === "mixed" ? t`Integration` : null,
-                install.organization ? t`Organization` : null,
-              ]
-                .filter(Boolean)
-                .join(" · ");
               return (
                 <SettingsRow
                   key={install.id}
                   title={install.name}
-                  detail={summary || undefined}
+                  detail={count ?? undefined}
+                  trailing={
+                    kind === "mixed" || install.organization ? (
+                      <View>
+                        {kind === "mixed" ? (
+                          <Text style={styles.secondary}>{t`Integration`}</Text>
+                        ) : null}
+                        {install.organization ? (
+                          <Text style={styles.secondary}>{t`Organization`}</Text>
+                        ) : null}
+                      </View>
+                    ) : undefined
+                  }
                   chevron="right"
                   leading={
                     <PluginIcon
@@ -235,7 +220,7 @@ export default function SkillsScreen() {
                       size={LOGO_SIZE}
                     />
                   }
-                  onPress={() => openSkills({ ...params, installedPack: "1" })}
+                  onPress={() => router.push({ pathname: "/plugin", params })}
                 />
               );
             })}

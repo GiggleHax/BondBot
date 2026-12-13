@@ -23,7 +23,7 @@ import {
   selectPluginInstall,
 } from "@rakazo/core";
 import type { InstalledSkillPack } from "@rakazo/core/app-catalog";
-import { Button, Checkbox, Field, FieldLabel, Spinner } from "@rakazo/ui-web";
+import { Button, Checkbox, Field, FieldLabel, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowUpRight,
@@ -45,7 +45,7 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { connectMcpOauth } from "../../lib/integrations/mcp-connect";
-import { useSpaceQueries } from "../../lib/query/query";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import type { ErrorDetails } from "../../lib/query/user-error";
 import { errorCode, errorDetails, errorText } from "../../lib/query/user-error";
@@ -257,33 +257,17 @@ export function InstalledSkillPackDetail({
     !pluginInstallIsReadOnly(install, Boolean(install.organization), canShare);
   const [openSkillId, setOpenSkillId] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<InstalledSkillPack | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const saving = useRef(false);
-
-  async function remove() {
-    if (!canRemove || !confirmation || confirmation.retainedParts === null || saving.current)
-      return;
-    saving.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await rpc.capabilities.pluginParts({
+  const removal = useSave({
+    save: ({ install, parts }: { install: CapabilityInstall; parts: PluginPart[] }, client) =>
+      client.capabilities.pluginParts({
         id: install.id,
-        parts: confirmation.retainedParts,
-        expectedParts: [...confirmation.retainedParts, "skills"],
-        ...(confirmation.install.availability && {
-          expectedAvailability: confirmation.install.availability,
-        }),
-      });
-      await onRemoved(result.install);
-    } catch (err) {
-      setError(errorText(err, t`Could not remove skill pack`));
-    } finally {
-      saving.current = false;
-      setBusy(false);
-    }
-  }
+        parts,
+        expectedParts: [...parts, "skills"],
+        ...(install.availability && { expectedAvailability: install.availability }),
+      }),
+    onSaved: (result) => onRemoved(result.install),
+    closesScreen: true,
+  });
 
   const { scope, skillCount } = confirmation ?? pack;
   const where = {
@@ -310,7 +294,9 @@ export function InstalledSkillPackDetail({
           <ChevronLeft />
         </Button>
         <PluginLogo name={name} fallbackIcon="skill" large />
-        <h2 className="min-w-0 flex-1 break-words text-heading2 font-semibold">{name}</h2>
+        <SectionHeading as="h2" variant="heading" className="min-w-0 flex-1 break-words">
+          {name}
+        </SectionHeading>
       </div>
       <dl className="space-y-2 text-body">
         {source ? (
@@ -357,9 +343,9 @@ export function InstalledSkillPackDetail({
       </dl>
       {members.length ? (
         <section className="space-y-2">
-          <h3 className="text-body-lg font-medium">
+          <SectionHeading>
             <Trans>Skills</Trans>
-          </h3>
+          </SectionHeading>
           <ul className="divide-y divide-border/60 rounded-xl border border-border/70">
             {members.map((skill) => {
               const expanded = openSkillId === skill.id;
@@ -390,7 +376,7 @@ export function InstalledSkillPackDetail({
         <Button
           variant="destructive"
           onClick={() => {
-            setError(null);
+            removal.reset();
             setConfirmation(pack);
           }}
         >
@@ -420,11 +406,14 @@ export function InstalledSkillPackDetail({
               ) : null}
             </>
           }
-          error={error}
+          error={removal.error && errorText(removal.error, t`Could not remove skill pack`)}
           confirmLabel={<Trans>Remove</Trans>}
-          busy={busy}
+          busy={removal.pending}
           onCancel={() => setConfirmation(null)}
-          onConfirm={() => void remove()}
+          onConfirm={() => {
+            if (confirmation.retainedParts !== null)
+              removal.run({ install: confirmation.install, parts: confirmation.retainedParts });
+          }}
         />
       ) : null}
     </div>
