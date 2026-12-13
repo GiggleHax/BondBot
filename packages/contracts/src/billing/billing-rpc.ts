@@ -21,6 +21,8 @@ import {
 import {
   PlanLimitsInputSchema,
   PlanLimitsSchema,
+  SessionUsageInputSchema,
+  SessionUsageSchema,
   UsageBreakdownInputSchema,
   UsageBreakdownSchema,
   UsageRecordSchema,
@@ -134,6 +136,7 @@ export const billingRpc = {
     list: oc.output(z.array(UsageRecordSchema)),
     summary: oc.output(UsageSummarySchema),
     breakdown: oc.input(UsageBreakdownInputSchema).output(UsageBreakdownSchema),
+    session: oc.input(SessionUsageInputSchema).output(SessionUsageSchema),
     /** Eligible subscription sign-ins and their allowance status; pass `refresh` to re-check. */
     limits: oc.input(PlanLimitsInputSchema).output(z.array(PlanLimitsSchema)),
   },

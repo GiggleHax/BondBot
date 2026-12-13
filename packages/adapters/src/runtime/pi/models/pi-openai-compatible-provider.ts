@@ -29,6 +29,7 @@ import { isAbortError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { Agent } from "undici";
+import { cacheCompatibleModelsPayload } from "../../../models/endpoints/compatible-model-pricing.js";
 import type { ListedModelDetails } from "../../../models/endpoints/listed-model-details.js";
 import { listedModelDetails } from "../../../models/endpoints/listed-model-details.js";
 import type { OpenAiCompatibleUrlPolicy } from "../../../models/endpoints/openai-compatible-url.js";
@@ -741,6 +742,7 @@ async function listOpenAiCompatibleModels(
     });
     const modelsUrl = new URL("models", `${baseUrl.href}/`);
     const ids: string[] = [];
+    const catalog: unknown[] = [];
     const cursors = new Set<string>();
     const { maxModelIds } = modelsProbeLimits(opts?.catalogProbe);
     while (true) {
@@ -770,7 +772,12 @@ async function listOpenAiCompatibleModels(
         throw new ConnectionSetupError("Model server returned too many or overly long model ids");
       }
       ids.push(...pageIds);
-      if (input.apiProtocol !== "anthropic-messages" || body.has_more !== true) return ids;
+      for (const entry of Array.isArray(body.data) ? body.data : (body.models ?? []))
+        catalog.push(entry);
+      if (input.apiProtocol !== "anthropic-messages" || body.has_more !== true) {
+        cacheCompatibleModelsPayload(input, { data: catalog });
+        return ids;
+      }
       const cursor = typeof body.last_id === "string" ? body.last_id : "";
       if (
         !cursor.trim() ||

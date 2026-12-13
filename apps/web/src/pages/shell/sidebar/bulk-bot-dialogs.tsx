@@ -62,6 +62,7 @@ export function BulkDialogsHost({
         />
       ) : dialog?.kind === "prompt" ? (
         <BulkSendPromptDialog
+          key={JSON.stringify(dialog.bots.map((bot) => [bot.spaceId, bot.id]).sort())}
           bots={dialog.bots}
           rpc={rpc}
           voiceTranscribe={voiceTranscribe}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  broadcastReply,
   broadcastRowsToCsv,
   broadcastRowsToMarkdown,
   parseCsvLine,
@@ -78,4 +79,16 @@ describe("fanout-parser", () => {
     expect(csv).toContain(`"'+cmd"`);
     expect(csv).toContain(`"'@evil"`);
   });
+});
+
+it("keeps unrelated replies out of a broadcast result and supports legacy rows", () => {
+  const messages = ["first", "other"].map((runId, index) => ({
+    role: "bot" as const,
+    seq: index + 2,
+    runId,
+    blocks: [{ kind: "text" as const, text: runId }],
+  }));
+  expect(broadcastReply(messages, { dispatchedSeq: 1, runId: "first" })).toBe("first");
+  expect(broadcastReply(messages, { dispatchedSeq: 2, runId: "first" })).toBe("");
+  expect(broadcastReply(messages, { dispatchedSeq: 1 })).toBe("other");
 });

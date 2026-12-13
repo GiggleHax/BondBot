@@ -17,6 +17,7 @@ import {
 import { deferred } from "@rakazo/core/test-async";
 import { fetch as undiciFetch } from "undici";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { compatibleModelMetadata } from "../../../models/endpoints/compatible-model-pricing.js";
 import {
   assertAllowedOpenAiCompatibleUrl,
   PRIVATE_MODEL_ENDPOINT_MESSAGE,
@@ -1640,13 +1641,16 @@ describe("anthropic-messages wire protocol", () => {
   });
 
   it("follows Anthropic model pages with the same headers and signal", async () => {
-    const first = Array.from({ length: 20 }, (_, index) => ({ id: `model-${index}` }));
+    const first = Array.from({ length: 20 }, (_, index) => ({
+      id: `model-${index}`,
+      context_length: 8192,
+    }));
     const requests: RequestInit[] = [];
     const fetchImpl = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       requests.push(init ?? {});
       return Response.json(
         new URL(String(url)).searchParams.has("after_id")
-          ? { data: [{ id: "model-20" }], has_more: false }
+          ? { data: [{ id: "model-20", context_length: 16384 }], has_more: false }
           : { data: first, has_more: true, last_id: "model-19" },
       );
     });
@@ -1657,6 +1661,16 @@ describe("anthropic-messages wire protocol", () => {
       OWNER,
     );
     expect(result).toEqual([...first.map(({ id }) => id), "model-20"]);
+    for (const modelId of ["model-0", "model-20"]) {
+      const meta = await compatibleModelMetadata({
+        baseUrl: input.baseUrl,
+        modelId,
+        apiKey: "fake-key",
+        fetcher: fetchImpl as typeof fetch,
+      });
+      expect(meta?.details?.contextWindow).toBe(modelId === "model-0" ? 8192 : 16384);
+    }
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
     expect(requests[1]?.signal).toBe(requests[0]?.signal);
     for (const request of requests) {
       expect(new Headers(request.headers).get("x-api-key")).toBe("fake-key");

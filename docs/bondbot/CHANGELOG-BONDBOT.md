@@ -3,6 +3,16 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.33.0 / 1.35.0 (2026-12-13)  Session Usage, Computer Restart Recovery & Safer Updates
+
+- **Session usage**: the chat header shows the tokens and cost of the current session, with a breakdown by model. `~` marks an estimate and `+` means some calls had no price.
+- **Computer restarts**: BondBot notices when a bot's computer stopped or restarted on its own, says so, and resumes interrupted work. A computer that was already stopped gets one notice after this upgrade.
+- **Computer view**: screen controls and the frame rate sit outside the screen, so they no longer cover it. The panel can be dragged as wide as the window allows, down to a narrow chat.
+- **Bulk prompts**: retries keep each bot's own CSV row, partial failures are reported, and broadcast results match each reply to its run.
+- **Mobile**: changing the server address uses that server's saved headers, and shared screens follow the app's language.
+- **Model prices**: catalogs are cached per connection, so two accounts on one address no longer share rates.
+- **Updates**: a slow data volume no longer leaves the app stopped after a sidebar update. Self-hosted installs need to rebuild the updater image once to get this.
+
 ## v0.32.2 / 1.34.2 (2026-12-13)  Installed Skill Packs
 
 - **Skills** — View installed skill packs and their contents on web, desktop, and mobile. Remove a pack’s skills from selected spaces without disconnecting its connector.

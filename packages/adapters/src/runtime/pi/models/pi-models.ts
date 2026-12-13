@@ -20,6 +20,7 @@ import {
   modelCreditOfferings,
 } from "../../../model-credits/offerings.js";
 import { cloudflareRoutingFields } from "../../../models/endpoints/cloudflare-ai-gateway.js";
+import type { ListedModelPricing } from "../../../models/endpoints/listed-model-details.js";
 import {
   COMPATIBLE_ENDPOINT_PRESETS,
   compatibleEndpointPresetsFor,
@@ -114,6 +115,13 @@ export function hiddenCatalogModel(entry: { provider: string; id: string }): boo
 
 const hiddenCatalogKeys = new Set<string>();
 const pricedCatalogKeys = new Set<string>();
+const catalogPricingByKey = new Map<string, ListedModelPricing>();
+
+/** Per-1M-token USD pricing from the built-in model registry, when non-zero. */
+export function catalogModelPricing(provider: string, id: string): ListedModelPricing | undefined {
+  listPiCatalog();
+  return catalogPricingByKey.get(`${canonicalPiProviderId(provider)}:${id}`);
+}
 
 /** Rakazo credits reserve a call's price before sending it, so they only run a model with one. */
 export function creditsCanPriceModel(entry: { provider: string; id: string }): boolean {
@@ -252,6 +260,7 @@ function buildPiCatalog(): PiCatalogEntry[] {
   catalogBaseUrls.clear();
   hiddenCatalogKeys.clear();
   pricedCatalogKeys.clear();
+  catalogPricingByKey.clear();
   const models = registerOpenAiCompatibleCatalog(
     registerLocalProvider(applyPiModelCompatibility(builtinModels())),
   );
@@ -285,6 +294,19 @@ function buildPiCatalog(): PiCatalogEntry[] {
       if (!catalogModelServesAgents(model)) hiddenCatalogKeys.add(`${provider.id}:${model.id}`);
       if (maximumModelCallCost(model.cost, 0, 0) !== undefined)
         pricedCatalogKeys.add(`${provider.id}:${model.id}`);
+      if (
+        model.cost &&
+        [model.cost.input, model.cost.output, model.cost.cacheRead, model.cost.cacheWrite].some(
+          (rate) => rate > 0,
+        )
+      ) {
+        catalogPricingByKey.set(`${provider.id}:${model.id}`, {
+          input: model.cost.input,
+          output: model.cost.output,
+          cacheRead: model.cost.cacheRead,
+          cacheWrite: model.cost.cacheWrite,
+        });
+      }
       const thinkingLevels = getSupportedThinkingLevels(model) as ThinkingLevel[];
       entries.push({
         provider: provider.id,

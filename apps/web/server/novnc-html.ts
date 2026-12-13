@@ -277,11 +277,11 @@ export function injectNovncStorageShim(
       subtree: true,
     });
   };
-  // Local addition (BondBot, 2026-11-20): a tiny LIVE / fps badge, so a frozen picture is never mistaken for a live screen.
+  // Local addition (BondBot, 2026-11-20): track frame rate and report it to the parent app
+  // (rendered outside the screen so nothing overlays the desktop).
   try {
     const NativeWebSocket = window.WebSocket;
     let current = null;
-    let everOpen = false;
     const frames = [];
     let queued = false;
     if (NativeWebSocket) {
@@ -289,7 +289,6 @@ export function injectNovncStorageShim(
       const Tracked = function (...args) {
         const ws = new NativeWebSocket(...args);
         current = ws;
-        ws.addEventListener("open", () => { if (current === ws) everOpen = true; });
         return ws;
       };
       Tracked.prototype = NativeWebSocket.prototype;
@@ -312,43 +311,25 @@ export function injectNovncStorageShim(
         };
       }
     }
-    const initBadge = () => {
-      const el = document.createElement("div");
-      const dot = document.createElement("span");
-      const label = document.createElement("span");
-      el.setAttribute("data-rakazo-live-badge", "");
-      el.style.cssText = "position:fixed;right:8px;bottom:8px;z-index:2147483000;display:flex;align-items:center;gap:5px;padding:2px 8px 2px 6px;border-radius:999px;background:rgba(0,0,0,.62);color:#e5e7eb;font:10px/12px ui-monospace,Menlo,Consolas,monospace;pointer-events:none;user-select:none;white-space:nowrap";
-      dot.style.cssText = "width:6px;height:6px;border-radius:50%;background:#22c55e";
-      el.append(dot, label);
-      document.body.appendChild(el);
-      // The app's screen backdrop moves with the screen's frame rate.
-      let sentFps = -1;
-      const paint = () => {
-        if (document.hidden) return;
-        const now = performance.now();
-        while (frames.length && now - frames[0] > 1000) frames.shift();
-        const root = document.documentElement;
-        const retrying = root.classList.contains("noVNC_reconnecting") || root.classList.contains("noVNC_connecting");
-        let color = "#22c55e";
-        let text;
-        const live = current !== null && current.readyState === 1;
-        const fps = live ? frames.length : 0;
-        if (fps !== sentFps) {
-          sentFps = fps;
-          try { window.parent.postMessage({ rakazoScreenFps: fps }, "*"); } catch {}
-        }
-        if (live) text = (${viewOnly} ? "LIVE " : "IN CONTROL · ") + frames.length + " fps";
-        else if (current === null || current.readyState === 0 || retrying) { color = "#f59e0b"; text = everOpen ? "RECONNECTING" : "CONNECTING"; }
-        else { color = "#ef4444"; text = "OFFLINE"; }
-        dot.style.background = color;
-        label.textContent = text;
-      };
-      paint();
-      setInterval(paint, 500);${
+    // The app's screen backdrop and external fps indicator follow this rate.
+    let sentFps = -1;
+    const reportFps = () => {
+      if (document.hidden || !current) return;
+      const now = performance.now();
+      while (frames.length && now - frames[0] > 1000) frames.shift();
+      const live = current !== null && current.readyState === 1;
+      const fps = live ? frames.length : 0;
+      if (fps !== sentFps) {
+        sentFps = fps;
+        try { window.parent.postMessage({ rakazoScreenFps: fps }, "*"); } catch {}
+      }
+    };
+    const initTelemetry = () => {
+      reportFps();
+      setInterval(reportFps, 500);${
         viewOnly
           ? ""
           : `
-      el.style.border = "1px solid rgba(52,211,153,0.45)";
       document.addEventListener("pointerdown", (event) => {
         if (event.pointerType === "touch") return;
         const target = event.target;
@@ -362,8 +343,8 @@ export function injectNovncStorageShim(
       }, true);`
       }
     };
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initBadge);
-    else initBadge();
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initTelemetry);
+    else initTelemetry();
   } catch {}
   report("loading");
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", observe);

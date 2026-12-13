@@ -19,6 +19,8 @@ export const bondbotFeatures = {
   dockedScreen: flag("dockedScreen"),
   /** Live connection signal bars and latency popover in the chat header. */
   connectionBars: flag("connectionBars"),
+  /** Active session token count and estimated cost pill in the chat header. */
+  sessionUsage: flag("sessionUsage"),
   /** Live server CPU, RAM, and ping monitor at the bottom of the sidebar. */
   hostStats: flag("hostStats"),
   /** "Stop all" button at the bottom of the sidebar while bots are working. */

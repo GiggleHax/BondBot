@@ -231,6 +231,26 @@ it("does not send the current server's headers when adding another server", asyn
   expect(api.probe).toHaveBeenCalledWith("https://another.example.test", expect.any(Function), {});
 });
 
+it("replaces remembered headers when the draft changes servers", async () => {
+  server.headers = { "CF-Access-Client-Id": "current" };
+  const other = {
+    apiBase: "https://two.example.test",
+    headers: { "CF-Access-Client-Id": "second" },
+  };
+  saved.list = [other];
+  await renderServer(other.apiBase);
+  api.probe.mockResolvedValueOnce({ ok: false, error: "offline" });
+  await pressSave();
+  expect(api.probe).toHaveBeenLastCalledWith(other.apiBase, expect.any(Function), other.headers);
+  await editAddress("https://three.example.test");
+  await pressSave();
+  expect(api.probe).toHaveBeenLastCalledWith(
+    "https://three.example.test",
+    expect.any(Function),
+    {},
+  );
+});
+
 it("keeps the address read-only during a pending probe and accepts edits after it fails", async () => {
   const checked = deferred<{ ok: false; error: string }>();
   api.probe.mockReturnValueOnce(checked.promise);

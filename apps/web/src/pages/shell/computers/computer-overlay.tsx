@@ -7,6 +7,7 @@ import { BotAvatar, Button } from "@rakazo/ui-web";
 import { Loader2, RotateCcw, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { SaveScreenshotButton } from "../../../components/computers/SaveScreenshotButton";
+import { ScreenFpsBadge, useScreenFps } from "../../../components/computers/ScreenFpsBadge";
 import { ScreenBackdrop } from "../../../components/screen-backdrop/ScreenBackdrop";
 import { TeachCaptureOverlay } from "../../../components/teach/TeachCaptureOverlay";
 import { TeachComputerOverlayControl } from "../../../components/teach/TeachComputerOverlay";
@@ -96,6 +97,17 @@ export function ComputerOverlay({
   // The picture is taken on the server from the running computer, so it does not wait for the frame
   // to connect; a user's own machine has no screen here to take.
   const canSaveScreenshot = !runsOnUserMachine(computer) && computer?.state === "running";
+  const showingScreen = Boolean(
+    !runsOnUserMachine(computer) &&
+      computer?.state === "running" &&
+      embeddedScreenUrl &&
+      !computerScreenError,
+  );
+  const { fps, ref: trackedFrameRef } = useScreenFps({
+    active: showingScreen,
+    screenUrl: embeddedScreenUrl,
+    externalRef: screenFrameRef,
+  });
   return (
     <div className="fixed inset-0 z-30 animate-in bg-background fade-in-0 duration-150 motion-reduce:animate-none">
       <div
@@ -158,6 +170,7 @@ export function ComputerOverlay({
             ) : null}
           </div>
           <div className="flex items-center gap-3">
+            {showingScreen ? <ScreenFpsBadge fps={fps} /> : null}
             {composerRunning ? (
               <Button
                 type="button"
@@ -264,10 +277,19 @@ export function ComputerOverlay({
             ) : null}
           </div>
         ) : null}
-        <div className="relative min-h-0 flex-1 bg-background">
+        <div
+          data-testid={
+            !recordingSkill && hasControl && showingScreen
+              ? "computer-overlay-control-ring"
+              : undefined
+          }
+          className={`relative min-h-0 flex-1 bg-background ${
+            !recordingSkill && hasControl && showingScreen ? "border-2 border-emerald-400/80" : ""
+          }`}
+        >
           {runsOnUserMachine(computer) ? (
             <DesktopKindEmptyState className="grid h-full place-items-center px-8 text-center text-body text-muted-foreground/80" />
-          ) : computer?.state === "running" && embeddedScreenUrl && !computerScreenError ? (
+          ) : showingScreen && embeddedScreenUrl ? (
             <>
               <ScreenBackdrop botColor={bot.color} computer={computer} working={composerRunning} />
               {screenFrames(screenFrameKey, embeddedScreenUrl, heldScreen).map((frame) => (
@@ -276,7 +298,7 @@ export function ComputerOverlay({
                   title={frame.held ? undefined : t`Bot screen`}
                   aria-hidden={frame.held || undefined}
                   tabIndex={frame.held ? -1 : undefined}
-                  ref={frame.held ? undefined : screenFrameRef}
+                  ref={frame.held ? undefined : trackedFrameRef}
                   src={frame.url}
                   sandbox={screenIframeSandbox(frame.url)}
                   className={`h-full w-full border-0 [color-scheme:normal] ${frame.held ? "absolute inset-0 z-[2] bg-black" : "relative z-[1] bg-transparent"}`}
@@ -286,40 +308,6 @@ export function ComputerOverlay({
                   }}
                 />
               ))}
-              {!recordingSkill && hasControl ? (
-                <>
-                  <div
-                    aria-hidden="true"
-                    data-testid="computer-overlay-control-ring"
-                    className="pointer-events-none absolute inset-0 z-10 ring-2 ring-inset ring-emerald-400/80"
-                  />
-                  <div
-                    aria-hidden="true"
-                    data-testid="computer-overlay-control-badge"
-                    // off-scale: badge over the live screen.
-                    className="pointer-events-none absolute bottom-3 start-3 z-10 inline-flex items-center gap-2 rounded-full bg-black/75 px-3 py-1 text-[11px] font-medium text-white shadow-md ring-1 ring-emerald-400/50"
-                  >
-                    <span className="size-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.95)]" />
-                    You&apos;re in control
-                  </div>
-                </>
-              ) : takingControl ? (
-                <div
-                  aria-live="polite"
-                  data-testid="computer-overlay-taking-control"
-                  className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center"
-                >
-                  {/* off-scale: badge over the live screen. */}
-                  <span className="inline-flex items-center gap-2 rounded-full bg-black/75 px-3 py-1 text-[11px] font-medium text-white shadow-md ring-1 ring-white/20">
-                    <Loader2
-                      size={12}
-                      className="animate-spin motion-reduce:animate-none"
-                      aria-hidden
-                    />
-                    Taking control…
-                  </span>
-                </div>
-              ) : null}
               {bot ? (
                 <TeachCaptureOverlay
                   botId={bot.id}

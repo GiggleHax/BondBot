@@ -719,6 +719,7 @@ const EPHEMERAL_STREAM_TYPES = new Set<ProductEvent["type"]>([
   "thread.progress",
   "thread.meta",
   "computer.command",
+  "usage.recorded",
 ]);
 
 /**

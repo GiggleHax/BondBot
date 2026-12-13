@@ -413,6 +413,11 @@ export function useThreadSync({
       commitSnapshot(cachedThread);
     const sidebarRefresh = createRefreshCoalescer(() => refreshBots());
     const snapshotRefresh = createRefreshCoalescer(() => refreshThread(active.id));
+    const usageRefresh = createRefreshCoalescer(() =>
+      queryClient.invalidateQueries({
+        queryKey: queries.usage.session.queryKey({ input: { botId: active.id } }),
+      }),
+    );
     const abort = new AbortController();
     const avatarSource = newLogoAvatarActivitySource();
     void runThreadSubscription({
@@ -498,11 +503,20 @@ export function useThreadSync({
           }
         }
         if (isRunTerminalEvent(event)) refreshRoutineHistory(event.runId);
+        if (
+          event.type === "usage.recorded" ||
+          event.type === "thread.cleared" ||
+          event.type === "bot.updated" ||
+          isRunTerminalEvent(event)
+        ) {
+          void bestEffort("refresh session usage", usageRefresh.invalidate());
+        }
       },
     });
     return () => {
       sidebarRefresh.dispose();
       snapshotRefresh.dispose();
+      usageRefresh.dispose();
       abort.abort();
       webLogoAvatarActivity.resetSource(avatarSource);
       const left = snapshotRef.current;

@@ -15,22 +15,29 @@ export class SilenceObserver extends InMemoryRealtimeFanout {
     if (this.prisma && topic.startsWith("thread:")) {
       try {
         const parsed: unknown = JSON.parse(payload);
-        if (
-          parsed === null ||
-          typeof parsed !== "object" ||
-          !("cursor" in parsed) ||
-          typeof parsed.cursor !== "number" ||
-          !Number.isSafeInteger(parsed.cursor) ||
-          parsed.cursor < 0
-        ) {
-          throw new Error("Invalid realtime cursor");
+        const live = (parsed as { transient?: { runId?: string; type: string; payload: unknown } })
+          ?.transient;
+        // A live-only event is published whole: it has no stored row and no cursor.
+        if (live) {
+          this.events.push({ runId: live.runId ?? null, type: live.type, payload: live.payload });
+        } else {
+          if (
+            parsed === null ||
+            typeof parsed !== "object" ||
+            !("cursor" in parsed) ||
+            typeof parsed.cursor !== "number" ||
+            !Number.isSafeInteger(parsed.cursor) ||
+            parsed.cursor < 0
+          ) {
+            throw new Error("Invalid realtime cursor");
+          }
+          const cursor = parsed.cursor;
+          const event = await this.prisma.event.findFirst({
+            where: { threadId: topic.slice("thread:".length), seq: cursor },
+            select: { runId: true, type: true, payload: true },
+          });
+          if (event) this.events.push(event);
         }
-        const cursor = parsed.cursor;
-        const event = await this.prisma.event.findFirst({
-          where: { threadId: topic.slice("thread:".length), seq: cursor },
-          select: { runId: true, type: true, payload: true },
-        });
-        if (event) this.events.push(event);
       } catch {
         this.failed = true;
       }

@@ -8,23 +8,19 @@ import { useBotsSidebarWidth } from "./sidebar/sidebar-layout";
 const STORAGE_KEY = "rakazo:right-panel-width";
 const MIN_WIDTH = 320;
 const DEFAULT_WIDTH = 384;
-const ABSOLUTE_MAX = 1000;
 const MIN_CHAT_WIDTH = 320;
 const MD_BREAKPOINT = 768;
 const MOBILE_PANEL_MAX_WIDTH = 384; // Matches max-w-[384px] below.
 const MAX_VISIBLE_CHAT_WIDTH = 48;
 
 function maximumWidth(reservedLeadingPx: number, viewportWidth = window.innerWidth) {
-  return Math.max(
-    MIN_WIDTH,
-    Math.min(ABSOLUTE_MAX, viewportWidth - reservedLeadingPx - MIN_CHAT_WIDTH),
-  );
+  return Math.max(MIN_WIDTH, viewportWidth - reservedLeadingPx - MIN_CHAT_WIDTH);
 }
 
 function readPreferredWidth() {
   try {
     const saved = Number(localStorage.getItem(STORAGE_KEY));
-    if (saved >= MIN_WIDTH) return Math.min(ABSOLUTE_MAX, saved);
+    if (saved >= MIN_WIDTH) return saved;
   } catch {
     /* Storage may be disabled. */
   }

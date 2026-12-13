@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { listedModelDetails } from "./listed-model-details.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  clearCompatibleModelPricingCache,
+  compatibleModelMetadata,
+} from "./compatible-model-pricing.js";
+import { listedModelDetails, listedModelPricing } from "./listed-model-details.js";
+
+afterEach(() => {
+  clearCompatibleModelPricingCache();
+});
 
 describe("listedModelDetails", () => {
   it("reads capabilities and token limits from an Anthropic-style list", () => {
@@ -34,4 +42,111 @@ describe("listedModelDetails", () => {
       }),
     ).toEqual({ contextWindow: 8_000, images: true });
   });
+
+  it("reads context limit and capabilities from a Venice-style model_spec", () => {
+    expect(
+      listedModelDetails({
+        id: "deepseek-v4.1-flash",
+        model_spec: {
+          availableContextTokens: 1_000_000,
+          capabilities: { supportsVision: true, supportsReasoning: true },
+        },
+      }),
+    ).toEqual({ contextWindow: 1_000_000, images: true, reasoning: true });
+  });
+});
+
+describe("listedModelPricing", () => {
+  it("reads USD per-1M-token rates from Venice-style model_spec.pricing", () => {
+    expect(
+      listedModelPricing({
+        id: "llama-3.2-3b",
+        model_spec: {
+          pricing: {
+            input: { usd: 0.15 },
+            output: { usd: 0.6 },
+            cache_input: { usd: 0.015 },
+            cache_write: { usd: 0.18 },
+          },
+        },
+      }),
+    ).toEqual({ input: 0.15, output: 0.6, cacheRead: 0.015, cacheWrite: 0.18 });
+  });
+});
+
+describe("compatibleModelMetadata", () => {
+  it("fetches and caches compatible pricing and context window from /models", async () => {
+    const fetcher = vi.fn(async () =>
+      Response.json({
+        data: [
+          {
+            id: "venice-uncensored",
+            model_spec: {
+              availableContextTokens: 131_072,
+              pricing: {
+                input: { usd: 0.2 },
+                output: { usd: 0.9 },
+                cache_input: { usd: 0.05 },
+              },
+            },
+          },
+        ],
+      }),
+    );
+
+    const first = await compatibleModelMetadata({
+      baseUrl: "https://api.venice.ai/api/v1",
+      modelId: "venice-uncensored",
+      apiKey: "fake-key",
+      fetcher: fetcher as unknown as typeof fetch,
+    });
+    const second = await compatibleModelMetadata({
+      baseUrl: "https://api.venice.ai/api/v1",
+      modelId: "venice-uncensored",
+      apiKey: "fake-key",
+      fetcher: fetcher as unknown as typeof fetch,
+    });
+
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(first).toEqual({
+      details: { contextWindow: 131_072 },
+      pricing: { input: 0.2, output: 0.9, cacheRead: 0.05, cacheWrite: 0 },
+    });
+    expect(second).toEqual(first);
+  });
+});
+
+it("shares one catalog request across models but isolates keys and custom headers", async () => {
+  const fetcher = vi.fn(async () =>
+    Response.json({
+      data: ["first", "second"].map((id) => ({
+        id,
+        context_length: 8192 * fetcher.mock.calls.length,
+      })),
+    }),
+  );
+  const input = {
+    baseUrl: "https://api.venice.ai/api/v1",
+    apiKey: "one",
+    fetcher: fetcher as typeof fetch,
+  };
+  const results = await Promise.all(
+    ["first", "second"].map((modelId) => compatibleModelMetadata({ ...input, modelId })),
+  );
+  expect(results.map((entry) => entry?.details?.contextWindow)).toEqual([8192, 8192]);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  const other = { ...input, modelId: "first", apiKey: "two" };
+  expect((await compatibleModelMetadata(other))?.details?.contextWindow).toBe(16384);
+  expect(
+    (await compatibleModelMetadata({ ...other, headers: { "X-Team": "other" } }))?.details
+      ?.contextWindow,
+  ).toBe(24576);
+});
+
+it("keeps valid output-only rates and rejects blank or overflowing prices", () => {
+  const quote = (completion: string) =>
+    listedModelPricing({ pricing: { prompt: "0", completion } });
+  expect(quote("0.000001")?.output).toBe(1);
+  expect(quote("1e308")).toBeUndefined();
+  expect(listedModelPricing({ pricing: { prompt: "0.000001", completion: " " } })).toBeUndefined();
 });

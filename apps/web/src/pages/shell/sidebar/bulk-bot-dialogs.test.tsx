@@ -108,6 +108,7 @@ vi.mock("@rakazo/ui-web", () => ({
     />
   ),
   Progress: ({ value }: { value?: number }) => <progress value={value} max={100} />,
+  Input: (props: React.ComponentProps<"input">) => <input {...props} />,
   Textarea: (props: React.ComponentProps<"textarea">) => <textarea {...props} />,
   Toggle: ({
     children,
@@ -175,6 +176,41 @@ afterEach(() => {
 });
 
 describe("BulkSendPromptDialog", () => {
+  it("retries only the original personalized row after a roster refresh", async () => {
+    const send = vi.fn(async ({ botId }: { botId: string; text: string }) => {
+      if (botId === "bot-2" && send.mock.calls.length === 2) throw new Error("timeout");
+      return { seq: 1, runId: botId };
+    });
+    const rpc = { threads: { send } } as unknown as Parameters<
+      typeof BulkSendPromptDialog
+    >[0]["rpc"];
+    const render = () =>
+      root.render(<BulkSendPromptDialog bots={makeBots(2)} rpc={rpc} onClose={vi.fn()} />);
+    act(render);
+    const button = (id: string) =>
+      container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+    act(() => button("bulk-mode-fanout").click());
+    const input = container.querySelector("#fanout-rows-input")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set?.call(
+        input,
+        "first\nsecond",
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      button("bulk-send-prompt-submit").click();
+      await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    });
+    act(render);
+    await act(async () => button("bulk-retry-failed").click());
+    expect(send.mock.calls.map(([{ botId, text }]) => [botId, text])).toEqual([
+      ["bot-1", "first"],
+      ["bot-2", "second"],
+      ["bot-2", "second"],
+    ]);
+  });
+
   it("requires confirmation for 5+ bots and supports retrying only failed bots", async () => {
     const send = vi.fn(async (input: { botId: string }) => {
       if (input.botId === "bot-3" && send.mock.calls.length <= 5) {

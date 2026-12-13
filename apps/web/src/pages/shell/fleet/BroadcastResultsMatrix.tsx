@@ -1,6 +1,5 @@
 import { useNow } from "@rakazo/chat-ui/hooks";
-import type { ThreadMessage } from "@rakazo/contracts";
-import { activeThreadRuns, isRunWorking } from "@rakazo/core";
+import { activeThreadRuns, isRunWorking, mapConcurrent } from "@rakazo/core";
 import {
   Button,
   Dialog,
@@ -18,43 +17,9 @@ import { downloadBlob } from "../../../lib/pages/artifact-open";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { usePageVisible } from "../../../lib/use-page-visible";
 import type { BroadcastMatrixRow } from "./fanout-parser";
-import { broadcastRowsToCsv, broadcastRowsToMarkdown } from "./fanout-parser";
+import { broadcastReply, broadcastRowsToCsv, broadcastRowsToMarkdown } from "./fanout-parser";
 
 const MAX_POLL_CONCURRENCY = 4;
-
-function extractReplyText(messages: readonly ThreadMessage[], afterSeq?: number): string {
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const msg = messages[i];
-    if (!msg || msg.role !== "bot") continue;
-    if (afterSeq !== undefined && msg.seq <= afterSeq) continue;
-    const textParts: string[] = [];
-    for (const block of msg.blocks) {
-      if (block.kind === "text" && typeof block.text === "string" && block.text.trim()) {
-        textParts.push(block.text.trim());
-      }
-    }
-    if (textParts.length > 0) return textParts.join("\n");
-  }
-  return "";
-}
-
-async function mapWithConcurrency<T, R>(
-  items: readonly T[],
-  limit: number,
-  work: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let nextIndex = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (nextIndex < items.length) {
-      const idx = nextIndex;
-      nextIndex += 1;
-      results[idx] = await work(items[idx]!);
-    }
-  });
-  await Promise.all(workers);
-  return results;
-}
 
 function statusPill(status: BroadcastMatrixRow["status"]): { label: string; className: string } {
   switch (status) {
@@ -140,54 +105,49 @@ export function BroadcastResultsMatrix({
       controllerRef.current = controller;
       setRefreshing(true);
       try {
-        const updates = await mapWithConcurrency(
-          snapshotRows,
-          MAX_POLL_CONCURRENCY,
-          async (row) => {
-            if (row.status === "error") return row;
-            if (!forceAll && row.status === "done") return row;
-            try {
-              const snap = await rpc.threads.get(
-                { botId: row.botId },
-                { context: { spaceId: row.spaceId }, signal: controller.signal },
-              );
-              const activeRuns = activeThreadRuns(snap);
-              const running = activeRuns.some(
-                (run) =>
-                  isRunWorking(run.status) ||
+        const updates = await mapConcurrent(snapshotRows, MAX_POLL_CONCURRENCY, async (row) => {
+          if (controller.signal.aborted || row.status === "error") return row;
+          if (!forceAll && row.status === "done") return row;
+          try {
+            const snap = await rpc.threads.get(
+              { botId: row.botId },
+              { context: { spaceId: row.spaceId }, signal: controller.signal },
+            );
+            const activeRuns = activeThreadRuns(snap);
+            const running = activeRuns.some(
+              (run) =>
+                (!row.runId || row.runId === run.id) &&
+                (isRunWorking(run.status) ||
                   run.status === "waiting_input" ||
-                  run.status === "waiting_takeover",
-              );
-              const reply = extractReplyText(snap.messages, row.dispatchedSeq);
-              const failedRun =
-                !running &&
-                snap.run?.status === "failed" &&
-                (!row.runId || snap.run.id === row.runId)
-                  ? snap.run
-                  : null;
-              if (failedRun) {
-                return {
-                  ...row,
-                  status: "error" as const,
-                  reply: reply || row.reply,
-                  error: failedRun.error || "Run failed",
-                };
-              }
+                  run.status === "waiting_takeover"),
+            );
+            const reply = broadcastReply(snap.messages, row);
+            const failedRun =
+              !running && snap.run?.status === "failed" && (!row.runId || snap.run.id === row.runId)
+                ? snap.run
+                : null;
+            if (failedRun) {
               return {
                 ...row,
-                status: running ? ("working" as const) : ("done" as const),
+                status: "error" as const,
                 reply: reply || row.reply,
-                error: undefined,
-              };
-            } catch (error) {
-              if (controller.signal.aborted) return row;
-              return {
-                ...row,
-                error: error instanceof Error ? error.message : "Failed to read reply",
+                error: failedRun.error || "Run failed",
               };
             }
-          },
-        );
+            return {
+              ...row,
+              status: running ? ("working" as const) : ("done" as const),
+              reply: reply || row.reply,
+              error: undefined,
+            };
+          } catch (error) {
+            if (controller.signal.aborted) return row;
+            return {
+              ...row,
+              error: error instanceof Error ? error.message : "Failed to read reply",
+            };
+          }
+        });
         if (!controller.signal.aborted && gen === generationRef.current) {
           setRows(updates);
         }

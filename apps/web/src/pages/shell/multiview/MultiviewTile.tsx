@@ -33,6 +33,7 @@ import type { RefObject } from "react";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { AsleepMoon } from "../../../components/computers/AsleepMoon";
 import { screenshotFileName } from "../../../components/computers/SaveScreenshotButton";
+import { ScreenFpsBadge, useScreenFps } from "../../../components/computers/ScreenFpsBadge";
 import { ScreenBackdrop } from "../../../components/screen-backdrop/ScreenBackdrop";
 import { useExternalFileDrag } from "../../../lib/composer/use-external-file-drag";
 import { ASLEEP_AVATAR_CLASS, isBotAsleep } from "../../../lib/computers/bot-asleep";
@@ -237,6 +238,11 @@ export const MultiviewTile = memo(function MultiviewTile({
     Boolean(embeddedScreenUrl) &&
     !tile.computerControls.computerScreenError;
   const controlling = Boolean(tile.computerControls.hasControl && showing);
+  const { fps, ref: trackedFrameRef } = useScreenFps({
+    active: showing && !closed,
+    screenUrl: embeddedScreenUrl,
+    externalRef: attachScreenFrame,
+  });
   const drawnAsleep = isBotAsleep(bot, computer?.state);
   const asleep =
     !maximizedHere &&
@@ -432,6 +438,7 @@ export const MultiviewTile = memo(function MultiviewTile({
         </Popover>
 
         <div className="flex shrink-0 items-center gap-1">
+          {showing && !closed ? <ScreenFpsBadge fps={fps} /> : null}
           {controlling ? (
             <Button
               type="button"
@@ -671,7 +678,7 @@ export const MultiviewTile = memo(function MultiviewTile({
                       title={frame.held ? undefined : t`${bot.name} screen`}
                       aria-hidden={frame.held || undefined}
                       tabIndex={controlling && !frame.held ? 0 : -1}
-                      ref={frame.held ? undefined : attachScreenFrame}
+                      ref={frame.held ? undefined : trackedFrameRef}
                       src={frame.url}
                       sandbox={screenIframeSandbox(frame.url)}
                       allow="clipboard-read; clipboard-write"
@@ -723,13 +730,11 @@ export const MultiviewTile = memo(function MultiviewTile({
                     <button
                       type="button"
                       aria-label={t`Double-click to take control of ${bot.name}`}
+                      title={t`Double-click to control`}
                       onDoubleClick={requestControl}
-                      className="group absolute inset-0 flex items-end justify-end p-2 focus:outline-none"
+                      className="absolute inset-0 focus:outline-none"
                     >
-                      {/* off-scale: overlay caption on a computer tile. */}
-                      <span className="pointer-events-none rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-medium text-white/75 opacity-0 ring-1 ring-white/15 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-                        {t`Double-click to control`}
-                      </span>
+                      <span className="sr-only">{t`Double-click to control`}</span>
                     </button>
                   )
                 ) : null}

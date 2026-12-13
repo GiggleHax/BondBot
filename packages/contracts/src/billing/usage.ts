@@ -120,6 +120,69 @@ export const UsageBreakdownSchema = z.object({
 });
 export type UsageBreakdown = z.infer<typeof UsageBreakdownSchema>;
 
+export const SessionUsageInputSchema = z.object({
+  botId: Id,
+});
+export type SessionUsageInput = z.infer<typeof SessionUsageInputSchema>;
+
+const SessionUsagePricingSchema = z.object({
+  inputPerMillion: z.number().nonnegative(),
+  outputPerMillion: z.number().nonnegative(),
+  cacheReadPerMillion: z.number().nonnegative(),
+  cacheWritePerMillion: z.number().nonnegative(),
+});
+export type SessionUsagePricing = z.infer<typeof SessionUsagePricingSchema>;
+
+const SessionUsageModelSchema = z.object({
+  provider: z.string(),
+  providerName: z.string().nullable(),
+  model: z.string(),
+  modelLabel: z.string().nullable(),
+  modelCalls: z.number().int().nonnegative(),
+  inputTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+  cacheReadTokens: z.number().int().nonnegative(),
+  cacheWriteTokens: z.number().int().nonnegative(),
+  reasoningTokens: z.number().int().nonnegative(),
+  totalTokens: z.number().int().nonnegative(),
+  costUsd: z.number().nonnegative().nullable(),
+});
+export type SessionUsageModel = z.infer<typeof SessionUsageModelSchema>;
+
+export const SessionUsageSchema = z.object({
+  botId: Id,
+  threadId: Id,
+  sessionStartedAt: z.string(),
+  lastActivityAt: z.string().nullable(),
+  provider: z.string().nullable(),
+  providerName: z.string().nullable(),
+  modelId: z.string().nullable(),
+  modelLabel: z.string().nullable(),
+  contextWindow: z.number().int().positive().nullable(),
+  contextTokens: z.number().int().nonnegative(),
+  contextPercent: z.number().min(0).max(100).nullable(),
+  inputTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+  reasoningTokens: z.number().int().nonnegative(),
+  cacheReadTokens: z.number().int().nonnegative(),
+  cacheWriteTokens: z.number().int().nonnegative(),
+  totalTokens: z.number().int().nonnegative(),
+  tokensPartial: z.boolean(),
+  costUsd: z.number().nonnegative().nullable(),
+  inputCostUsd: z.number().nonnegative().nullable(),
+  outputCostUsd: z.number().nonnegative().nullable(),
+  cacheReadCostUsd: z.number().nonnegative().nullable(),
+  cacheWriteCostUsd: z.number().nonnegative().nullable(),
+  costEstimated: z.boolean(),
+  unpricedCalls: z.number().int().nonnegative(),
+  modelCalls: z.number().int().nonnegative(),
+  userMessages: z.number().int().nonnegative(),
+  assistantMessages: z.number().int().nonnegative(),
+  pricing: SessionUsagePricingSchema.nullable(),
+  models: z.array(SessionUsageModelSchema),
+});
+export type SessionUsage = z.infer<typeof SessionUsageSchema>;
+
 /** One rolling allowance of a model subscription the member signed in with. */
 export const PlanLimitWindowSchema = z.object({
   period: z.enum(["session", "week", "month"]),

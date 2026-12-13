@@ -57,10 +57,13 @@ export default function ServerScreen() {
   const removing = useRef(new Set<string>());
 
   useEffect(() => {
+    active.current = true;
+    let disposed = false;
     void loadServerProfiles().then((loaded) => {
-      if (active.current) setProfiles(loaded);
+      if (!disposed && active.current) setProfiles(loaded);
     });
     return () => {
+      disposed = true;
       active.current = false;
     };
   }, []);
@@ -143,14 +146,11 @@ export default function ServerScreen() {
   function handleDraftChange(value: string) {
     setDraft(value);
     setError(null);
-    // Preserve per-origin headers automatically when re-entering an already-saved server address.
-    if (headerRows.length === 0) {
-      const remembered = savedHeadersForOrigin(value);
-      const entries = Object.entries(remembered);
-      if (entries.length > 0) {
-        setHeaderRows(entries.map(([name, val]) => ({ name, value: val })));
-      }
-    }
+    // Keep edits only within the same origin. A new destination starts with its own headers.
+    const next = normalizeApiBase(value, { upgradePublicHttp: true });
+    if (next.ok && parsedDraft.ok && next.url === parsedDraft.url) return;
+    const remembered = next.ok ? savedHeadersForOrigin(next.url) : {};
+    setHeaderRows(Object.entries(remembered).map(([name, value]) => ({ name, value })));
   }
 
   function profileDetail(profile: ServerProfile): string {
