@@ -3,6 +3,11 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.32.0 / 1.34.0 (2026-12-12)  Bot Browser Extensions & Verified Updates
+
+- **Bot computers** — Updated Chromium and added default browser extensions. New browser sessions verify that they are connected to the bot's desktop browser.
+- **Self-host** — Sidebar updates prefer a published image and verify its revision against the release tag. Source-build installations can still build from a clean checkout when the release image is unavailable. [Upgrade guide](../self-host-upgrading.md#bondbot-sidebar-updates)
+
 ## v0.31.0 / 1.33.0 (2026-12-12)  Desktop Access Sign-In & Mobile Computer Controls
 
 This release includes v0.30.1's shuffled thinking and typing sounds. For upgrades from v0.30.0 or earlier, the release highlights are:
