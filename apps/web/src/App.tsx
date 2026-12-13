@@ -86,7 +86,7 @@ const McpConsentPage = lazyComponent(() =>
   import("./pages/auth/McpConsent").then((module) => module.default),
 );
 const PasswordResetPage = lazyComponent(() =>
-  import("./pages/auth/Auth").then((module) => module.PasswordResetPage),
+  import("./pages/auth/PasswordResetPage").then((module) => module.PasswordResetPage),
 );
 const OnboardingPage = lazyComponent(() =>
   import("./pages/onboarding/Onboarding").then((module) => module.OnboardingPage),

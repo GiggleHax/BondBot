@@ -266,7 +266,7 @@ export const ComputerVpnRuntimeStateSchema = z.enum([
 ]);
 export type ComputerVpnRuntimeState = z.infer<typeof ComputerVpnRuntimeStateSchema>;
 
-export const VpnCooldownReasonSchema = z.enum([
+const VpnCooldownReasonSchema = z.enum([
   "403",
   "captcha",
   "timeout",
@@ -274,9 +274,8 @@ export const VpnCooldownReasonSchema = z.enum([
   "collision",
   "manual",
 ]);
-export type VpnCooldownReason = z.infer<typeof VpnCooldownReasonSchema>;
 
-export const VpnProfileCooldownSchema = z.object({
+const VpnProfileCooldownSchema = z.object({
   scope: z.string(),
   reason: z.string(),
   until: z.number().int().nonnegative(),
@@ -285,7 +284,7 @@ export const VpnProfileCooldownSchema = z.object({
 });
 export type VpnProfileCooldown = z.infer<typeof VpnProfileCooldownSchema>;
 
-export const VpnProfileInfoSchema = z.object({
+const VpnProfileInfoSchema = z.object({
   id: z.string(),
   /** The uploaded file's name, without .conf. */
   name: z.string(),
@@ -327,7 +326,7 @@ export const BotVpnStatusSchema = z.object({
 });
 export type BotVpnStatus = z.infer<typeof BotVpnStatusSchema>;
 
-export const VpnSwitchPromptSchema = z.object({
+const VpnSwitchPromptSchema = z.object({
   id: Id,
   computerId: Id,
   botId: Id.nullable(),
@@ -340,7 +339,7 @@ export const VpnSwitchPromptSchema = z.object({
 });
 export type VpnSwitchPrompt = z.infer<typeof VpnSwitchPromptSchema>;
 
-export const VpnSetupStatusSchema = z.object({
+const VpnSetupStatusSchema = z.object({
   dockerComputers: z.boolean(),
   supervisorReachable: z.boolean(),
   restrictedEgress: z.boolean(),
@@ -414,7 +413,7 @@ export type AddVpnProfilesResult = z.infer<typeof AddVpnProfilesResultSchema>;
 
 export const VpnProfileIdInputSchema = z.object({ id: z.string().trim().min(1).max(64) });
 
-export const VpnTestOutcomeSchema = z.enum([
+const VpnTestOutcomeSchema = z.enum([
   "connected",
   /** The VPN server never answered: the file is old, revoked or for another account. */
   "no_handshake",
@@ -442,7 +441,6 @@ export const RotateComputerVpnInputSchema = z.object({
   domain: z.string().trim().min(1).max(253).optional(),
   cooldownSec: z.number().int().min(0).max(86_400).optional(),
 });
-export type RotateComputerVpnInput = z.infer<typeof RotateComputerVpnInputSchema>;
 
 export const RotateComputerVpnResultSchema = z.object({
   previousProfile: z.string().nullable(),
@@ -458,4 +456,3 @@ export const ClearVpnCooldownInputSchema = z.object({
   id: z.string().trim().min(1).max(64),
   domain: z.string().trim().min(1).max(253).optional(),
 });
-export type ClearVpnCooldownInput = z.infer<typeof ClearVpnCooldownInputSchema>;

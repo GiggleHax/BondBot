@@ -76,7 +76,7 @@ interface CachedPreview {
   fetchedAt: number;
 }
 
-export interface FleetRoutesDeps {
+interface FleetRoutesDeps {
   prisma: PrismaClient;
   sandbox: SandboxProvider;
   home: AgentHomeStore;
@@ -675,8 +675,9 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
                 locked: prompt.computer.vpnLocked,
               });
             } catch (error) {
-              await deps.prisma.vpnSwitchPrompt
-                .update({
+              await bestEffort(
+                "reset the VPN switch prompt",
+                deps.prisma.vpnSwitchPrompt.update({
                   where: { id: prompt.id },
                   data: {
                     status: "pending",
@@ -684,8 +685,8 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
                     resolvedByUserId: null,
                     resolvedProfile: null,
                   },
-                })
-                .catch(() => undefined);
+                }),
+              );
               throw error;
             }
             const currentFallbacks = readVpnFallbackProfiles(

@@ -2,7 +2,7 @@
 // Hit send and the message is already in the chat. The upload waits for a
 // connection, shows speed, and can be cancelled. A photo picked before a voice
 // note rides along with that note.
-import { inferAttachmentMimeType, isImageInputConfirmation } from "@rakazo/core";
+import { inferAttachmentMimeType, isAbortError, isImageInputConfirmation } from "@rakazo/core";
 import { readFileAsBase64 } from "./composer/pending-attachments";
 import { prepareImage } from "./composer/prepare-image";
 import { uploadLargeFile } from "./large-upload";
@@ -14,7 +14,7 @@ import {
 } from "./query/rpc";
 import { SpeedTracker, xhrSend } from "./upload-progress";
 
-export type SendTarget = { botId: string } | { groupId: string };
+type SendTarget = { botId: string } | { groupId: string };
 
 export type QueuedFile = {
   id: string;
@@ -50,7 +50,7 @@ export type SendItem = {
   retryAt?: number;
 };
 
-export type VoiceCompanion = {
+type VoiceCompanion = {
   voiceClientId: string;
   index: number;
   name: string;
@@ -247,7 +247,7 @@ function asRpcError(status: number, text: string): RpcError {
 }
 
 function retryable(error: unknown): boolean {
-  if (error instanceof DOMException && error.name === "AbortError") return false;
+  if (isAbortError(error)) return false;
   const status = (error as { status?: number }).status;
   if (status === undefined) return true;
   return status === 401 || status === 403 || status === 408 || status === 429 || status >= 500;

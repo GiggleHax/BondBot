@@ -30,7 +30,7 @@ export type ThemePalette =
 /** The pixel animation a theme can draw behind the chat on web and desktop. */
 export type ThemeBackdrop = "glitch" | "stars" | "sea";
 
-export type NamedTheme = {
+type NamedTheme = {
   /** A proper name, the same in every language. */
   name: string;
   base: ResolvedAppearance;

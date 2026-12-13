@@ -1,6 +1,7 @@
 import { open, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { bestEffort } from "@rakazo/logging";
 import type { Hono } from "hono";
 
 const BUILDS = [
@@ -116,7 +117,7 @@ export function mountDesktopDownloadRoutes(
         const body = Readable.toWeb(fh.createReadStream({ autoClose: true })) as ReadableStream;
         return new Response(body, { status: 200, headers });
       } catch (error) {
-        await fh.close().catch(() => {});
+        await bestEffort("close the desktop download file", fh.close());
         throw error;
       }
     });

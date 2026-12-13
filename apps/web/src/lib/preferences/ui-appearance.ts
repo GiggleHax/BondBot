@@ -18,7 +18,7 @@ function notifyAppearanceListeners() {
   for (const listener of appearanceListeners) listener();
 }
 
-export function subscribeUiAppearance(listener: () => void): () => void {
+function subscribeUiAppearance(listener: () => void): () => void {
   appearanceListeners.add(listener);
   return () => {
     appearanceListeners.delete(listener);

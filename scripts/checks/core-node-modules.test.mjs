@@ -8,19 +8,17 @@ import { builtinModules } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { extractImports } from "./import-specifiers.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CORE_SRC = "packages/core/src/";
 const NODE_DIR = `${CORE_SRC}node/`;
-const IMPORT =
-  /(?:^|[\s;])(?:import|export)\b[^"'`;]*?["']([^"'\n]+)["']|\bimport\(\s*["']([^"'\n]+)["']/g;
 
 /** The Node-only specifiers a source imports: builtins, and modules in core's node directory. */
 function nodeImports(file, source) {
   const found = [];
-  for (const match of source.matchAll(IMPORT)) {
-    const specifier = match[1] ?? match[2];
-    if (/^import\s+type\b/.test(match[0].trim())) continue;
+  for (const { specifier, kind } of extractImports(source)) {
+    if (kind === "type") continue;
     const builtin =
       specifier.startsWith("node:") || builtinModules.includes(specifier.split("/")[0]);
     const relative = /^\.\.?\//.test(specifier);
@@ -64,6 +62,9 @@ test("finds builtins and node-directory imports, and skips type-only imports", (
     'import path from "path";',
     'import type { Stats } from "node:fs";',
     'import { load } from "./node/load-root-env.js";',
+    'export type Shape = { kind: "path" };',
+    'export type { Buffer } from "node:buffer";',
+    'export { URL } from "node:url";',
     'export { x } from "./message-text.js";',
     'const lazy = await import("node:os");',
   ].join("\n");
@@ -71,6 +72,7 @@ test("finds builtins and node-directory imports, and skips type-only imports", (
     "node:crypto",
     "path",
     "./node/load-root-env.js",
+    "node:url",
     "node:os",
   ]);
 });

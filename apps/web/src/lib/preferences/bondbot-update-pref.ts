@@ -2,10 +2,10 @@ import type { BondbotUpstreamUpdate } from "@rakazo/contracts";
 import { RAKAZO_SIGNIFICANT_AHEAD_COMMITS } from "@rakazo/core";
 import { createStoredPreference } from "./stored-preference";
 
-export const BONDBOT_SKIPPED_VERSION_KEY = "rakazo.bondbotSkippedVersion";
-export const RAKAZO_UPSTREAM_DISMISSED_KEY = "rakazo.rakazoUpstreamDismissed";
+const BONDBOT_SKIPPED_VERSION_KEY = "rakazo.bondbotSkippedVersion";
+const RAKAZO_UPSTREAM_DISMISSED_KEY = "rakazo.rakazoUpstreamDismissed";
 
-export interface DismissedUpstreamMilestone {
+interface DismissedUpstreamMilestone {
   baseCommit: string;
   aheadBy: number;
   latestVersion: string | null;

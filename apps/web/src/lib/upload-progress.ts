@@ -1,6 +1,6 @@
 /** Upload meter helpers: real byte progress and speed, not a spinner. */
 
-export type Meter = {
+type Meter = {
   fraction: number;
   loaded: number;
   total: number;

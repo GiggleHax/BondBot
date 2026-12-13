@@ -7,7 +7,7 @@ import { requireAdmin } from "./admins.js";
 
 type Deps = { prisma: Db } & { env: Pick<RouterDeps["env"], "adminEmails"> };
 
-export async function readSignedOutAccess(prisma: Db): Promise<SignedOutAccess> {
+async function readSignedOutAccess(prisma: Db): Promise<SignedOutAccess> {
   const saved = await runAsSystem("read the web sign-in visibility settings", () =>
     prisma.deploymentSettings.findUnique({
       where: { id: "default" },

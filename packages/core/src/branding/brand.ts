@@ -2,7 +2,7 @@
 // point text is shown keeps every language translated without editing catalogs or message ids.
 
 /** The product name people read. */
-export const BRAND_NAME = "BondBot";
+const BRAND_NAME = "BondBot";
 
 // "Rakazo Cloud" is upstream's hosted service, so it keeps its name. Case-sensitive, so addresses
 // and ids such as `rakazo.com` or `rakazo-shared` are untouched.

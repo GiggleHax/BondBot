@@ -44,7 +44,7 @@ type UploadMeta = {
   clientNonce: string;
 };
 
-export type LargeUploadStart =
+type LargeUploadStart =
   | { artifactId: string }
   | { uploadId: string; offset: number; chunkSize: number };
 

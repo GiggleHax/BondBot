@@ -17,7 +17,6 @@ Serves:
 from __future__ import annotations
 
 import concurrent.futures
-import glob
 import hashlib
 import json
 import os
@@ -74,6 +73,7 @@ from rakazo_vpn_profiles import (  # noqa: E402,F401
     OWNER_RE,
     clean_name,
     label_from_text,
+    load_profile_directory,
     log,
     meta_path_for,
     parse_profile_file,
@@ -175,19 +175,7 @@ def bridge_for_home_key(home_key: str) -> str:
 
 
 def load_profiles() -> dict[str, dict]:
-    used_tables: set[int] = set()
-    used_marks: set[int] = set()
-    loaded: dict[str, dict] = {}
-    if not os.path.isdir(PROFILES_DIR):
-        return loaded
-    for path in sorted(glob.glob(os.path.join(PROFILES_DIR, "*.conf"))):
-        try:
-            p = parse_profile_file(path, used_tables, used_marks)
-        except Exception as exc:
-            log(f"skipping unreadable profile {path}: {exc}")
-            continue
-        loaded[p["id"]] = p
-    return loaded
+    return load_profile_directory(PROFILES_DIR)
 
 
 def read_state_file(path: str) -> dict[str, dict]:

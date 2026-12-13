@@ -4,6 +4,7 @@ import type {
   Context,
   Message,
 } from "@earendil-works/pi-ai";
+import { deadlineSignal } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { AUTOMATED_MESSAGE_LABEL } from "../../messaging/automated-messages.prompt.js";
 import { parseFinishCheckVerdict } from "../../runs/turn/finish-check.js";
@@ -77,7 +78,7 @@ export async function checkFinish(
   options: { timeoutMs: number; signal: AbortSignal; runId?: string },
 ): Promise<{ verdict: FinishCheckVerdict; missing?: string } | null> {
   const { timeoutMs, signal, runId } = options;
-  const checkSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+  const checkSignal = deadlineSignal(timeoutMs, signal);
   const startedAt = Date.now();
   try {
     const result: AssistantMessage = await stream(

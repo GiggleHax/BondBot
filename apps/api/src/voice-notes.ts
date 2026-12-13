@@ -67,8 +67,8 @@ import {
 
 /** An hour, plus slack for the recorder's last slice. */
 export const MAX_NOTE_MS = 61 * 60_000;
-export const MAX_NOTE_BYTES = 200 * 1024 * 1024;
-export const MAX_PART_BYTES = 8 * 1024 * 1024;
+const MAX_NOTE_BYTES = 200 * 1024 * 1024;
+const MAX_PART_BYTES = 8 * 1024 * 1024;
 const MAX_PARTS = 2_000;
 const MAX_DECLARE_BYTES = 16 * 1024;
 const LEASE_TTL_MS = 2 * 60_000;
@@ -87,14 +87,6 @@ const ORPHAN_GRACE_MS = 10 * 60_000;
 /** A provider that keeps failing stops the note here; the person can retry it. */
 const MAX_TRIES = 4;
 const MAX_TRANSCRIPT_CHARS = 90_000;
-
-export type VoiceNoteStatus =
-  | "uploading"
-  | "queued"
-  | "transcribing"
-  | "sending"
-  | "done"
-  | "failed";
 
 export interface VoiceNoteDeps {
   prisma: PrismaClient;

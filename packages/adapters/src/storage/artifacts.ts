@@ -30,8 +30,6 @@ const LOCAL_ARTIFACT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 
 export type ArtifactKeys = Pick<ContentKeyRing, "current" | "byId" | "encryptWrites">;
 
-const STREAM_READ_BYTES = 1024 * 1024;
-
 /** A file that must be streamed was asked for whole. */
 export class ArtifactTooLargeError extends ClientError {
   constructor() {
@@ -41,7 +39,7 @@ export class ArtifactTooLargeError extends ClientError {
 }
 
 /** The most a sealed copy of `bytes` takes: its header, plus a tag on every 64 KiB segment. */
-export function sealedSizeLimit(bytes: number): number {
+function sealedSizeLimit(bytes: number): number {
   return bytes + (Math.ceil(bytes / (64 * 1024)) + 2) * 16 + 512;
 }
 

@@ -1,3 +1,4 @@
+import { isAbortError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { recheckSessionOnUnauthorized, selectedSpaceId, withSpaceHeaders } from "../query/rpc";
 
@@ -92,7 +93,7 @@ export function downloadArtifactBytes(name: string, mimeType: string, bytes: Uin
   downloadBlob(name, new Blob([new Uint8Array(bytes)], { type: mimeType }));
 }
 
-function downloadBlob(name: string, blob: Blob): void {
+export function downloadBlob(name: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   downloadArtifactUrl(name, url);
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -159,7 +160,7 @@ export async function shareArtifactBytes(
     throw new Error("Sharing this file type is not supported here");
   } catch (error) {
     // Closing the share sheet is not an error.
-    if (error instanceof DOMException && error.name === "AbortError") return;
+    if (isAbortError(error)) return;
     throw error;
   }
 }

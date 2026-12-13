@@ -1,5 +1,6 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
-export type VpnSoundKind =
+
+type VpnSoundKind =
   | "vpn-on"
   | "vpn-off"
   | "lock-on"

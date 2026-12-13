@@ -1,9 +1,9 @@
 import * as z from "zod";
 
-export const BondbotUpdateModeSchema = z.enum(["sidecar", "source", "manual"]);
+const BondbotUpdateModeSchema = z.enum(["sidecar", "source", "manual"]);
 export type BondbotUpdateMode = z.infer<typeof BondbotUpdateModeSchema>;
 
-export const BondbotUpdatePhaseSchema = z.enum([
+const BondbotUpdatePhaseSchema = z.enum([
   "idle",
   "checking",
   "downloading",
@@ -14,7 +14,6 @@ export const BondbotUpdatePhaseSchema = z.enum([
   "succeeded",
   "failed",
 ]);
-export type BondbotUpdatePhase = z.infer<typeof BondbotUpdatePhaseSchema>;
 
 export const BondbotUpdateCheckRequestSchema = z
   .object({
@@ -29,7 +28,7 @@ export const BondbotUpdateApplyRequestSchema = z
   })
   .optional();
 
-export const BondbotUpstreamUpdateSchema = z.object({
+const BondbotUpstreamUpdateSchema = z.object({
   repoUrl: z.string().max(300),
   baseCommit: z.string().max(64),
   baseVersion: z.string().max(40).nullable(),
@@ -86,10 +85,9 @@ export const BondbotUpdateJobSchema = z.object({
 });
 export type BondbotUpdateJob = z.infer<typeof BondbotUpdateJobSchema>;
 
-export const BondbotReadinessStateSchema = z.enum(["ready", "optional", "needs_setup"]);
-export type BondbotReadinessState = z.infer<typeof BondbotReadinessStateSchema>;
+const BondbotReadinessStateSchema = z.enum(["ready", "optional", "needs_setup"]);
 
-export const BondbotReadinessItemSchema = z.object({
+const BondbotReadinessItemSchema = z.object({
   id: z.string().max(64),
   label: z.string().max(120),
   state: BondbotReadinessStateSchema,

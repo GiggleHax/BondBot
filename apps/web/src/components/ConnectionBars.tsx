@@ -49,7 +49,7 @@ function ago(from: number | null, now: number): string {
 }
 
 /** What the panel says for the current state. */
-export function describeConnection(snap: ConnectionSnapshot, now: number) {
+function describeConnection(snap: ConnectionSnapshot, now: number) {
   const since = ago(snap.lastOkAt, now);
   switch (snap.level) {
     case "good":

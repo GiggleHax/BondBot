@@ -31,7 +31,7 @@ import { useMobileTokens } from "../../lib/native/native";
 
 type FleetTab = "inbox" | "overview" | "vpn";
 
-export interface MobileFleetSheetProps {
+interface MobileFleetSheetProps {
   initialTab?: FleetTab;
   onClose?: () => void;
 }

@@ -1,7 +1,7 @@
 // Turns a picture into a grid of Quake console glyphs with a small SNES-style palette.
 // Pure functions over pixel arrays, so the canvas code stays thin and this stays testable.
 
-export type Rgb = readonly [number, number, number];
+type Rgb = readonly [number, number, number];
 
 export type AsciiGrid = {
   cols: number;

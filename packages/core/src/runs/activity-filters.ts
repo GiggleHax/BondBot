@@ -11,26 +11,20 @@ export const ACTIVITY_STATUSES: readonly RunStatus[] = [
   "cancelled",
 ];
 
-export type ActivityStatusFilter = RunStatus | "all";
+type ActivityStatusFilter = RunStatus | "all";
 
 export type ActivityDateRange = {
   from: string;
   to: string;
 };
 
-export type ActivityListFilters = {
+type ActivityListFilters = {
   query: string;
   status: ActivityStatusFilter;
   dateRange: ActivityDateRange;
 };
 
-export const emptyActivityFilters = (): ActivityListFilters => ({
-  query: "",
-  status: "all",
-  dateRange: { from: "", to: "" },
-});
-
-export function activityFiltersActive(filters: ActivityListFilters): boolean {
+function activityFiltersActive(filters: ActivityListFilters): boolean {
   return (
     filters.query.trim().length > 0 ||
     filters.status !== "all" ||
@@ -65,7 +59,7 @@ function parseDayEnd(isoDate: string): number | null {
   return Number.isNaN(value) ? null : value;
 }
 
-export function runMatchesActivityFilters<Run extends SearchableRun>(
+function runMatchesActivityFilters<Run extends SearchableRun>(
   run: Run,
   filters: ActivityListFilters,
   preview: (run: Run) => string,
@@ -99,14 +93,4 @@ export function filterActivityRuns<Run extends SearchableRun>(
 ): Run[] {
   if (!activityFiltersActive(filters)) return runs;
   return runs.filter((run) => runMatchesActivityFilters(run, filters, preview));
-}
-
-export function clearActivityFilterField(
-  filters: ActivityListFilters,
-  field: "query" | "status" | "from" | "to",
-): ActivityListFilters {
-  if (field === "query") return { ...filters, query: "" };
-  if (field === "status") return { ...filters, status: "all" };
-  if (field === "from") return { ...filters, dateRange: { ...filters.dateRange, from: "" } };
-  return { ...filters, dateRange: { ...filters.dateRange, to: "" } };
 }

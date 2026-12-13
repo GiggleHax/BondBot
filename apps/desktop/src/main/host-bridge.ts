@@ -7,7 +7,7 @@ import { dialog } from "electron";
 import { desktop } from "./desktop-state.js";
 import { handleIpc } from "./ipc/ipc.js";
 
-export const DEFAULT_ALLOWED_COMMANDS = [
+const DEFAULT_ALLOWED_COMMANDS = [
   "git",
   "node",
   "pnpm",
@@ -36,20 +36,20 @@ const MAX_AUDIT_ENTRIES = 200;
 
 const BLOCKED_PATH_SEGMENTS = new Set([".ssh", ".gnupg", ".aws", ".kube", ".docker"]);
 
-export interface HostBridgeStatus {
+interface HostBridgeStatus {
   enabled: boolean;
   allowedPaths: string[];
   allowedCommands: string[];
   activeSessionGrants: number;
 }
 
-export interface HostBridgeDirEntry {
+interface HostBridgeDirEntry {
   name: string;
   kind: "file" | "dir" | "other";
   size: number;
 }
 
-export interface HostBridgeAuditEntry {
+interface HostBridgeAuditEntry {
   id: string;
   timestamp: string;
   action: string;
@@ -58,33 +58,33 @@ export interface HostBridgeAuditEntry {
   detail?: string;
 }
 
-export interface HostBridgePathResult {
+interface HostBridgePathResult {
   ok: boolean;
   path?: string;
   error?: string;
 }
 
-export interface HostBridgeListResult {
+interface HostBridgeListResult {
   ok: boolean;
   entries?: HostBridgeDirEntry[];
   error?: string;
 }
 
-export interface HostBridgeReadResult {
+interface HostBridgeReadResult {
   ok: boolean;
   content?: string;
   truncated?: boolean;
   error?: string;
 }
 
-export interface HostBridgeCommandRequest {
+interface HostBridgeCommandRequest {
   command: string;
   args?: string[];
   cwd: string;
   timeoutMs?: number;
 }
 
-export interface HostBridgeCommandResult {
+interface HostBridgeCommandResult {
   ok: boolean;
   exitCode?: number | null;
   stdout?: string;
@@ -106,14 +106,14 @@ export interface HostBridgeApi {
 
 export type HostBridgeConfirmDecision = "allow-once" | "allow-session" | "deny";
 
-export interface HostBridgeConfirmPrompt {
+interface HostBridgeConfirmPrompt {
   title: string;
   message: string;
   detail: string;
   allowSession?: boolean;
 }
 
-export type HostBridgeCommandExec = (input: {
+type HostBridgeCommandExec = (input: {
   command: string;
   args: string[];
   cwd: string;
@@ -121,7 +121,7 @@ export type HostBridgeCommandExec = (input: {
   signal: AbortSignal;
 }) => Promise<HostBridgeCommandResult>;
 
-export interface LocalHostBridgeDeps {
+interface LocalHostBridgeDeps {
   userDataDir?: string;
   allowedCommands?: readonly string[];
   confirm: (prompt: HostBridgeConfirmPrompt) => Promise<HostBridgeConfirmDecision>;

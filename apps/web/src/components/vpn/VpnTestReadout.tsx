@@ -7,7 +7,7 @@ const FAILURES: Record<Exclude<VpnTestOutcome, "connected">, string> = {
   not_private: "Not going through VPN",
 };
 
-export interface VpnTestState {
+interface VpnTestState {
   pending: boolean;
   /** The test itself could not be run. */
   errored: boolean;

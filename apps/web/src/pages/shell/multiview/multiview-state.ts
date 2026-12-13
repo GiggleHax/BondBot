@@ -2,9 +2,9 @@ import type { Bot } from "@rakazo/contracts";
 import { readStoredString, writeStoredString } from "../../../lib/preferences/stored-preference";
 
 export type MultiviewCount = 2 | 3 | 4;
-export type MultiviewWallCount = 9 | 16 | 25;
-export type MultiviewThreeLayout = "columns" | "featured";
-export type MultiviewFourLayout = "grid" | "columns";
+type MultiviewWallCount = 9 | 16 | 25;
+type MultiviewThreeLayout = "columns" | "featured";
+type MultiviewFourLayout = "grid" | "columns";
 /** Large screens over chat drawers, chat columns with a small screen each, or chat columns alone. */
 export type MultiviewLayout = "screens" | "chats" | "text";
 
@@ -24,15 +24,15 @@ export type MultiviewSpaceConfig = {
 
 export const MULTIVIEW_MIN_TILES = 2;
 export const MULTIVIEW_MAX_TILES = 4;
-export const MULTIVIEW_MOBILE_PAGE_SIZE = 2;
+const MULTIVIEW_MOBILE_PAGE_SIZE = 2;
 export const MULTIVIEW_DEFAULT_CHAT_HEIGHT = 176;
 export const MULTIVIEW_MIN_CHAT_HEIGHT = 96;
 /** Only a bound on stored values: the tile itself keeps room for the screen. */
 export const MULTIVIEW_MAX_CHAT_HEIGHT = 1200;
 /** How close a moved divider has to come to a neighbour's to click into line with it. */
-export const MULTIVIEW_SNAP_DISTANCE = 12;
+const MULTIVIEW_SNAP_DISTANCE = 12;
 
-export function multiviewStorageKey(spaceId: string): string {
+function multiviewStorageKey(spaceId: string): string {
   return `bondbot.multiview:${spaceId}`;
 }
 

@@ -1,3 +1,4 @@
+import { isAbortError } from "@rakazo/core";
 import type { LocalVoiceNote, VoiceNoteStore } from "./store";
 
 /** Slices per upload part: two minutes of audio, well under a megabyte of Opus. */
@@ -14,7 +15,7 @@ export type VoiceNoteFetch = (
 export class VoiceNoteRejected extends Error {}
 
 /** The person deleted the note while it was being sent: stop, and do not write it back. */
-export class VoiceNoteCancelled extends Error {}
+class VoiceNoteCancelled extends Error {}
 
 /** Throws when the device copy is gone, so a deleted note is never written back or completed. */
 async function stillQueued(store: VoiceNoteStore, clientId: string): Promise<LocalVoiceNote> {
@@ -108,7 +109,7 @@ async function uploadParts(
 }
 
 /** Sends a finished note: every remaining part, then asks the server to finish it. */
-export async function uploadNote(
+async function uploadNote(
   store: VoiceNoteStore,
   note: LocalVoiceNote,
   send: VoiceNoteFetch,
@@ -161,7 +162,7 @@ export async function uploadFinishedParts(
   return parts;
 }
 
-export type DrainResult = { sent: string[]; failed: string[] };
+type DrainResult = { sent: string[]; failed: string[] };
 
 /**
  * Uploads every queued note, oldest first. Notes that fail on a network or server error
@@ -208,7 +209,7 @@ export async function drainQueue(
       // Deleted meanwhile: nothing to record, and nothing to bring back.
       if (
         error instanceof VoiceNoteCancelled ||
-        (error instanceof DOMException && error.name === "AbortError") ||
+        isAbortError(error) ||
         !(await store.getNote(note.clientId))
       ) {
         options.onDone?.(note.clientId);

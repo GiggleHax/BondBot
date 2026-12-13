@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -31,8 +30,13 @@ import {
   RAKAZO_SIGNIFICANT_AHEAD_COMMITS,
   rakazoCompareUrl,
 } from "@rakazo/core";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import { isAdmin } from "../auth/admins.js";
+import type { RouterDeps } from "../router.js";
+import type { BondbotCommandResult, BondbotCommandRunner } from "./bondbot-command.js";
+import { outputTail, runBondbotCommand } from "./bondbot-command.js";
 
-export class BondbotUpdateBusyError extends ClientError {
+class BondbotUpdateBusyError extends ClientError {
   constructor(message = "Another update is already in progress.") {
     super("CONFLICT", message, "BONDBOT_UPDATE_BUSY");
     this.name = "BondbotUpdateBusyError";
@@ -59,22 +63,12 @@ class SourceUpdateFailure extends Error {
   }
 }
 
-/** The end of a command's output, short enough for the job's logTail. */
-export function outputTail(output: string): string | null {
-  const trimmed = output.trim();
-  return trimmed.length > 3500 ? trimmed.slice(-3500) : trimmed || null;
-}
-
-export class BondbotUpdateForbiddenError extends ClientError {
+class BondbotUpdateForbiddenError extends ClientError {
   constructor(message = "Only this server's owner can update BondBot.") {
     super("FORBIDDEN", message, "BONDBOT_UPDATE_FORBIDDEN");
     this.name = "BondbotUpdateForbiddenError";
   }
 }
-
-import { bestEffort, getLogger } from "@rakazo/logging";
-import { isAdmin } from "../auth/admins.js";
-import type { RouterDeps } from "../router.js";
 
 const CHECK_CACHE_TTL_MS = 5 * 60 * 1000;
 const UPSTREAM_CACHE_TTL_MS = 60 * 60 * 1000;
@@ -97,48 +91,6 @@ interface CachedRemoteRelease {
   changelogSummary: string | null;
   checkError: string | null;
 }
-
-export interface BondbotCommandResult {
-  ok: boolean;
-  stdout: string;
-  output: string;
-}
-
-export type BondbotCommandRunner = (
-  command: string,
-  args: string[],
-  options: {
-    cwd: string;
-    timeoutMs: number;
-    onOutput?: (stream: "stdout" | "stderr", chunk: Buffer | string) => void;
-  },
-) => Promise<BondbotCommandResult>;
-
-const defaultRunner: BondbotCommandRunner = (command, args, options) =>
-  new Promise((resolve) => {
-    const child = execFile(
-      command,
-      args,
-      {
-        cwd: options.cwd,
-        timeout: options.timeoutMs,
-        maxBuffer: 4 * 1024 * 1024,
-        // pnpm is a .cmd script on Windows, which only a shell can start. The arguments are fixed.
-        shell: process.platform === "win32",
-      },
-      (error, stdout, stderr) => {
-        const combined = `${stdout}${stderr}`.trim();
-        const output = combined.length > 3500 ? combined.slice(-3500) : combined;
-        resolve({
-          ok: !error,
-          stdout: String(stdout),
-          output: error && !output ? error.message : output,
-        });
-      },
-    );
-    child.stdout?.on("data", (chunk: Buffer | string) => options.onOutput?.("stdout", chunk));
-    child.stderr?.on("data", (chunk: Buffer | string) => options.onOutput?.("stderr", chunk));
-  });
 
 let cachedRelease: CachedRemoteRelease | null = null;
 let inFlightReleaseCheck: Promise<CachedRemoteRelease> | null = null;
@@ -798,7 +750,7 @@ export async function applyBondbotUpdate(
       restartRequired: false,
       logTail: null,
     };
-    void runSourceCheckoutUpdate(repoRoot, options?.run ?? defaultRunner);
+    void runSourceCheckoutUpdate(repoRoot, options?.run ?? runBondbotCommand);
     return sourceJob;
   }
 

@@ -37,7 +37,7 @@ function notifyServerVisibility(win: BrowserWindow, visible: boolean) {
   contents.send("desktop.server.visibility", { visible });
 }
 
-export function clearWarmWindowIdleTimer(key: string) {
+function clearWarmWindowIdleTimer(key: string) {
   const entry = warmWindowIdleTimers.get(key);
   if (entry !== undefined) {
     clearTimeout(entry.timer);
@@ -95,7 +95,7 @@ export function safeUrlOrigin(rawUrl: string | null | undefined): string | null 
   }
 }
 
-export async function captureWindowSnapshot(win: BrowserWindow | null): Promise<string | null> {
+async function captureWindowSnapshot(win: BrowserWindow | null): Promise<string | null> {
   if (win === null || win.isDestroyed() || !win.isVisible()) return null;
   const capture = async () => {
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -266,8 +266,8 @@ export function registerServerSwitcherIpc(userDataDir: string, rebuildMenu?: () 
     desktop.serverFaces.set(key, face);
     const snapshot = new Map(desktop.serverFaces);
     const write = faceWriteQueue.then(() => writeServerFaces(userDataDir, snapshot));
-    faceWriteQueue = write.catch(() => undefined);
-    await bestEffort("save the server's face", write);
+    faceWriteQueue = bestEffort("save the server's face", write);
+    await faceWriteQueue;
   });
   handleIpc("desktop.server.switchTo", async (_event, rawUrl) => {
     if (typeof rawUrl !== "string") return { ok: false, error: t("Enter a server address.") };

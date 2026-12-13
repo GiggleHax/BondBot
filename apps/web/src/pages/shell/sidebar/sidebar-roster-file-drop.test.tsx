@@ -11,21 +11,6 @@ import type { DirectFileTarget } from "../composer/use-composer-actions";
 import { SidebarRoster } from "./sidebar-roster";
 import { sidebarGroupsForSpaces } from "./space-sidebar";
 
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => <>{children}</>,
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...vals: unknown[]) =>
-      parts.reduce((acc, part, idx) => acc + part + (vals[idx] ?? ""), ""),
-  }),
-}));
-
-vi.mock("@lingui/core/macro", () => ({
-  t: (parts: TemplateStringsArray, ...vals: unknown[]) =>
-    parts.reduce((acc, part, idx) => acc + part + (vals[idx] ?? ""), ""),
-  plural: (count: number, forms: { one?: string; other: string }) =>
-    (count === 1 && forms.one ? forms.one : forms.other).replace("#", String(count)),
-}));
-
 vi.mock("@rakazo/ui-web", () => ({
   BotAvatar: ({ identity }: { identity: string }) => <span data-avatar={identity} />,
   GroupAvatar: () => <span data-group-avatar="true" />,

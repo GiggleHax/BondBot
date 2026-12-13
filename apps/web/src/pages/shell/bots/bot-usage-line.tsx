@@ -7,7 +7,7 @@ const GIB = 1024 ** 3;
 const METER_SEGMENTS = 10;
 
 /** Green while there is room, amber when it is getting full, red when it is about to run out. */
-export function usageTone(share: number): string {
+function usageTone(share: number): string {
   if (share >= 0.85) return "text-destructive";
   return share >= 0.6 ? "text-warning" : "text-success";
 }

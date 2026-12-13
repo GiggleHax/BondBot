@@ -638,7 +638,7 @@ export function computerRoutes(ctx: RouterContext) {
         if (!computer) throw new IsolationError();
         // The stopped-computer home store is text-only; binary transfer needs the live machine.
         if (computer.state !== "running" || !computer.providerRef) {
-          throw new ORPCError("CONFLICT", { message: "Start the computer first." });
+          throw new ClientError("CONFLICT", "Start the computer first.");
         }
         await keepComputerAwake(deps, computer.id);
         const storedPath = callerWorkspacePath(() =>
@@ -659,7 +659,7 @@ export function computerRoutes(ctx: RouterContext) {
               );
             }
             await clearGoneSandbox(deps, computer, error);
-            throw new ORPCError("CONFLICT", { message: "Start the computer first." });
+            throw new ClientError("CONFLICT", "Start the computer first.");
           });
         return { path: input.path, contentBase64: Buffer.from(bytes).toString("base64") };
       }),
@@ -671,7 +671,7 @@ export function computerRoutes(ctx: RouterContext) {
         const computer = bot.computer;
         if (!computer) throw new IsolationError();
         if (computer.state !== "running" || !computer.providerRef) {
-          throw new ORPCError("CONFLICT", { message: "Start the computer first." });
+          throw new ClientError("CONFLICT", "Start the computer first.");
         }
         if (!holdsComputerControl(computer, bot.id, context.actor)) {
           throw new ORPCError("FORBIDDEN", { message: "Take control first." });
@@ -700,7 +700,7 @@ export function computerRoutes(ctx: RouterContext) {
           )
           .catch(async (error: unknown) => {
             await clearGoneSandbox(deps, computer, error);
-            throw new ORPCError("CONFLICT", { message: "Start the computer first." });
+            throw new ClientError("CONFLICT", "Start the computer first.");
           });
         return { ok: true as const };
       }),

@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import type { Bot } from "@rakazo/contracts";
-import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -10,17 +9,6 @@ import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { MultiviewWorkspace } from "./MultiviewWorkspace";
 import { useMultiviewTiles } from "./use-multiview-tiles";
-
-vi.mock("@lingui/core/macro", () => ({
-  t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-}));
-
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
 
 vi.mock("../../../components/ConnectionBars", () => ({
   ConnectionBars: () => <div data-testid="conn-bars" />,

@@ -12,7 +12,7 @@ export type ChatBubbleTheme = {
   chatBackground: string | null;
 };
 
-export type ChatBubblePreset = Omit<ChatBubbleTheme, "preset"> & {
+type ChatBubblePreset = Omit<ChatBubbleTheme, "preset"> & {
   id: string;
   label: string;
   /** Preview card backdrop shown in the preset grid when chatBackground is null. */
@@ -106,7 +106,7 @@ export const DEFAULT_CHAT_BUBBLE_THEME: ChatBubbleTheme = {
 
 const HEX_RE = /^#([0-9a-f]{6})$/i;
 
-export function normalizeHex(value: string, fallback: string): string {
+function normalizeHex(value: string, fallback: string): string {
   const trimmed = value.trim();
   if (HEX_RE.test(trimmed)) return trimmed.toLowerCase();
   const short = /^#([0-9a-f]{3})$/i.exec(trimmed);
@@ -169,7 +169,7 @@ function mixHex(a: string, b: string, weightB: number): string {
 }
 
 /** Shift `candidate` away from `anchor` whenever the two colors would look the same. */
-export function distinctBubbleColor(anchorHex: string, candidateHex: string): string {
+function distinctBubbleColor(anchorHex: string, candidateHex: string): string {
   const anchor = normalizeHex(anchorHex, "#2b5278");
   const candidate = normalizeHex(candidateHex, "#182533");
   if (!areColorsTooClose(anchor, candidate)) return candidate;

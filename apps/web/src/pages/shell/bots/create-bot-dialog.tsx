@@ -39,7 +39,7 @@ import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import { ChatModelPicker } from "../chat/chat-model-picker";
 import type { ComputerVpnController } from "../use-computer-vpn";
 
-export const CREATE_BOT_MAX_QUANTITY = 4;
+const CREATE_BOT_MAX_QUANTITY = 4;
 const QUANTITIES = [1, 2, 3, 4] as const;
 
 export interface CreateBotDialogInput {

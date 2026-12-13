@@ -14,6 +14,7 @@ import {
 import { Check, Copy, Download, ExternalLink, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { writeClipboard } from "../../../lib/copy-text";
+import { downloadBlob } from "../../../lib/pages/artifact-open";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { usePageVisible } from "../../../lib/use-page-visible";
 import type { BroadcastMatrixRow } from "./fanout-parser";
@@ -219,12 +220,8 @@ export function BroadcastResultsMatrix({
   const handleExportCsv = () => {
     const csv = broadcastRowsToCsv(rows);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `bondbot-broadcast-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.csv`;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    const name = `bondbot-broadcast-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.csv`;
+    downloadBlob(name, blob);
     toast.success("Exported broadcast results CSV.");
   };
 

@@ -970,7 +970,7 @@ function TypedMarkdown({
 }
 
 /** The model's reasoning for a turn: small grey text, open by default, tap the heading to fold it (local addition). */
-export function ReasoningBlock({ reasoning, live = false }: { reasoning: string; live?: boolean }) {
+function ReasoningBlock({ reasoning, live = false }: { reasoning: string; live?: boolean }) {
   const { t } = useLingui();
   const show = reasoningPreference.use();
   const typingEffect = typingEffectPreference.use();
