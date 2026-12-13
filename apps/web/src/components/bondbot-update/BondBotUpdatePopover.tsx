@@ -1,3 +1,4 @@
+import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import { compareBondbotSemver } from "@rakazo/core";
 import { Button, useCopyText } from "@rakazo/ui-web";
 import { ArrowDownToLine, Check, Copy, ExternalLink, RefreshCw, RotateCw } from "lucide-react";
@@ -107,8 +108,8 @@ export function BondBotUpdatePopover({
 
       {!activeProgress && availability.updateAvailable && availability.changelogSummary ? (
         // off-scale: release notes in a compact popover.
-        <div className="max-h-32 overflow-y-auto rounded-lg border border-border/60 bg-muted/30 px-2.5 py-2 text-[12px] leading-relaxed text-muted-foreground whitespace-pre-wrap">
-          {availability.changelogSummary}
+        <div className="max-h-32 overflow-y-auto rounded-lg border border-border/60 bg-muted/30 px-2.5 py-2 text-[12px] leading-relaxed text-muted-foreground">
+          <ChatMarkdown>{availability.changelogSummary}</ChatMarkdown>
         </div>
       ) : null}
 

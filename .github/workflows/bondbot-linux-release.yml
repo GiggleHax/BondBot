@@ -69,6 +69,8 @@ jobs:
           set -euo pipefail
           version=$(node -p 'require("./apps/desktop/package.json").version')
           tag="v$version"
+          notes="$RUNNER_TEMP/bondbot-release-notes.md"
+          node scripts/release/bondbot-release-notes.mjs "$version" "$notes"
           image=apps/desktop/out/BondBot.AppImage
           meta=apps/desktop/out/BondBot.AppImage.json
           hash=$(sha256sum "$image" | cut -d' ' -f1)
@@ -77,7 +79,7 @@ jobs:
           # The Windows workflow runs on the same push and may create the release first.
           if ! gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$REPO" --target "$SHA" --title "BondBot $tag" \
-              --notes "Automated BondBot desktop build for $tag." || true
+              --notes-file "$notes" || true
           fi
           for attempt in 1 2 3; do
             if gh release upload "$tag" "$image" "$meta" --clobber --repo "$REPO"; then

@@ -11,6 +11,8 @@ import { BondBotMark } from "./BondBotMark";
 import type { BondbotUpdateContextValue } from "./bondbot-update/BondbotUpdateProvider";
 import { BondbotUpdateContext } from "./bondbot-update/BondbotUpdateProvider";
 
+import { UpdateCard } from "./bondbot-update/UpdateCard";
+
 const baseAvailability = {
   canManage: true,
   mode: "sidecar" as const,
@@ -35,14 +37,14 @@ describe("BondBotMark update indicator", () => {
     document.body.innerHTML = "";
   });
 
-  function renderMark(value: BondbotUpdateContextValue | null, mini = false) {
+  function renderMark(value: BondbotUpdateContextValue | null, mini = false, card = false) {
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
     act(() => {
       root.render(
         <BondbotUpdateContext.Provider value={value}>
-          <BondBotMark mini={mini} />
+          {card ? <UpdateCard mini={mini} /> : <BondBotMark mini={mini} />}
         </BondbotUpdateContext.Provider>,
       );
     });
@@ -105,6 +107,42 @@ describe("BondBotMark update indicator", () => {
     expect(states).toEqual(["done", "active", "pending", "pending"]);
     expect(document.body.textContent).toContain("Safe to refresh or close this page.");
     cleanup();
+  });
+
+  it("opens formatted release notes when starting the update from the sidebar", async () => {
+    const startUpdate = vi.fn();
+    const cleanup = renderMark(
+      {
+        availability: { ...baseAvailability, changelogSummary: "- **VPN prompt**" },
+        job: null,
+        showUpdate: true,
+        showUpstreamNotice: false,
+        canOpenPopover: true,
+        isUpdating: false,
+        reconnecting: false,
+        reloading: false,
+        applyPending: false,
+        applyError: null,
+        checking: false,
+        skippedVersion: null,
+        checkNow: vi.fn(),
+        startUpdate,
+        skipCurrentUpdate: vi.fn(),
+        dismissUpstreamNotice: vi.fn(),
+        reloadApp: vi.fn(),
+      },
+      false,
+      true,
+    );
+    try {
+      await act(async () => {
+        document.querySelector<HTMLButtonElement>('[data-testid="bondbot-card-update"]')?.click();
+      });
+      expect(startUpdate).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('[role="dialog"] li strong')?.textContent).toBe("VPN prompt");
+    } finally {
+      cleanup();
+    }
   });
 
   it("hides the trigger when no update context or non-admin user", () => {
