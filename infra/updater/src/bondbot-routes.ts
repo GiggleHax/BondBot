@@ -503,6 +503,15 @@ export function mountBondbotRoutes(
           );
         }
 
+        // Saved before the job reports finished, so nothing is still writing after that.
+        const durationSeconds = Math.max(
+          1,
+          Math.round((Date.now() - Date.parse(job.startedAt!)) / 1000),
+        );
+        await bestEffort(
+          "remember how long the BondBot update took",
+          writeFile(lastRunPath, JSON.stringify({ durationSeconds })),
+        );
         job = {
           ...job,
           running: false,
@@ -512,14 +521,6 @@ export function mountBondbotRoutes(
           finishedAt: new Date().toISOString(),
           logTail: outputTail(upResult.output),
         };
-        const durationSeconds = Math.max(
-          1,
-          Math.round((Date.now() - Date.parse(job.startedAt!)) / 1000),
-        );
-        await bestEffort(
-          "remember how long the BondBot update took",
-          writeFile(lastRunPath, JSON.stringify({ durationSeconds })),
-        );
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
