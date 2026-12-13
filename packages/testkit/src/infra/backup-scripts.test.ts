@@ -429,8 +429,9 @@ describe("development backup failures", () => {
     const result = spawnSync(
       "/bin/bash",
       [
+        "--norc",
         "-c",
-        'umask 022; exec bash "$1" private',
+        'umask 022; exec /bin/bash --norc "$1" private',
         "backup-permissions",
         path.join(f.checkout, "scripts/backup.sh"),
       ],
