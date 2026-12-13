@@ -83,6 +83,7 @@ async function anthropicUsage(cacheFields: Record<string, number> = {}, rawTotal
     { systemPrompt: "Fixture", messages: [{ role: "user", content: "Hello", timestamp: 0 }] },
     {
       apiKey: "fake-fixture-key",
+      cacheRetention: "short",
       fetch: async () => {
         const frames = [
           {
@@ -134,7 +135,8 @@ async function anthropicUsage(cacheFields: Record<string, number> = {}, rawTotal
   );
   for await (const _event of stream) {
   }
-  expect((await stream.result()).stopReason).not.toBe("error");
+  const result = await stream.result();
+  expect(result.stopReason, result.errorMessage).not.toBe("error");
   return { measured, reserved, budget };
 }
 

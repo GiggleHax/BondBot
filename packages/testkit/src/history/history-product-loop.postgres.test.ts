@@ -13,6 +13,8 @@ const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATAB
 
 describe.skipIf(!enabled)("product history diagnostic loop", () => {
   it("follows actual outgoing diagnostic cursors with the product default and full product instructions", async () => {
+    // The call counts below cover the diagnostic loop's model calls.
+    vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
     const scenario = HISTORY_EVAL_CASES.find((row) => row.id === "history-1000-long-tool-loop")!;
     expect(scenario.history?.messages).toHaveLength(1000);
     expect(scenario.history?.summary).toBeDefined();

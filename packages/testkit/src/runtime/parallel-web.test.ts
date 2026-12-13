@@ -181,6 +181,8 @@ describe("Parallel through the ordinary bot caller", () => {
   it.each([false, true])(
     "passes large MCP envelopes through executor dispatch into real Pi's next model steps (text-only=%s)",
     async (textOnly) => {
+      // This fixture scripts the web tool calls. Finish checking has its own coverage.
+      vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
       const model = await startModelEmulator({
         steps: [
           {

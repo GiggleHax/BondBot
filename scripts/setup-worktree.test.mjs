@@ -24,6 +24,9 @@ test("worktree settings stay private and local", () => {
   const setup = (cwd) => execFileSync(process.execPath, [script], { cwd, stdio: "pipe" });
   try {
     execFileSync("git", ["init", main], { stdio: "pipe" });
+    const excludes = path.join(dir, "global-excludes");
+    writeFileSync(excludes, "");
+    git("config", "core.excludesFile", excludes);
     writeFileSync(path.join(main, ".gitignore"), ".env\n");
     git("add", ".gitignore");
     git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "Fixture");

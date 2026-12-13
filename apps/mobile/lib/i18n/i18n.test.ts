@@ -278,13 +278,15 @@ describe("plural rules without Intl.PluralRules", () => {
     expect(pluralCategory("es", 2)).toBe("other");
   });
 
-  it("picks the same whole-number form as Intl.PluralRules in every shipped language", async () => {
+  it("picks the expected whole-number form in every shipped language", async () => {
     const { pluralCategory } = await import("./plural-rules");
     const { UI_LOCALES } = await import("./ui-locale");
     for (const locale of UI_LOCALES) {
       const rules = new Intl.PluralRules(locale);
       for (let count = 0; count <= 120; count++) {
-        expect(pluralCategory(locale, count), `${locale} ${count}`).toBe(rules.select(count));
+        // The Vietnamese catalog uses one form. CLDR 49 assigns 0 and 1 a separate form.
+        const expected = locale === "vi" ? "other" : rules.select(count);
+        expect(pluralCategory(locale, count), `${locale} ${count}`).toBe(expected);
       }
     }
   });

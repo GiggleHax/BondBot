@@ -5,7 +5,7 @@ import path from "node:path";
 import { ComposioConnector, FakeComposioClient } from "@rakazo/adapters";
 import { deferred } from "@rakazo/core/test-async";
 import { recordUsage, runAsSystem } from "@rakazo/db";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { runAutoReviewJudge } from "../../../adapters/src/approvals/auto-review.js";
 import { compactHistory } from "../../../adapters/src/runtime/context/history-compaction.js";
 import { discardBotIntroRun } from "../discard-bot-intro.js";
@@ -26,6 +26,8 @@ const usage = {
 
 describe.skipIf(!enabled)("persisted Pi usage accounting", () => {
   it("accounts parent, independent subagent, failed and background calls once and retains spend after clear/delete", async () => {
+    // Keep the scripted request sequence aligned with the call types counted here.
+    vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
     const cancellationStarted = deferred();
     const deletionStarted = deferred();
     const model = await startModelEmulator({
