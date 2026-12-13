@@ -57,6 +57,18 @@ describe("ResizableSidePanel", () => {
     host.remove();
   });
 
+  it("widens on a large window until the chat is at its narrowest", () => {
+    sidebarWidth = 72;
+    show(true, 1920);
+    const handle = host.querySelector<HTMLElement>("hr")!;
+
+    act(() => {
+      handle.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    });
+
+    expect(handle.getAttribute("aria-valuenow")).toBe(String(1920 - 72 - 320));
+  });
+
   it("makes the covered chat inert while the panel is open over it", () => {
     expect(show(true, 390).hasAttribute("inert")).toBe(true);
   });
