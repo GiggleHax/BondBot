@@ -114,7 +114,10 @@ describe("daily check-in routine execution", () => {
     expect(finalizeRun).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "completed", blocks: [], markUnread: false }),
     );
-    expect(append).not.toHaveBeenCalled();
+    // Nothing reaches the chat: only the content-free signal that re-reads session usage.
+    expect(append.mock.calls).toEqual([
+      [expect.objectContaining({ type: "usage.recorded", ephemeral: true, payload: {} })],
+    ]);
   });
 
   it("posts a non-empty final reply to the bot's chat", async () => {
