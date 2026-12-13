@@ -272,6 +272,15 @@ export async function userComputerList(ctx: RunContext, call: ToolCall) {
   return call.finish({ computers });
 }
 
+export async function userComputerShellStepLabel(ctx: RunContext, args: Record<string, unknown>) {
+  const target = requestedComputer(args);
+  if (target.error) return undefined;
+  const connected = await connectedUserComputer(ctx, target.computerId);
+  if (!connected || "error" in connected || connected.device.screenOnly) return undefined;
+  const name = connected.device.name.trim();
+  return name ? `Shell cmd on ${redactSecrets(name, ctx.secrets)}` : undefined;
+}
+
 export async function userComputerShell(ctx: RunContext, call: ToolCall) {
   const { bot, runId } = ctx;
   const target = requestedComputer(call.args);

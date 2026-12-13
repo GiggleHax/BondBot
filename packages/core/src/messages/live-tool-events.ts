@@ -1,8 +1,8 @@
-import type { MessageBlock, StepCallTimes } from "@rakazo/contracts";
+import type { MessageBlock, StepCallTimes, ToolStepName } from "@rakazo/contracts";
 
 export type LiveMessageUpdate =
   | { type: "progress"; payload: Record<string, unknown> | undefined }
-  | { type: "tool"; name: string; milestone?: string; call?: StepCallTimes }
+  | { type: "tool"; name: ToolStepName; milestone?: string; call?: StepCallTimes }
   | { type: "tool_finished"; executionId: string; finishedAt: string };
 
 /** A live call event can already carry its finish if completion was published first. */
@@ -19,7 +19,10 @@ export function liveToolCalled(
 ): Extract<LiveMessageUpdate, { type: "tool" }> {
   return {
     type: "tool",
-    name: String(payload.name ?? ""),
+    name:
+      typeof payload.stepLabel === "string"
+        ? { label: payload.stepLabel }
+        : String(payload.name ?? ""),
     milestone: typeof payload.milestone === "string" ? payload.milestone : undefined,
     call: liveToolCall(payload),
   };

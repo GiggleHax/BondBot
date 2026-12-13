@@ -7,6 +7,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
+import { typingEffectPreference } from "../../../lib/preferences/chat-style-prefs";
 import { rpc } from "../../../lib/query/rpc";
 import { MessageView } from "./message-view";
 
@@ -61,9 +62,10 @@ function renderView(
   role: ThreadMessage["role"],
   blocks: ThreadMessage["blocks"],
   props: Partial<ComponentProps<typeof MessageView>> = {},
+  id = "message",
 ) {
   const message: ThreadMessage = {
-    id: "message",
+    id,
     threadId: "thread",
     seq: 1,
     role,
@@ -579,4 +581,31 @@ it("keeps bot bubbles neutral while keeping the bot's color on its name", () => 
     (el) => el.textContent === "Scout",
   );
   expect(label?.style.color).toBe("rgb(255, 120, 28)");
+});
+
+it.each([
+  { live: true, label: "Thinking…" },
+  { live: false, label: "Reasoning" },
+])("formats $label without loading embedded content", ({ live, label }) => {
+  const reasoning =
+    "**Checking the result**\n\n`sample`, [reference](https://example.com), and ![Diagram](https://example.com/diagram.png)";
+  const previous = typingEffectPreference.get();
+  typingEffectPreference.set(false);
+  try {
+    renderView(
+      "bot",
+      [{ kind: "reasoning", reasoning }],
+      {},
+      live ? "progress:reasoning" : "message",
+    );
+  } finally {
+    act(() => typingEffectPreference.set(previous));
+  }
+
+  const panel = container.querySelector('[data-chat-part="reasoning"]');
+  expect(panel?.textContent).toContain(label);
+  expect(panel?.querySelector("strong")?.textContent).toBe("Checking the result");
+  expect(panel?.querySelector("code")?.textContent).toBe("sample");
+  expect(panel?.textContent).toContain("Diagram");
+  expect(panel?.querySelector("img, a")).toBeNull();
 });

@@ -5,6 +5,7 @@ import type {
   ThreadMessage,
   ToolHistory,
   ToolStepCall,
+  ToolStepName,
 } from "@rakazo/contracts";
 import { preserveIdentitySource } from "../bots/identity-source.js";
 import { cloudAgentBlockFromPayload } from "../integrations/cloud-agent.js";
@@ -580,10 +581,10 @@ type ToolStepMetadata = { milestone?: string; call?: StepCallTimes };
 
 export function appendToolStep(
   steps: readonly ToolStep[],
-  toolName: string,
+  toolName: ToolStepName,
   { milestone, call }: ToolStepMetadata = {},
 ): ToolStep[] {
-  const label = humanizeToolName(toolName);
+  const label = toolStepLabel(toolName);
   const last = steps.at(-1);
   if (!milestone && last && last.label === label) {
     // One entry per call, so a call without times keeps the others in place.
@@ -704,7 +705,7 @@ export function appendTextSegment(segments: readonly MessageBlock[], text: strin
 
 export function appendToolCallSegment(
   segments: readonly MessageBlock[],
-  toolName: string,
+  toolName: ToolStepName,
   { milestone, call }: ToolStepMetadata = {},
 ): MessageBlock[] {
   const last = segments.at(-1);
@@ -717,6 +718,10 @@ export function appendToolCallSegment(
     return [...segments.slice(0, -1), { kind: "steps", steps }];
   }
   return [...segments, { kind: "steps", steps }];
+}
+
+export function toolStepLabel(name: ToolStepName): string {
+  return typeof name === "string" ? humanizeToolName(name) : name.label;
 }
 
 export function humanizeToolName(name: string): string {

@@ -87,6 +87,7 @@ type ConnectionMonitorOptions = {
 export class ConnectionMonitor {
   private snapshot: ConnectionSnapshot;
   private readonly listeners = new Set<() => void>();
+  private readonly reconnectListeners = new Set<() => void>();
   private readonly intervalMs: number;
   private readonly retryMs: number;
   private readonly slowMs: number;
@@ -97,6 +98,7 @@ export class ConnectionMonitor {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private graceTimer: ReturnType<typeof setTimeout> | undefined;
   private running: Promise<void> | null = null;
+  private waitingForOnlineProbe = false;
   private users = 0;
   private teardown: (() => void) | null = null;
   private streams = 0;
@@ -132,6 +134,15 @@ export class ConnectionMonitor {
     return () => this.listeners.delete(listener);
   };
 
+  subscribeReconnect(listener: () => void): () => void {
+    this.reconnectListeners.add(listener);
+    return () => this.reconnectListeners.delete(listener);
+  }
+
+  private reconnected() {
+    for (const listener of this.reconnectListeners) listener();
+  }
+
   private levelFor(
     s: Omit<ConnectionSnapshot, "level"> & { level?: ConnectionLevel },
   ): ConnectionLevel {
@@ -158,11 +169,13 @@ export class ConnectionMonitor {
 
   /** The app's live streams report in, so a stream that stays down shows as reconnecting. */
   streamOpened() {
+    const reconnected = this.streamsEverOpened && this.streams === 0;
     this.streams += 1;
     this.streamsEverOpened = true;
     this.streamsZeroSince = null;
     clearTimeout(this.graceTimer);
     this.update({});
+    if (reconnected) this.reconnected();
   }
 
   streamClosed() {
@@ -184,9 +197,14 @@ export class ConnectionMonitor {
     return this.running;
   }
 
+  private markOffline() {
+    this.waitingForOnlineProbe = true;
+    this.update({ online: false, checking: false });
+  }
+
   private async run() {
     if (!this.isOnline()) {
-      this.update({ online: false, checking: false });
+      this.markOffline();
       return;
     }
     this.update({ online: true, checking: true });
@@ -197,8 +215,14 @@ export class ConnectionMonitor {
     } catch {
       ok = false;
     }
+    if (!this.isOnline()) {
+      this.markOffline();
+      return;
+    }
     const latencyMs = Math.round(performance.now() - started);
     if (ok) {
+      const recovering = this.waitingForOnlineProbe || this.snapshot.failures > 0;
+      this.waitingForOnlineProbe = false;
       this.update({
         checking: false,
         failures: 0,
@@ -206,6 +230,7 @@ export class ConnectionMonitor {
         lastOkAt: Date.now(),
         blips: this.snapshot.blips + 1,
       });
+      if (recovering) this.reconnected();
     } else {
       this.update({ checking: false, failures: this.snapshot.failures + 1 });
     }
@@ -232,7 +257,7 @@ export class ConnectionMonitor {
         this.update({ online: true });
         void this.check().finally(() => this.schedule());
       };
-      const onOffline = () => this.update({ online: false });
+      const onOffline = () => this.markOffline();
       const onVisible = () => {
         if (document.visibilityState === "visible")
           void this.check().finally(() => this.schedule());

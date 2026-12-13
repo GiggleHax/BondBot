@@ -6,6 +6,7 @@
 // node_modules stays external, but a bare specifier only resolves from the package that
 // declares it (pnpm keeps dependencies strict), not from dist/. Each one is therefore
 // rewritten to the relative path of the file it resolves to from its importer.
+import { readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -14,6 +15,14 @@ import { promptSourceVersion } from "../packages/core/src/node/prompt-source-ver
 import { buildChartRuntime, buildPageRuntime } from "../packages/page-kit/src/runtime-build.ts";
 
 const builtins = new Set(builtinModules);
+const bondbotUiVersionSource = readFileSync(
+  new URL("../apps/web/src/lib/bondbot-version.ts", import.meta.url),
+  "utf8",
+);
+const bondbotUiVersion = /^export const BONDBOT_VERSION = "([^"]+)";/m.exec(
+  bondbotUiVersionSource,
+)?.[1];
+if (!bondbotUiVersion) throw new Error("Missing BondBot UI version in the web version module");
 const [pageRuntime, chartRuntime] = await Promise.all([buildPageRuntime(), buildChartRuntime()]);
 
 /** esbuild options for bundling `entry` into `outfile`, shared with the lazy-vendor check. */
@@ -29,6 +38,7 @@ export function serverBuildOptions(entry, outfile) {
     // Stack traces need only the mappings; embedded sources would sit in every process's heap.
     sourcesContent: false,
     define: {
+      __BONDBOT_SERVER_UI_VERSION__: JSON.stringify(bondbotUiVersion),
       __RAKAZO_PROMPT_SOURCE_VERSION__: JSON.stringify(
         promptSourceVersion(fileURLToPath(new URL("../", import.meta.url))),
       ),

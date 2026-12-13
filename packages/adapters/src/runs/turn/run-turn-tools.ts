@@ -1,4 +1,4 @@
-import { humanizeToolName, isBackgroundRunTrigger } from "@rakazo/core";
+import { humanizeToolName, isBackgroundRunTrigger, toolStepLabel } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { isToolPauseResult } from "../../approvals/approval-effect.js";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
@@ -21,6 +21,10 @@ import {
   withReplyToolOutcomes,
 } from "../lifecycle/run-progress.js";
 import { applyTool } from "../tools/run-tools.js";
+import {
+  USER_COMPUTER_SHELL_TOOL,
+  userComputerShellStepLabel,
+} from "../tools/run-tools-user-computer.js";
 import type { RuntimeEvent } from "./run-turn.js";
 import {
   appendToolCompletionAudit,
@@ -45,12 +49,13 @@ import {
   saveLatestStepScreenshot,
 } from "./tool-step-calls.js";
 
-function showToolStep(ctx: RunContext, event: RuntimeEvent<"tool">) {
+function showToolStep(ctx: RunContext, event: RuntimeEvent<"tool">, stepLabel?: string) {
   const { reply } = ctx.state;
   // Queued first so the text written before this call becomes its note.
   const stepNames = connectorStepNames(ctx.tools.connector.get(event.name), event.args);
   const callSteps = stepNames.length > 0 ? stepNames : [event.name];
-  reply.pendingToolNames.push(...callSteps);
+  const stepNamesForDisplay = stepLabel ? [{ label: stepLabel }] : callSteps;
+  reply.pendingToolNames.push(...stepNamesForDisplay);
   // A call that shows as its own step keeps what it was called with, for later turns to replay.
   const ownStep = callSteps.length === 1 && callSteps[0] === event.name;
   const early = reply.earlyCompletions?.get(event.executionId);
@@ -67,8 +72,8 @@ function showToolStep(ctx: RunContext, event: RuntimeEvent<"tool">) {
     early && earlyEnd ? earlyEnd - Math.max(0, early.durationMs) : Date.now(),
   ).toISOString();
   reply.toolCalls.push(
-    ...callSteps.map((name) => ({
-      label: humanizeToolName(name),
+    ...stepNamesForDisplay.map((name) => ({
+      label: toolStepLabel(name),
       executionId: event.executionId,
       ...(ownStep ? { tool: event.name } : {}),
       startedAt,
@@ -92,7 +97,11 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
   await flushProgress(ctx);
   // The call a paused turn resumes on already shows as a step in the reply it saved.
   const newTool = !reply.toolCalls.some((call) => call.executionId === event.executionId);
-  if (newTool) showToolStep(ctx, event);
+  const stepLabel =
+    event.name === USER_COMPUTER_SHELL_TOOL
+      ? await userComputerShellStepLabel(ctx, event.args)
+      : undefined;
+  if (newTool) showToolStep(ctx, event, stepLabel);
   // Text before ask_user stays pending: the run pauses next, and the question needs it.
   const heldNote =
     event.name === "message_user" || event.name === "ask_user"
@@ -113,6 +122,7 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
     payload: {
       name: event.name,
       executionId: event.executionId,
+      ...(stepLabel ? { stepLabel } : {}),
       ...(heldNote && typeof heldNote !== "string" ? heldNote : {}),
       ...callTimingPayload(reply, event.executionId),
     },

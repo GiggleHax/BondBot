@@ -64,6 +64,19 @@ describe("bondbot-update-service", () => {
     isDeploymentOwner: false,
   };
 
+  it("preserves an older tab version without claiming a deployed UI version when no source is available", async () => {
+    const startDir = mkdtempSync(path.join(tmpdir(), "bondbot-no-src-"));
+    dirs.push(startDir);
+    const result = await getBondbotUpdateAvailability(
+      makeDeps({}, "another-user"),
+      actor,
+      { uiVersion: "0.3.0" },
+      { startDir },
+    );
+    expect(result.currentUiVersion).toBe("0.3.0");
+    expect(result.serverUiVersion).toBeUndefined();
+  });
+
   it("detects newer GitHub versions for the server owner and caches checks", async () => {
     const fetchMock = vi.fn(async (url: string | URL | Request) => {
       const target = String(url);
@@ -105,6 +118,9 @@ describe("bondbot-update-service", () => {
       { uiVersion: "0.3.0" },
       { fetch: fetchMock as typeof fetch },
     );
+    expect(first.currentUiVersion).toBe("0.3.0");
+    expect(first.serverUiVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(first.serverUiVersion).not.toBe(first.currentUiVersion);
     expect(first.canManage).toBe(true);
     expect(first.mode).toBe("sidecar");
     expect(first.canApply).toBe(true);

@@ -64,13 +64,15 @@ jobs:
           cp "$apk" "$out_apk"
           version=$(node -p 'require("./apps/desktop/package.json").version')
           tag="v$version"
+          notes="$RUNNER_TEMP/bondbot-release-notes.md"
+          node scripts/release/bondbot-release-notes.mjs "$version" "$notes"
           hash=$(sha256sum "$out_apk" | cut -d' ' -f1)
           meta="android/BondBot.apk.json"
           printf '{\n  "version": "%s",\n  "sha256": "%s"\n}\n' "$version" "$hash" > "$meta"
 
           if ! gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$REPO" --target "$SHA" --title "BondBot $tag" \
-              --notes "Automated BondBot build for $tag." || true
+              --notes-file "$notes" || true
           fi
           for attempt in 1 2 3; do
             if gh release upload "$tag" "$out_apk" "$meta" --clobber --repo "$REPO"; then
