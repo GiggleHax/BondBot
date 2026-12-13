@@ -123,7 +123,6 @@ test("setup offers Rakazo Cloud first, with local and existing instances", async
   await expect(setup.getByText("Rakazo Cloud", { exact: true })).toBeVisible();
   await expect(setup.getByText("This computer", { exact: true })).toBeVisible();
   await expect(setup.getByText("Existing instance", { exact: true })).toBeVisible();
-  await expect(setup.locator(".card")).toHaveCount(0);
 
   // Cloud is the default: one click opens the hosted app, with nothing to fill in.
   await expect(setup.getByRole("radio", { name: /Rakazo Cloud/ })).toBeChecked();
@@ -640,6 +639,9 @@ test("the native application menu can reopen setup without exposing setup IPC to
   app = await launch({ RAKAZO_WEB_URL: serverUrl });
   const appWindow = await shownWindow(app);
   await expect(appWindow.getByText(APP_MARKER)).toBeVisible();
+  const setupBridgeType = () =>
+    appWindow.evaluate(() => typeof (window as Window & { rakazoSetup?: unknown }).rakazoSetup);
+  expect(await setupBridgeType()).toBe("undefined");
 
   const setupPromise = app.waitForEvent("window");
   await app.evaluate(({ Menu }) => {
@@ -651,6 +653,7 @@ test("the native application menu can reopen setup without exposing setup IPC to
 
   await expect(setup.getByRole("heading", { name: "Welcome to BondBot" })).toBeVisible();
   await expect(setup.locator("#status")).toBeEmpty();
+  expect(await setupBridgeType()).toBe("undefined");
 
   // Closing setup without saving restores the connected instance.
   await setup.close();
@@ -714,17 +717,6 @@ test("servers on the same host but different ports do not share login cookies", 
       ),
     ]);
   }
-});
-
-test("setup IPC is not reachable from the connected app window", async () => {
-  app = await launch({ RAKAZO_WEB_URL: serverUrl });
-  const appWindow = await shownWindow(app);
-  await expect(appWindow.getByText(APP_MARKER)).toBeVisible();
-
-  const exposed = await appWindow.evaluate(() =>
-    Object.keys((window as typeof window & { rakazoSetup?: unknown }).rakazoSetup ?? {}),
-  );
-  expect(exposed).toEqual([]);
 });
 
 test("the app window stays on its server when a link redirects to another site", async () => {

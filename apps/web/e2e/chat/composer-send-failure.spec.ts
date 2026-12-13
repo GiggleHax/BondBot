@@ -1,15 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import type { Routine } from "@rakazo/contracts";
-import {
-  activeBotId,
-  completeOnboarding,
-  createNamedBot,
-  isAttachmentUpload,
-  rpc,
-  signup,
-  uploadedAttachmentText,
-} from "../helpers/helpers";
+import type { ArtifactWithContent, Routine } from "@rakazo/contracts";
+import { activeBotId, completeOnboarding, createNamedBot, rpc, signup } from "../helpers/helpers";
 
 async function openComposer(page: Page, prefix: string) {
   await signup(page, `${prefix}-${Date.now()}@rakazo.test`, "password12", "Draft Keeper");
@@ -160,11 +152,6 @@ test("separate picks with matching file metadata upload their own bytes", {
   tag: "@nightly",
 }, async ({ page }) => {
   const composer = await openComposer(page, "attachment-identity");
-  const uploads: Promise<string>[] = [];
-  page.on("response", (response) => {
-    if (isAttachmentUpload(response.request()))
-      uploads.push(uploadedAttachmentText(page, response));
-  });
   const metadata: Array<{ name: string; size: number; lastModified: number }> = [];
   for (const content of ["first", "other"]) {
     metadata.push(
@@ -184,11 +171,22 @@ test("separate picks with matching file metadata upload their own bytes", {
   }
   expect(metadata[0]).toEqual(metadata[1]);
   await composer.fill("Process both files");
+  const sent = page.waitForResponse("**/rpc/threads/send");
   await composer.press("Enter");
+  const response = await sent;
+  expect(response.ok()).toBe(true);
+  const { artifactIds } = response.request().postDataJSON().json as { artifactIds: string[] };
   await expect(
     page.getByTestId("message-user-bubble").filter({ hasText: "Process both files" }),
   ).toBeVisible();
-  expect(await Promise.all(uploads)).toEqual(["first", "other"]);
+  const attachments = await Promise.all(
+    artifactIds.map((artifactId) =>
+      rpc<ArtifactWithContent>(page, "artifacts/getById", { artifactId }),
+    ),
+  );
+  expect(
+    attachments.map((attachment) => Buffer.from(attachment.contentBase64, "base64").toString()),
+  ).toEqual(["first", "other"]);
 });
 
 test("a retried send reuses the attachment's uploaded artifact", {
@@ -196,10 +194,9 @@ test("a retried send reuses the attachment's uploaded artifact", {
 }, async ({ page }) => {
   const composer = await openComposer(page, "attachment-retry");
   const botId = activeBotId(page);
-  const uploadNonces: Array<string | null> = [];
+  let uploads = 0;
   page.on("request", (request) => {
-    if (isAttachmentUpload(request))
-      uploadNonces.push(new URL(request.url()).searchParams.get("clientNonce"));
+    if (new URL(request.url()).pathname === "/rpc/artifacts/create") uploads += 1;
   });
   await page.locator('input[type="file"]').evaluate((element) => {
     const input = element as HTMLInputElement;
@@ -210,10 +207,11 @@ test("a retried send reuses the attachment's uploaded artifact", {
     input.dispatchEvent(new Event("change", { bubbles: true }));
   });
   await composer.fill("process the file");
-  let sends = 0;
+  const sentAttachments: string[][] = [];
   await page.route("**/rpc/threads/send", async (route) => {
-    sends += 1;
-    if (sends === 1) await route.abort("internetdisconnected");
+    const { artifactIds } = route.request().postDataJSON().json as { artifactIds: string[] };
+    sentAttachments.push(artifactIds);
+    if (sentAttachments.length === 1) await route.abort("internetdisconnected");
     else await route.continue();
   });
   await composer.press("Enter");
@@ -223,11 +221,16 @@ test("a retried send reuses the attachment's uploaded artifact", {
     page.getByTestId("message-user-bubble").filter({ hasText: "process the file" }),
   ).toBeVisible();
 
-  expect(sends).toBe(2);
-  expect(uploadNonces).toHaveLength(1);
-  const artifacts = await rpc<{ items: Array<{ name: string }> }>(page, "artifacts/listSpace", {
-    botId,
-    limit: 60,
-  });
-  expect(artifacts.items.filter((artifact) => artifact.name === "notes.txt")).toHaveLength(1);
+  expect(uploads).toBe(1);
+  const artifacts = await rpc<{ items: Array<{ id: string; name: string }> }>(
+    page,
+    "artifacts/listSpace",
+    {
+      botId,
+      limit: 60,
+    },
+  );
+  const notes = artifacts.items.filter((artifact) => artifact.name === "notes.txt");
+  expect(notes).toHaveLength(1);
+  expect(sentAttachments).toEqual([[notes[0]!.id], [notes[0]!.id]]);
 });

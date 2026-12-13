@@ -154,16 +154,15 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
     timeout: 20_000,
   });
   await page.getByRole("button", { name: /Day-to-day work/ }).click();
-  const botText = page.getByText(/Got it\./);
-  await expect(botText).toBeVisible({ timeout: 20_000 });
-  const botRow = transcript.locator(`[data-message-id]`).filter({ has: botText }).first();
+  const botText = page.getByTestId("message-bot-bubble").filter({ hasText: /^Got it\./ });
+  const botRow = transcript.locator(`[data-message-id]`).filter({ has: botText });
   await expect(botRow).toBeVisible();
   await expectRailAtRest(page, botRow);
   await captureScreenshot(page, testInfo, "message-actions-rest-desktop");
 
   const botRail = await revealHoverRail(botRow);
   const botToolbar = botRow.getByTestId("message-hover-actions");
-  await expect(botRow.locator("time")).toHaveCount(0);
+  await expect(botToolbar.locator("time")).toBeVisible();
 
   await expect(botToolbar.getByRole("button", { name: "Reply" })).toBeVisible();
   await expect(botToolbar.getByRole("button", { name: "More" })).toBeVisible();
@@ -190,9 +189,13 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
   const parentText = `hover-parent-${stamp}`;
   const replyText = `hover-reply-${stamp}`;
   const composer = page.getByRole("combobox", { name: /^Message/ });
+  const userRowFor = (text: string) =>
+    transcript.locator("[data-message-id]").filter({
+      has: page.getByTestId("message-user-bubble").filter({ hasText: text }),
+    });
   await sendComposerMessage(page, composer, parentText);
 
-  const parentRow = transcript.locator(`[data-message-id]`).filter({ hasText: parentText }).first();
+  const parentRow = userRowFor(parentText);
   await expect(parentRow).toBeVisible({ timeout: 20_000 });
 
   const rail = await revealHoverRail(parentRow);
@@ -213,24 +216,23 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
     })
     .toBe(true);
 
-  const frame = parentRow.getByTestId("message-bubble-frame");
+  const userSurface = parentRow.getByTestId("message-user-bubble");
+  // The row also holds the sender label. The rail is centered on the text bubble.
   await expect
     .poll(async () => {
       const railBox = await rail.boundingBox();
-      const frameBox = await frame.boundingBox();
-      if (!railBox || !frameBox) return null;
+      const bubbleBox = await userSurface.boundingBox();
+      if (!railBox || !bubbleBox) return null;
       const railMid = railBox.y + railBox.height / 2;
-      const frameMid = frameBox.y + frameBox.height / 2;
+      const bubbleMid = bubbleBox.y + bubbleBox.height / 2;
       return {
-        beside: railBox.x >= frameBox.x + frameBox.width - 2,
-        flush: railBox.x - (frameBox.x + frameBox.width) < 8,
-        centered: Math.abs(railMid - frameMid) <= 12,
-        notBelow: railBox.y >= frameBox.y - 12,
+        beside: railBox.x >= bubbleBox.x + bubbleBox.width - 2,
+        flush: railBox.x - (bubbleBox.x + bubbleBox.width) < 8,
+        centered: Math.abs(railMid - bubbleMid) < 2,
       };
     })
-    .toEqual({ beside: true, flush: true, centered: true, notBelow: true });
+    .toEqual({ beside: true, flush: true, centered: true });
 
-  const userSurface = parentRow.getByTestId("message-user-bubble");
   await expect(userSurface).toBeVisible();
   await expect
     .poll(async () => userSurface.evaluate((el) => getComputedStyle(el).backgroundColor))
@@ -238,27 +240,23 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
 
   const longText = `hover-long-${stamp}-${"x".repeat(220)}`;
   await sendComposerMessage(page, composer, longText);
-  const longRow = transcript
-    .locator(`[data-message-id]`)
-    .filter({ hasText: longText.slice(0, 40) })
-    .first();
+  const longRow = userRowFor(longText);
   await expect(longRow).toBeVisible({ timeout: 20_000 });
   const longRail = await revealHoverRail(longRow);
-  const longFrame = longRow.getByTestId("message-bubble-frame");
+  const longBubble = longRow.getByTestId("message-user-bubble");
   await expect
     .poll(async () => {
       const railBox = await longRail.boundingBox();
-      const frameBox = await longFrame.boundingBox();
-      if (!railBox || !frameBox) return null;
-      return Math.abs(railBox.x - (frameBox.x + frameBox.width));
+      const bubbleBox = await longBubble.boundingBox();
+      if (!railBox || !bubbleBox) return null;
+      return Math.abs(railBox.x - (bubbleBox.x + bubbleBox.width));
     })
     .toBeLessThan(8);
   await captureScreenshot(page, testInfo, "message-bubble-wide-desktop");
 
   await revealHoverRail(parentRow);
   await toolbar.getByRole("button", { name: "More" }).click();
-  await expect(page.getByRole("menu")).toBeVisible();
-  await expect(page.getByRole("menu").locator("time")).toHaveCount(0);
+  await expect(page.getByRole("menu").getByTestId("message-exact-time")).toBeVisible();
   // Escape closes More and restores focus to the trigger so the rail stays up.
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
@@ -269,18 +267,18 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
 
   await revealHoverRail(parentRow);
   const railBox = await rail.boundingBox();
-  const frameBox = await frame.boundingBox();
-  if (!railBox || !frameBox) throw new Error("missing hover toolbar geometry");
+  const bubbleBox = await userSurface.boundingBox();
+  if (!railBox || !bubbleBox) throw new Error("missing hover toolbar geometry");
   const pad = 16;
-  const top = Math.min(railBox.y, frameBox.y);
+  const top = Math.min(railBox.y, bubbleBox.y);
   const clip = {
-    x: Math.max(0, Math.min(railBox.x, frameBox.x) - pad),
+    x: Math.max(0, Math.min(railBox.x, bubbleBox.x) - pad),
     y: Math.max(0, top - pad),
     width:
-      Math.max(railBox.x + railBox.width, frameBox.x + frameBox.width) -
-      Math.min(railBox.x, frameBox.x) +
+      Math.max(railBox.x + railBox.width, bubbleBox.x + bubbleBox.width) -
+      Math.min(railBox.x, bubbleBox.x) +
       pad * 2,
-    height: Math.max(railBox.y + railBox.height, frameBox.y + frameBox.height) - top + pad * 2,
+    height: Math.max(railBox.y + railBox.height, bubbleBox.y + bubbleBox.height) - top + pad * 2,
   };
   const hoverPath = testInfo.outputPath("message-hover-toolbar.png");
   await page.screenshot({
@@ -311,7 +309,7 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
 
   await parentRow.hover();
   await toolbar.getByRole("button", { name: "More" }).click();
-  await page.getByRole("menuitem", { name: "Copy" }).click();
+  await page.getByRole("menuitem", { name: "Copy", exact: true }).click();
   await expect
     .poll(async () => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(parentText);
@@ -331,7 +329,7 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
   await sendComposerMessage(page, composer, replyText);
   await expect(replyChip).toHaveCount(0);
 
-  const replyRow = transcript.locator(`[data-message-id]`).filter({ hasText: replyText }).first();
+  const replyRow = userRowFor(replyText);
   await expect(replyRow).toBeVisible({ timeout: 20_000 });
   const parentPreview = replyRow.getByTestId("reply-parent-preview");
   await expect(parentPreview).toBeVisible();
@@ -420,23 +418,26 @@ test.describe("touch message actions", () => {
   test("More exposes actions without simulated hover", async ({ page }, testInfo) => {
     await signup(page, `touch-actions-${Date.now()}@rakazo.test`, "password12", "Touch Actions");
     await completeOnboarding(page);
+    await page
+      .getByTestId("bots-sidebar")
+      .getByRole("button", { name: /^Chief\b/ })
+      .tap();
     expect(
       await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches),
     ).toBe(false);
     await expect(page.getByText("What do you want me on first?", { exact: true })).toBeVisible({
       timeout: 20_000,
     });
-    await page.getByRole("button", { name: /Day-to-day work/ }).click();
-    const botText = page.getByText(/Got it\./);
-    await expect(botText).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: /Day-to-day work/ }).tap();
+    const botText = page.getByTestId("message-bot-bubble").filter({ hasText: /^Got it\./ });
     const row = page
       .getByTestId("transcript")
       .locator("[data-message-id]")
-      .filter({ has: botText })
-      .first();
+      .filter({ has: botText });
     const rail = row.getByTestId("message-hover-rail");
     await expect(rail).toHaveCSS("opacity", "1");
     await expect(rail.getByRole("button", { name: "Reply", exact: true })).toBeVisible();
+    await expect(rail.locator("time")).toBeHidden();
     const botBubble = row.getByTestId("message-bot-bubble").first();
     const bubbleBox = await botBubble.boundingBox();
     const railBox = await rail.boundingBox();
@@ -449,9 +450,9 @@ test.describe("touch message actions", () => {
     await expect(rail.getByRole("button", { name: "React", exact: true })).toHaveCount(0);
     await expect(rail.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
     await rail.getByRole("button", { name: "More" }).tap();
-    await expect(page.getByRole("menuitem", { name: "Copy" })).toBeVisible();
-    await expect(page.getByRole("menu")).toBeVisible();
-    await expect(page.getByRole("menu").locator("time")).toHaveCount(0);
+    const menu = page.getByRole("menu");
+    await expect(menu.getByRole("menuitem", { name: "Copy", exact: true })).toBeVisible();
+    await expect(menu.getByTestId("message-exact-time")).toBeVisible();
     await captureScreenshot(page, testInfo, "message-actions-touch-menu");
     await page.keyboard.press("Escape");
     const composer = page.getByRole("combobox", { name: /^Message/ });
