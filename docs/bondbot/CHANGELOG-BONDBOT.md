@@ -3,6 +3,10 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.33.1 / 1.35.1 (2026-12-13)  Copy and Paste on Bot Computers
+
+- **Copy and paste on a bot's computer**: while you have control, text copied there lands on your clipboard, and pasting works, including text in other scripts.
+
 ## v0.33.0 / 1.35.0 (2026-12-13)  Session Usage, Computer Restart Recovery & Safer Updates
 
 - **Session usage**: the chat header shows the tokens and cost of the current session, with a breakdown by model. `~` marks an estimate and `+` means some calls had no price.
@@ -10,7 +14,6 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 - **Computer view**: screen controls and the frame rate sit outside the screen, so they no longer cover it. The panel can be dragged as wide as the window allows, down to a narrow chat.
 - **Bulk prompts**: retries keep each bot's own CSV row, partial failures are reported, and broadcast results match each reply to its run.
 - **Mobile**: changing the server address uses that server's saved headers, and shared screens follow the app's language.
-- **Copy and paste on a bot's computer**: while you have control, text copied there lands on your clipboard, and pasting works, including text in other scripts.
 - **Model prices**: catalogs are cached per connection, so two accounts on one address no longer share rates.
 - **Updates**: a slow data volume no longer leaves the app stopped after a sidebar update. Self-hosted installs need to rebuild the updater image once to get this.
 
