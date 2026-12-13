@@ -11,7 +11,7 @@ import {
   previewPluginInstall,
   verifyMcpInstall,
 } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, PluginPart, SpaceAvailability } from "@rakazo/contracts";
 import { ConnectionSetupError, spaceToolKey } from "@rakazo/contracts";
 import {
   ClientError,
@@ -37,6 +37,8 @@ import { requireAdmin } from "../auth/admins.js";
 import { searchIntegrationCatalog } from "../integrations/integration-catalog.js";
 import { assertMcpRemoteEndpoint, mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
 import {
+  assertExpectedPluginAvailability,
+  assertExpectedPluginParts,
   installConfig,
   installPlugin,
   lockPluginInstalls,
@@ -61,7 +63,11 @@ export function capabilitiesRoutes(ctx: RouterContext) {
   const pluginMarketplace =
     deps.pluginMarketplace ?? createPluginMarketplace(deps.pluginMarketplaceRead);
   /** Removes an install and, for a plugin, the servers, secrets and skills it added. */
-  const removeInstall = async (actor: Actor, id: string) => {
+  const removeInstall = async (
+    actor: Actor,
+    id: string,
+    expected?: { expectedParts?: PluginPart[]; expectedAvailability?: SpaceAvailability },
+  ) => {
     const notify: Array<{ threadId: string; seq: number }> = [];
     const organizationId = await deps.prisma.$transaction(async (tx) => {
       // Parts changes hold this lock while adding children; reading them without it could
@@ -71,12 +77,17 @@ export function capabilitiesRoutes(ctx: RouterContext) {
       if (managedId) await lockPluginInstalls(tx, actor, managedId);
       const existing = await tx.capabilityInstall.findFirst({
         where: { id, ...personalOrOrganizationItemIn(actor) },
+        include: { availableIn: AVAILABILITY_SELECT },
       });
       if (!existing) return;
       if (existing.organizationId && existing.organizationId !== managedId) {
         throw new OrganizationAdminRequiredError();
       }
       if (existing.kind === "plugin") {
+        if (expected?.expectedParts)
+          assertExpectedPluginParts(installConfig(existing, "reject"), expected.expectedParts);
+        if (expected?.expectedAvailability)
+          assertExpectedPluginAvailability(existing, expected.expectedAvailability);
         const servers = await tx.mcpServer.findMany({
           where: { installId: existing.id },
           select: { id: true, secretId: true, organizationId: true },
@@ -386,7 +397,7 @@ export function capabilitiesRoutes(ctx: RouterContext) {
           context.signal,
         );
         for (const event of notify) await deps.events.notify(event.threadId, event.seq);
-        if (!install) await removeInstall(context.actor, input.id);
+        if (!install) await removeInstall(context.actor, input.id, input);
         return { install };
       }),
     },

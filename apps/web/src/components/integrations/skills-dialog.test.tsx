@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
-import type { CapabilityInstall, PluginMarketplaceCatalog } from "@rakazo/contracts";
+import type {
+  AgentSkillCatalogEntry,
+  CapabilityInstall,
+  PluginMarketplaceCatalog,
+} from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
@@ -15,8 +19,12 @@ const api = vi.hoisted(() => ({
   catalog: vi.fn(),
   skillDirectorySearch: vi.fn(),
   installs: vi.fn(),
+  skills: vi.fn(),
+  preview: vi.fn(),
+  parts: vi.fn(),
+  skill: vi.fn(),
 }));
-const installsKey = ["installs"];
+const installsKey = ["capabilities", "list"];
 
 vi.mock("../../lib/query/query", () => {
   const queries = {
@@ -35,14 +43,60 @@ vi.mock("../../lib/query/query", () => {
       key: () => ["capabilities"],
       list: { queryOptions: () => ({ queryKey: installsKey, queryFn: () => api.installs() }) },
     },
-    agentSkills: { key: () => ["agentSkills"] },
+    agentSkills: {
+      key: () => ["agentSkills"],
+      list: {
+        queryOptions: () => ({ queryKey: ["agentSkills", "list"], queryFn: () => api.skills() }),
+      },
+      get: {
+        queryOptions: ({ input }: { input: { skillId: string } }) => ({
+          queryKey: ["agentSkills", "get", input.skillId],
+          queryFn: () => api.skill(input),
+        }),
+      },
+    },
   };
   return { useSpaceQueries: () => queries };
 });
 vi.mock("../../pages/space/KnowledgeSection", () => ({
   AgentSkills: () => <p>Personal skill fixture</p>,
 }));
-vi.mock("../../lib/query/rpc", () => ({ rpc: {} }));
+vi.mock("../../lib/query/rpc", () => ({
+  rpc: {
+    capabilities: { pluginPreview: api.preview, pluginParts: api.parts },
+  },
+}));
+vi.mock("../ConfirmDialog", () => ({
+  ConfirmDialog: ({
+    title,
+    description,
+    error,
+    confirmLabel,
+    busy,
+    onCancel,
+    onConfirm,
+  }: {
+    title: ReactNode;
+    description: ReactNode;
+    error: ReactNode;
+    confirmLabel: ReactNode;
+    busy: boolean;
+    onCancel: () => void;
+    onConfirm: () => void;
+  }) => (
+    <div role="alertdialog">
+      <h2>{title}</h2>
+      <p>{description}</p>
+      {error ? <p role="alert">{error}</p> : null}
+      <button type="button" disabled={busy} onClick={onCancel}>
+        Cancel
+      </button>
+      <button type="button" disabled={busy} onClick={onConfirm}>
+        {confirmLabel}
+      </button>
+    </div>
+  ),
+}));
 // One space, so no "Available in" choice appears.
 vi.mock("./space-availability", () => ({
   AvailabilityControl: () => null,
@@ -131,6 +185,42 @@ const install: CapabilityInstall = {
   },
 };
 
+const mixed: CapabilityInstall = {
+  ...install,
+  id: "workspace-notes",
+  name: "Team notes",
+  availability: { allSpaces: false, spaceIds: ["space-a", "space-b"] },
+  config: { ...install.config, author: "Saved author", parts: ["skills", "connector"] },
+};
+const legacy: CapabilityInstall = {
+  ...install,
+  id: "organization-notes",
+  name: "Organization notes",
+  organization: true,
+  manageable: false,
+  config: { skills: [{ name: "old-note", description: "A legacy skill" }] },
+};
+const connectorOnly: CapabilityInstall = {
+  ...mixed,
+  id: "connector-only-notes",
+  name: "Connector only",
+  config: { ...mixed.config, parts: ["connector"] },
+};
+function member(install: CapabilityInstall, name: string): AgentSkillCatalogEntry {
+  return {
+    id: name,
+    name,
+    description: "A fixture skill",
+    source: "plugin",
+    readOnly: true,
+    installId: install.id,
+  };
+}
+
+function installedRows() {
+  return [...container.querySelectorAll<HTMLButtonElement>('[data-testid="plugin-skill-set"]')];
+}
+
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let client: QueryClient;
@@ -165,6 +255,7 @@ const noMatchLine = "No skills match your search.";
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.installs.mockResolvedValue(NO_INSTALLS);
+  api.skills.mockResolvedValue([]);
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   container = document.createElement("div");
   document.body.append(container);
@@ -264,6 +355,68 @@ function browse() {
 const installedLoadError = "Could not load installed skill packs.";
 
 describe("SkillsDialog installed packs", () => {
+  it("shows distinct same-source packs, authoritative counts and origin cues, not connector-only installs", async () => {
+    api.catalog.mockResolvedValue(catalog);
+    api.installs.mockResolvedValue([mixed, legacy, connectorOnly]);
+    api.skills.mockResolvedValue([member(mixed, "meeting-summary")]);
+    await render();
+
+    await vi.waitFor(() => expect(installedRows()).toHaveLength(2));
+    const section = container.querySelector('[data-testid="plugin-skill-sets"]');
+    expect(section?.querySelector("h3")?.textContent).toBe("Installed packs");
+    expect(installedRows()[0]?.textContent).toContain("Team notes");
+    expect(installedRows()[0]?.textContent).toContain("1 skill");
+    expect(installedRows()[0]?.textContent).toContain("Integration");
+    expect(installedRows()[1]?.textContent).toContain("Organization notes");
+    expect(installedRows()[1]?.textContent).toContain("Organization");
+    expect(installedRows()[1]?.textContent).not.toMatch(/\d+ skills?/);
+  });
+
+  it("opens an installed skills.sh result in the regular Browse detail", async () => {
+    api.catalog.mockResolvedValue({ ...catalog, entries: [] });
+    api.installs.mockResolvedValue([install]);
+    api.skillDirectorySearch.mockResolvedValue({
+      results: [
+        {
+          id: "directory-notes",
+          name: "Directory notes",
+          source: install.source,
+          repository: "example/notes",
+          installs: 1,
+        },
+      ],
+    });
+    await render();
+    type("notes");
+    click(button("Search skills.sh for “notes”"));
+    await vi.waitFor(() => expect(container.textContent).toContain("Directory notes"));
+    const result = [...container.querySelectorAll("button")].find((el) =>
+      el.textContent?.includes("Directory notes"),
+    );
+    expect(result).toBeDefined();
+    click(result!);
+    expect(container.textContent).not.toContain("Remove skill pack");
+    expect(container.querySelector("h2")?.textContent).toBe("Notes");
+  });
+
+  it("matches a member under its exact pack without requesting directory results", async () => {
+    api.catalog.mockResolvedValue(catalog);
+    api.installs.mockResolvedValue([mixed, legacy]);
+    api.skills.mockResolvedValue([
+      member(mixed, "meeting-summary"),
+      member(legacy, "quarterly-plan"),
+    ]);
+    await render();
+    await vi.waitFor(() => expect(installedRows()).toHaveLength(2));
+
+    type("meeting");
+
+    await vi.waitFor(() => expect(installedRows()).toHaveLength(1));
+    expect(installedRows()[0]?.textContent).toContain("Team notes");
+    expect(container.textContent).not.toContain(noMatchLine);
+    expect(api.skillDirectorySearch).not.toHaveBeenCalled();
+  });
+
   it("retries the first installed pack read without touching the healthy catalogue", async () => {
     const retry = deferred<CapabilityInstall[]>();
     api.catalog.mockResolvedValue(catalog);
@@ -325,5 +478,169 @@ describe("SkillsDialog installed packs", () => {
     expect(api.installs).toHaveBeenCalledOnce();
     expect(api.catalog).toHaveBeenCalledTimes(2);
     expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+});
+
+function button(label: string, within: ParentNode = container) {
+  const element = [...within.querySelectorAll("button")].find((row) => row.textContent === label);
+  if (!element) throw new Error(`Missing button: ${label}`);
+  return element;
+}
+
+function click(element: HTMLButtonElement) {
+  act(() => element.click());
+}
+
+async function openPack(
+  row: number,
+  installs = [install, mixed],
+  skills = [member(mixed, "meeting-summary")],
+) {
+  api.catalog.mockResolvedValue(catalog);
+  api.installs.mockResolvedValue(installs);
+  api.skills.mockResolvedValue(skills);
+  await render();
+  await vi.waitFor(() => expect(installedRows()).toHaveLength(installs.length));
+  click(installedRows()[row]!);
+}
+
+describe("SkillsDialog installed pack detail", () => {
+  it("uses stored provenance and exact members, never previews or substitutes a same-source pack", async () => {
+    api.skill.mockResolvedValue({ content: "Exact stored recipe" });
+    await openPack(
+      1,
+      [install, mixed],
+      [member(install, "write-note"), member(mixed, "meeting-summary")],
+    );
+
+    expect(container.querySelector("h2")?.textContent).toBe("Team notes");
+    expect(container.textContent).toContain("Saved author");
+    expect(container.querySelector("time")?.dateTime).toBe(mixed.createdAt);
+    expect(container.textContent).toContain(mixed.source);
+    expect(container.textContent).not.toContain("write-note");
+    expect(container.textContent).toContain("meeting-summary");
+    const memberButton = [...container.querySelectorAll("button")].find((row) =>
+      row.textContent?.includes("meeting-summary"),
+    );
+    expect(memberButton).toBeDefined();
+    click(memberButton!);
+    await vi.waitFor(() => expect(container.textContent).toContain("Exact stored recipe"));
+    expect(api.skill).toHaveBeenCalledWith({ skillId: "meeting-summary" });
+
+    act(() => client.setQueryData(installsKey, [install]));
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain("This skill pack is no longer installed."),
+    );
+    expect(container.querySelector("h2")?.textContent).not.toBe("Notes");
+    expect(api.preview).not.toHaveBeenCalled();
+    expect(api.parts).not.toHaveBeenCalled();
+  });
+
+  it("submits the placement displayed when the removal confirmation opened", async () => {
+    await openPack(1);
+    api.parts.mockRejectedValue(new Error("Plugin changed"));
+    click(button("Remove skill pack"));
+    act(() =>
+      client.setQueryData(installsKey, [
+        install,
+        {
+          ...mixed,
+          availability: { allSpaces: true, spaceIds: ["space-a", "space-b"] },
+        },
+      ]),
+    );
+    const dialog = container.querySelector('[role="alertdialog"]')!;
+    expect(dialog.textContent).toContain("2 spaces");
+    click(button("Remove", dialog));
+    expect(api.parts).toHaveBeenCalledWith({
+      id: mixed.id,
+      parts: ["connector"],
+      expectedParts: ["connector", "skills"],
+      expectedAvailability: mixed.availability,
+    });
+  });
+
+  it("confirms scope and retained connector, does nothing on cancel, and waits for both lists", async () => {
+    await openPack(1);
+    click(button("Remove skill pack"));
+    const dialog = container.querySelector('[role="alertdialog"]')!;
+    expect(dialog.textContent).toContain("Team notes");
+    expect(dialog.textContent).toContain("1 skill");
+    expect(dialog.textContent).toContain("2 spaces");
+    expect(dialog.textContent).toContain("The connector stays connected.");
+    expect(dialog.textContent).not.toContain("space-a");
+    click(button("Cancel", dialog));
+    expect(api.parts).not.toHaveBeenCalled();
+
+    const installedRefresh = deferred<CapabilityInstall[]>();
+    const skillsRefresh = deferred<AgentSkillCatalogEntry[]>();
+    api.installs.mockReturnValueOnce(installedRefresh.promise);
+    api.skills.mockReturnValueOnce(skillsRefresh.promise);
+    api.parts.mockResolvedValue({ install: { ...connectorOnly, id: mixed.id } });
+    click(button("Remove skill pack"));
+    const confirm = button("Remove", container.querySelector('[role="alertdialog"]')!);
+    click(confirm);
+    expect(confirm.disabled).toBe(true);
+    click(confirm);
+    expect(api.parts).toHaveBeenCalledExactlyOnceWith({
+      id: mixed.id,
+      parts: ["connector"],
+      expectedParts: ["connector", "skills"],
+      expectedAvailability: mixed.availability,
+    });
+    await act(async () => installedRefresh.resolve([install, { ...connectorOnly, id: mixed.id }]));
+    expect(container.querySelector('[data-testid="plugin-skill-sets"]')).toBeNull();
+    await act(async () => skillsRefresh.resolve([]));
+    await vi.waitFor(() => expect(installedRows()).toHaveLength(1));
+    expect(installedRows()[0]?.textContent).toContain("Notes");
+    expect(container.textContent).not.toContain("Team notes");
+    expect(api.preview).not.toHaveBeenCalled();
+  });
+
+  it("does not resurrect a removed pack when the inventory refresh fails", async () => {
+    await openPack(1);
+    api.parts.mockResolvedValue({ install: { ...connectorOnly, id: mixed.id } });
+    api.installs.mockRejectedValue(new Error("Offline"));
+    api.skills.mockRejectedValue(new Error("Offline"));
+    click(button("Remove skill pack"));
+    click(button("Remove", container.querySelector('[role="alertdialog"]')!));
+    await vi.waitFor(() => expect(installedRows()).toHaveLength(1));
+    expect(installedRows()[0]?.textContent).toContain("Notes");
+    expect(container.textContent).not.toContain("Team notes");
+  });
+
+  it("keeps a failed removal retryable and sends no retained parts for a confirmed skills-only pack", async () => {
+    await openPack(0, [install], []);
+    api.parts.mockRejectedValueOnce(new Error("Offline"));
+    click(button("Remove skill pack"));
+    const dialog = container.querySelector('[role="alertdialog"]')!;
+    expect(dialog.textContent).not.toMatch(/\d+ skills?/);
+    expect(dialog.textContent).not.toContain("stays connected");
+    click(button("Remove", dialog));
+    await vi.waitFor(() => expect(dialog.querySelector('[role="alert"]')).not.toBeNull());
+    expect(button("Remove", dialog).disabled).toBe(false);
+    api.parts.mockResolvedValueOnce({ install: null });
+    api.installs.mockResolvedValueOnce([]);
+    click(button("Remove", dialog));
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-testid="skill-packs"]')).not.toBeNull(),
+    );
+    expect(installedRows()).toHaveLength(0);
+    expect(api.parts.mock.calls).toEqual([
+      [{ id: install.id, parts: [], expectedParts: ["skills"] }],
+      [{ id: install.id, parts: [], expectedParts: ["skills"] }],
+    ]);
+  });
+
+  it.each([
+    ["read-only organization", { ...mixed, organization: true }],
+    ["manageable legacy", { ...legacy, organization: false, manageable: true }],
+  ] as const)("keeps a %s pack readable without a destructive action", async (_, row) => {
+    await openPack(0, [row], []);
+    expect(container.textContent).toContain(row.name);
+    expect(container.textContent).toContain(row.source);
+    expect(container.textContent).not.toContain("Remove skill pack");
+    expect(api.parts).not.toHaveBeenCalled();
+    expect(api.preview).not.toHaveBeenCalled();
   });
 });

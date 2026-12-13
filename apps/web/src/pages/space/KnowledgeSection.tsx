@@ -340,7 +340,7 @@ export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => voi
   const [forOrganization, setForOrganization] = useState(false);
 
   const rpc = useSpaceRpc();
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   // The same list the composer offers as skill mentions, so a change here shows there at once.
@@ -349,6 +349,9 @@ export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => voi
   const skills = (listQuery.data ?? NO_SKILLS).filter((skill) => skill.source !== "plugin");
   const loading = listQuery.isPending;
   const [open, setOpen] = useState<AgentSkill | null>(null);
+  const source =
+    open?.source === "builtin" ? t`Built-in` : open?.source === "plugin" ? t`Plugin` : t`Custom`;
+  const addedAt = open && open.source !== "builtin" ? Date.parse(open.createdAt) : NaN;
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -501,11 +504,7 @@ export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => voi
               <div className="min-w-0 truncate text-body font-normal text-foreground" dir="auto">
                 {open.name}
               </div>
-              {open.organization ? (
-                <Trans>Organization</Trans>
-              ) : (
-                <SkillSourceBadge source={open.source} />
-              )}
+              {open.organization ? <Trans>Organization</Trans> : null}
               {open.source === "user" && !open.organization ? (
                 <div className="ms-auto">
                   <AvailabilityControl
@@ -528,6 +527,25 @@ export function AgentSkills({ onCreateWithChat }: { onCreateWithChat?: () => voi
                     }}
                   />
                 </div>
+              ) : null}
+            </div>
+          ) : null}
+          {open ? (
+            <div className="mb-2 flex flex-wrap gap-x-3 text-caption text-muted-foreground">
+              <span>
+                <Trans>Source: {source}</Trans>
+              </span>
+              {Number.isFinite(addedAt) ? (
+                <span>
+                  <Trans>
+                    Added:{" "}
+                    <time dateTime={open.createdAt}>
+                      {new Date(addedAt).toLocaleDateString(i18n.locale || undefined, {
+                        dateStyle: "medium",
+                      })}
+                    </time>
+                  </Trans>
+                </span>
               ) : null}
             </div>
           ) : null}

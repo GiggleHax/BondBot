@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { i18n } from "@lingui/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -83,7 +84,13 @@ vi.mock("react-native", () => {
   return {
     View,
     ScrollView: View,
-    Text: ({ children }: { children?: ReactNode }) => <p>{children}</p>,
+    Text: ({
+      children,
+      accessibilityRole,
+    }: {
+      children?: ReactNode;
+      accessibilityRole?: string;
+    }) => <p role={accessibilityRole}>{children}</p>,
     ActivityIndicator: () => <span role="status" />,
     TextInput: ({
       value,
@@ -114,6 +121,8 @@ const own = {
   content: "---\nname: weekly-review\ndescription: Review the week\n---\n\nList what shipped.\n",
   source: "user",
   readOnly: false,
+  createdAt: "2026-01-06T12:00:00Z",
+  updatedAt: "2026-01-07T12:00:00Z",
 };
 
 let container: HTMLDivElement;
@@ -217,6 +226,11 @@ it("opens a saved skill, saves an edit from the header, and deletes after a nati
   expect(mocks.rpc).toHaveBeenCalledWith("agentSkills/get", { skillId: own.id }, expect.anything());
   expect(editor().value).toBe(own.content);
   expect(mocks.options.title).toBe("weekly-review");
+  expect(container.textContent).toContain("Source: Custom");
+  const addedDate = new Intl.DateTimeFormat(i18n.locale || undefined, {
+    dateStyle: "medium",
+  }).format(new Date(own.createdAt));
+  expect(container.textContent).toContain(`Added: ${addedDate}`);
   expect(headerSave().save?.disabled).toBe(true);
 
   await type(`${own.content}Note what slipped.\n`);
@@ -245,9 +259,17 @@ it("opens a saved skill, saves an edit from the header, and deletes after a nati
 
 it("shows a built-in skill read-only, without Save or Delete", async () => {
   mocks.params = { id: "builtin-1" };
-  mocks.rpc.mockResolvedValue({ ...own, id: "builtin-1", source: "builtin", readOnly: true });
+  mocks.rpc.mockResolvedValue({
+    ...own,
+    id: "builtin-1",
+    source: "builtin",
+    readOnly: true,
+    createdAt: new Date(0).toISOString(),
+  });
   await render();
   expect(editor().readOnly).toBe(true);
+  expect(container.textContent).toContain("Source: Built-in");
+  expect(container.textContent).not.toContain("Added:");
   expect(mocks.options.headerRight).toBeUndefined();
   expect(container.textContent).not.toContain("Delete");
 });
@@ -404,7 +426,7 @@ it.each(writes)(
       expect(announceToScreenReader).toHaveBeenCalledTimes(index);
       await act(async () => pending.reject(new Error(message)));
       await settle();
-      const displayed = container.querySelector("p")?.textContent;
+      const displayed = container.querySelector('[role="alert"]')?.textContent;
       expect(displayed).toBe(message || fallback);
       expect(announceToScreenReader).toHaveBeenCalledTimes(index + 1);
       expect(announceToScreenReader).toHaveBeenLastCalledWith(displayed);
