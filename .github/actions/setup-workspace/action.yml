@@ -29,8 +29,9 @@ runs:
       env:
         CACHEABLE: ${{ runner.os == 'Linux' && inputs.filter == '' }}
       run: |
+        package_manager=$(jq -er '.packageManager | strings | select(length > 0)' package.json)
         echo "cacheable=$CACHEABLE" >> "$GITHUB_OUTPUT"
-        echo "pnpm=$(node -p "require('./package.json').packageManager")" >> "$GITHUB_OUTPUT"
+        echo "pnpm=$package_manager" >> "$GITHUB_OUTPUT"
 
     - name: Restore pnpm
       id: pnpm-cache
