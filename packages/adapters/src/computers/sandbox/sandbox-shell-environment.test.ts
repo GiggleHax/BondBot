@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { shellExportScript, sourceEnvironmentCommand } from "./sandbox-shell-environment.js";
 
 function exported(script: string, name: string) {
-  return spawnSync("bash", ["-c", `eval "$(cat)" && printenv ${name}`], {
+  return spawnSync("bash", ["--norc", "-c", `eval "$(cat)" && printenv ${name}`], {
     input: script,
     encoding: "utf8",
     env: { PATH: process.env.PATH },
@@ -43,7 +43,7 @@ describe("sourceEnvironmentCommand", () => {
   });
 
   function run(envFile: string, argv: string, PATH = process.env.PATH) {
-    return spawnSync("bash", ["-c", sourceEnvironmentCommand(envFile, argv)], {
+    return spawnSync("bash", ["--norc", "-c", sourceEnvironmentCommand(envFile, argv)], {
       encoding: "utf8",
       env: { PATH },
     });

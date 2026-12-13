@@ -1,5 +1,6 @@
 import { Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
+import { SettingsCard } from "../../components/settings/SettingsRows";
 import { useEventListener } from "../../lib/use-event-listener";
 import type { SettingsSection } from "../shell/shell-overlay-url";
 import type { SettingsNavItem } from "./settings-nav";
@@ -111,9 +112,9 @@ export function SettingsSearch({
         </button>
       ) : null}
       {query ? (
-        <div
+        <SettingsCard
           role="listbox"
-          className="absolute inset-x-6 top-full z-20 max-h-[60vh] overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg sm:inset-x-8"
+          className="absolute inset-x-6 top-full z-20 max-h-[60vh] overflow-y-auto bg-popover p-1 text-popover-foreground shadow-lg sm:inset-x-8"
         >
           {results.length ? (
             results.map((entry) => (
@@ -139,7 +140,7 @@ export function SettingsSearch({
               Nothing found for “{query}”.
             </p>
           )}
-        </div>
+        </SettingsCard>
       ) : null}
     </div>
   );

@@ -16,7 +16,7 @@ export interface FinishCheckStep {
   failed: boolean;
 }
 
-export interface FinishCheckInput {
+interface FinishCheckInput {
   request: string;
   /** What the person sent while the agent worked, oldest first. */
   later?: readonly string[];

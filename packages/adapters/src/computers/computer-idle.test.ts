@@ -414,6 +414,7 @@ describe("sandbox idle", () => {
         diskFreeBytes: 9n * 1024n,
         state: "suspended",
         runningSince: null,
+        providerStartedAt: null,
         controlHolder: "none",
         controlLeaseId: null,
         controlUserId: null,

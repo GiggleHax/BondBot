@@ -27,16 +27,14 @@ function markup(props: {
   live: boolean;
   stepCount: number;
   durationMs?: number;
-  steps?: Array<{ label: string; count: number }>;
+  steps?: Array<{ label: string; count: number; milestone?: string }>;
 }) {
   return renderToStaticMarkup(
     <ToolActivityDisclosure
       live={props.live}
-      stepCount={props.stepCount}
       durationMs={props.durationMs}
-    >
-      <ToolSteps steps={props.steps ?? [{ label: "Shell", count: props.stepCount }]} />
-    </ToolActivityDisclosure>,
+      steps={props.steps ?? [{ label: "Shell", count: props.stepCount }]}
+    />,
   );
 }
 
@@ -50,13 +48,7 @@ function mountCard() {
   const container = document.createElement("div");
   const root = createRoot(container);
   const render = (live: boolean, stepCount = 2) =>
-    flushSync(() =>
-      root.render(
-        <ToolActivityDisclosure live={live} stepCount={stepCount}>
-          <ToolSteps steps={stepsOf(stepCount)} />
-        </ToolActivityDisclosure>,
-      ),
-    );
+    flushSync(() => root.render(<ToolActivityDisclosure live={live} steps={stepsOf(stepCount)} />));
   const details = () => container.querySelector("button[aria-expanded]");
   const summary = () => container.querySelector<HTMLButtonElement>("button[aria-expanded]");
   return { render, details, summary, unmount: () => root.unmount() };
@@ -190,7 +182,7 @@ describe("ToolSteps", () => {
 describe("StandaloneToolActivity", () => {
   it("renders as a plain line, not a chat bubble", () => {
     const html = renderToStaticMarkup(
-      <StandaloneToolActivity live={false} steps={stepsOf(2)} stepCount={2} durationMs={4000} />,
+      <StandaloneToolActivity live={false} steps={stepsOf(2)} durationMs={4000} />,
     );
     expect(html).toContain('data-testid="tool-activity-line"');
     expect(visibleText(html)).toContain("Done 2 tools 4s");
@@ -200,13 +192,11 @@ describe("StandaloneToolActivity", () => {
 
   it("is open with a windowed list while live, and lists every step once done", () => {
     const steps = stepsOf(9);
-    const live = renderToStaticMarkup(<StandaloneToolActivity live steps={steps} stepCount={9} />);
+    const live = renderToStaticMarkup(<StandaloneToolActivity live steps={steps} />);
     expect(live).toMatch(OPEN_TRIGGER);
     expect(live).toContain("+3 earlier steps");
 
-    const done = renderToStaticMarkup(
-      <StandaloneToolActivity live={false} steps={steps} stepCount={9} />,
-    );
+    const done = renderToStaticMarkup(<StandaloneToolActivity live={false} steps={steps} />);
     expect(done).not.toMatch(OPEN_TRIGGER);
     expect(done).not.toContain("earlier");
     for (let i = 0; i < 9; i++) expect(done).toContain(`step-${i}<`);
@@ -238,4 +228,27 @@ describe("ToolOnlyNarration", () => {
     expect(visibleText(html)).toContain("Done 3 tools 12s");
     expect(html).not.toMatch(OPEN_TRIGGER);
   });
+});
+
+it("interleaves progress while preserving the themed action markup", () => {
+  const steps = [
+    { label: "Shell", count: 2 },
+    { label: "Web fetch", count: 1, outcomes: { failed: 1 } },
+  ];
+  const fragment = (rows: typeof steps) => {
+    const container = document.createElement("div");
+    container.innerHTML = markup({ live: true, stepCount: 3, steps: rows });
+    return container;
+  };
+  const before = fragment(steps);
+  const after = fragment(
+    steps.map((step, i) => (i === 1 ? { ...step, milestone: "Checking release notes" } : step)),
+  );
+  const milestone = after.querySelector("[data-testid=run-progress-milestone]");
+  expect(milestone?.textContent).toBe("Checking release notes");
+  expect(milestone?.previousElementSibling?.getAttribute("data-tool-kind")).toBe("shell");
+  expect(milestone?.nextElementSibling?.getAttribute("data-tool-kind")).toBe("web");
+  expect([...after.querySelectorAll("[data-tool-kind]")].map((node) => node.outerHTML)).toEqual(
+    [...before.querySelectorAll("[data-tool-kind]")].map((node) => node.outerHTML),
+  );
 });

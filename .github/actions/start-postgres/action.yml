@@ -13,7 +13,7 @@ runs:
       run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
 
     - name: Restore Postgres image cache
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/docker-postgres-cache
         key: docker-postgres-v3-${{ inputs.image }}-${{ steps.postgres-cache-week.outputs.week }}
@@ -29,11 +29,13 @@ runs:
       env:
         POSTGRES_IMAGE: ${{ inputs.image }}
       run: |
-        docker run -d --name ci-postgres \
+        container=$(docker run -d --rm \
           -e POSTGRES_USER=postgres \
           -e POSTGRES_PASSWORD=postgres \
           -e POSTGRES_DB=rakazo \
-          -p 5432:5432 \
+          -p 127.0.0.1::5432 \
           "$POSTGRES_IMAGE" \
-          postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=500
-        echo "CI_POSTGRES_URL=postgres://postgres:postgres@127.0.0.1:5432/rakazo" >> "$GITHUB_ENV"
+          postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=500)
+        echo "CI_POSTGRES_CONTAINER=$container" >> "$GITHUB_ENV"
+        address=$(docker port "$container" 5432/tcp)
+        echo "CI_POSTGRES_URL=postgres://postgres:postgres@$address/rakazo" >> "$GITHUB_ENV"

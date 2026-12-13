@@ -5,7 +5,7 @@ import type { BrowserProvider, ComputerObservation, SandboxProvider } from "@rak
 import { SandboxCwdMissingError } from "@rakazo/adapter-kit";
 import type { ComputerCommand } from "@rakazo/contracts";
 import { COMPUTER_COMMAND_OUTPUT_MAX_CHARS } from "@rakazo/contracts";
-import { redactSecrets } from "@rakazo/core";
+import { redactSecrets, truncatePlainText } from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { RunHistoryWriteError, releasePayment } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -19,8 +19,10 @@ import {
   redactBrowserResult,
 } from "../../browser/browser-tools.js";
 import { BACKGROUND_WORK_LAUNCH } from "../../computers/computer-idle.js";
+import { recordComputerBackgroundWork } from "../../computers/computer-restart.js";
 import { nativeShellCommandArgv } from "../../computers/host/native-shell.js";
 import { redactShellStreams } from "../../computers/sandbox/agent-environment.js";
+import { isSandboxGoneError } from "../../computers/sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import {
   isRunningShellCommand,
@@ -643,6 +645,31 @@ export const computerTools: ToolHandlers = {
       const proxied = shellEnvironment
         ? { env: commandEnvironment.env }
         : await credentialProxyEnvironment(ctx, computer, commandEnvironment.env);
+      const commandSummary = truncatePlainText(redactSecrets(command, ctx.secrets), 120);
+      if (ctx.state?.computerUse) {
+        ctx.state.computerUse.usedShellOnComputer = true;
+        ctx.state.computerUse.lastShellCommandSummary = commandSummary;
+      }
+      if (
+        ctx.deps.prisma?.computerBackgroundWork &&
+        !sandboxKindCapabilities(computer.kind).runsOnUserMachine
+      ) {
+        await recordComputerBackgroundWork(ctx.deps.prisma, {
+          computerId: ctx.computer.stored.id,
+          spaceId: ctx.run.spaceId,
+          botId: ctx.bot.id,
+          threadId: ctx.thread.id,
+          userId: ctx.run.userId,
+          runId,
+          summary: commandSummary,
+        }).catch((recordError: unknown) => {
+          getLogger().warn("computer.background_work_record_failed", {
+            "computer.id": ctx.computer.stored.id,
+            error: recordError,
+          });
+        });
+      }
+      const commandEnv = shellEnvironment ? proxied.env : { ...proxied.env, RAKAZO_JOB_RUN: runId };
       // The computer is sent the command with its variables here, so each is a use from then on,
       // recorded once the command answers, fails or runs on. One stopped before this got none.
       const observed = await observeShellCommand(
@@ -664,7 +691,7 @@ export const computerTools: ToolHandlers = {
                   command,
                 ],
             cwd,
-            env: Object.keys(proxied.env).length > 0 ? proxied.env : undefined,
+            env: Object.keys(commandEnv).length > 0 ? commandEnv : undefined,
             unsetEnv: commandEnvironment.unsetEnv,
             timeoutMs: sandboxCommandTimeoutMs(),
           },
@@ -694,6 +721,9 @@ export const computerTools: ToolHandlers = {
           },
           async (error: unknown) => {
             await recordFailure(error);
+            if (isSandboxGoneError(error)) {
+              ctx.computer.lazy?.invalidate?.();
+            }
             throw error;
           },
         );
@@ -708,7 +738,12 @@ export const computerTools: ToolHandlers = {
           running: true,
           notice: [SHELL_STILL_RUNNING_NOTICE, proxied.notice].filter(Boolean).join(" "),
         });
-        if (isRunningShellCommand(returned)) observer?.onShellStillRunning?.(completion);
+        if (isRunningShellCommand(returned)) {
+          if (ctx.state?.computerUse) {
+            ctx.state.computerUse.backgroundShellActive = true;
+          }
+          observer?.onShellStillRunning?.(completion);
+        }
         return returned;
       }
       clearPublishTimer();
@@ -736,6 +771,13 @@ export const computerTools: ToolHandlers = {
             : error.workspace;
         const requested = redactSecrets(String(args.cwd ?? "."), ctx.secrets);
         return call.finish({ error: shellCwdMissingError(requested, home) });
+      }
+      if (isSandboxGoneError(error)) {
+        ctx.computer.lazy?.invalidate?.();
+        return call.finish({
+          error:
+            "The computer restarted or stopped while this command was running. Retry to reconnect to the restarted computer and check the workspace state.",
+        });
       }
       throw error;
     }
@@ -773,6 +815,13 @@ export const computerTools: ToolHandlers = {
         await recordComputerAction(ctx, call, "open_path", requestedPath, {
           error: error instanceof Error ? error.message : "could not open path",
         });
+        if (isSandboxGoneError(error)) {
+          ctx.computer.lazy?.invalidate?.();
+          return call.finish({
+            error:
+              "The computer restarted or stopped while this command was running. Retry to reconnect to the restarted computer and check the workspace state.",
+          });
+        }
         throw error;
       }
     }, call.finish);
@@ -809,6 +858,13 @@ export const computerTools: ToolHandlers = {
         await recordComputerAction(ctx, call, "launch_app", application, {
           error: error instanceof Error ? error.message : "could not launch app",
         });
+        if (isSandboxGoneError(error)) {
+          ctx.computer.lazy?.invalidate?.();
+          return call.finish({
+            error:
+              "The computer restarted or stopped while this command was running. Retry to reconnect to the restarted computer and check the workspace state.",
+          });
+        }
         throw error;
       }
     }, call.finish);

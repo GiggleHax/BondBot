@@ -345,8 +345,10 @@ describe("contracts", () => {
 
   it("rejects unknown built-in tool names and keeps a known denylist", () => {
     expect(
-      UpdateBotInput.parse({ botId: "bot-1", disabledBuiltinTools: ["web_search", "web_search"] })
-        .disabledBuiltinTools,
+      UpdateBotInput.parse({
+        botId: "bot-1",
+        disabledBuiltinTools: ["web_search", "web_search", "save_secret"],
+      }).disabledBuiltinTools,
     ).toEqual(["web_search"]);
     const unknown = UpdateBotInput.safeParse({
       botId: "bot-1",

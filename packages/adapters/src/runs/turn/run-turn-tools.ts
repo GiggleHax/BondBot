@@ -61,13 +61,26 @@ function showToolStep(ctx: RunContext, event: RuntimeEvent<"tool">) {
     });
     if (early) keepToolStepResult(reply, early, ctx.secrets);
   }
+  // A call that finished before this event was handled started its measured duration earlier.
+  const earlyEnd = early && Date.parse(reply.toolFinishedAt.get(event.executionId) ?? "");
+  const startedAt = new Date(
+    early && earlyEnd ? earlyEnd - Math.max(0, early.durationMs) : Date.now(),
+  ).toISOString();
   reply.toolCalls.push(
     ...callSteps.map((name) => ({
       label: humanizeToolName(name),
       executionId: event.executionId,
       ...(ownStep ? { tool: event.name } : {}),
+      startedAt,
     })),
   );
+}
+
+/** The reply step's timing, including a finish recorded while the call event was waiting. */
+function callTimingPayload(reply: RunContext["state"]["reply"], executionId: string) {
+  const startedAt = reply.toolCalls.find((call) => call.executionId === executionId)?.startedAt;
+  const finishedAt = reply.toolFinishedAt.get(executionId);
+  return { ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}) };
 }
 
 /** Show the tool step, stop a repeating loop, and run the tool for scripted runtimes. */
@@ -78,16 +91,16 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
   // client must see that text before the tool call it describes.
   await flushProgress(ctx);
   // The call a paused turn resumes on already shows as a step in the reply it saved.
-  if (!reply.toolCalls.some((call) => call.executionId === event.executionId))
-    showToolStep(ctx, event);
+  const newTool = !reply.toolCalls.some((call) => call.executionId === event.executionId);
+  if (newTool) showToolStep(ctx, event);
   // Text before ask_user stays pending: the run pauses next, and the question needs it.
   const heldNote =
     event.name === "message_user" || event.name === "ask_user"
       ? undefined
-      : await publishMidTurnNarration(ctx);
+      : await publishMidTurnNarration(ctx, { timelineStep: newTool });
   // A step without a note of its own replaces the earlier one in the live view, so its status
   // lines show again.
-  if (!heldNote) reply.narrationStatusShowing = false;
+  if (typeof heldNote !== "string") reply.narrationStatusShowing = false;
   reply.assistantTurnText = "";
   reply.textSinceLastStep = "";
   reply.assistantTurnBreakPending = true;
@@ -97,7 +110,12 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
     botId: bot.id,
     type: "agent.tool.called",
     runId,
-    payload: { name: event.name, executionId: event.executionId },
+    payload: {
+      name: event.name,
+      executionId: event.executionId,
+      ...(heldNote && typeof heldNote !== "string" ? heldNote : {}),
+      ...callTimingPayload(reply, event.executionId),
+    },
   });
   await showNarrationStatus(ctx, heldNote);
   tryFlushPendingTools(reply);
@@ -148,12 +166,16 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
       result,
     );
     const outcome = toolCompletionOutcome(completion);
+    const finishedAt = outcome ? new Date().toISOString() : undefined;
     if (outcome) reply.toolOutcomes.set(event.executionId, outcome);
+    if (finishedAt) reply.toolFinishedAt.set(event.executionId, finishedAt);
     keepToolStepResult(reply, completion, ctx.secrets);
-    await appendToolCompletionAudit(deps, audit, completion, ctx.secrets);
+    await appendToolCompletionAudit(deps, audit, completion, ctx.secrets, finishedAt);
     return isToolPauseResult(result);
   } catch (error) {
+    const finishedAt = new Date().toISOString();
     reply.toolOutcomes.set(event.executionId, "failed");
+    reply.toolFinishedAt.set(event.executionId, finishedAt);
     await appendToolCompletionAudit(
       deps,
       audit,
@@ -164,6 +186,7 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
         error,
       },
       ctx.secrets,
+      finishedAt,
     );
     throw error;
   }

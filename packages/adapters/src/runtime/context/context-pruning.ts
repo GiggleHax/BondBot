@@ -1,5 +1,8 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { modelImageLimitError } from "@rakazo/core";
+import { isVerbatimMcpResult, toolCallIdentity } from "../../mcp/verbatim-mcp-result.js";
+import type { ContextSelectionOptions } from "./context-selection.js";
+import { shortenToolResultText } from "./context-selection.js";
 import {
   SCREENSHOT_REMOVED_NOTE,
   STALE_PAGE_STATE_NOTE,
@@ -7,6 +10,94 @@ import {
 } from "./runtime-context.prompt.js";
 
 type ToolResultMessage = Extract<Message, { role: "toolResult" }>;
+
+/** Minimum whole-result window, unless the full model budget requires clipping. */
+export const RECENT_TOOL_RESULTS_TO_KEEP = 3;
+/** Keep editable source and fleet instruction versions intact. These tools bound their own output. */
+export const VERBATIM_TOOL_RESULTS: ReadonlySet<string> = new Set(["skill_read", "list_fleet"]);
+// History reads are exact evidence and keep their own offset-aware shortening elsewhere.
+export const UNSHORTENED_TOOL_RESULTS = new Set([
+  "read_history",
+  "search_history",
+  ...VERBATIM_TOOL_RESULTS,
+]);
+
+export function contextMessageText(message: Message): string {
+  if (typeof message.content === "string") return message.content;
+  return message.content
+    .filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join("\n");
+}
+
+/** Prepare both a whole-result window and a smaller fallback for context selection. */
+export function prepareToolResultPruning(
+  messages: Message[],
+  options: Pick<ContextSelectionOptions, "verbatimMcpServers" | "toolResultRecoveryNotice"> & {
+    wholeResultAllowance: number;
+    estimateMessage: (message: Message) => number;
+  },
+) {
+  const latestToolCall = messages.findLastIndex(
+    (message) =>
+      message.role === "assistant" && message.content.some((part) => part.type === "toolCall"),
+  );
+  const recentToolResults = new Set<number>();
+  let wholeResultTokens = 0;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!;
+    if (message.role !== "toolResult") continue;
+    const tokens = options.estimateMessage(message);
+    if (
+      recentToolResults.size >= RECENT_TOOL_RESULTS_TO_KEEP &&
+      wholeResultTokens + tokens > options.wholeResultAllowance
+    )
+      break;
+    recentToolResults.add(index);
+    wholeResultTokens += tokens;
+  }
+  // Forward pass so a reused tool-call id resolves to the call just before its result.
+  const latestCalls = new Map<string, unknown>();
+  const keptWhole = messages.map((message) => {
+    if (message.role === "assistant")
+      for (const part of message.content)
+        if (part.type === "toolCall") latestCalls.set(part.id, part);
+    if (message.role !== "toolResult") return false;
+    const call = toolCallIdentity(latestCalls.get(message.toolCallId), message.toolName);
+    return isVerbatimMcpResult(call.name, call.arguments, options.verbatimMcpServers);
+  });
+  return (keepRecent: boolean) =>
+    messages.map((message, index) => {
+      if (
+        message.role !== "toolResult" ||
+        index >= latestToolCall ||
+        (keepRecent && recentToolResults.has(index)) ||
+        (message.toolName !== undefined && UNSHORTENED_TOOL_RESULTS.has(message.toolName)) ||
+        keptWhole[index]
+      )
+        return message;
+      const source = contextMessageText(message);
+      if (source.length <= 1024) return message;
+      // The model read this result on an earlier step, so mark it as shortened after use.
+      const shortened = shortenToolResultText(
+        source,
+        1024,
+        { name: message.toolName },
+        {
+          afterUse: true,
+          recoveryNotice: options.toolResultRecoveryNotice?.(message.toolCallId, source),
+        },
+      );
+      if (shortened.length >= source.length) return message;
+      return {
+        ...message,
+        content: [
+          { type: "text" as const, text: shortened },
+          ...message.content.filter((part) => part.type === "image"),
+        ],
+      };
+    });
+}
 
 const DEFAULT_COMPUTER_SCREENSHOTS_TO_KEEP = 2;
 

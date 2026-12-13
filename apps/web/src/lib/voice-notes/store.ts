@@ -4,7 +4,7 @@
  * loses more than the last slice, and the queue survives reloads while offline.
  */
 
-export type VoiceNoteState = "recording" | "pending" | "uploading" | "sent" | "failed";
+type VoiceNoteState = "recording" | "pending" | "uploading" | "sent" | "failed";
 
 /** Where the finished note is delivered: the chat the composer was showing. */
 export type VoiceNoteTarget = { botId: string } | { groupId: string };
@@ -29,7 +29,7 @@ export type LocalVoiceNote = {
   attempts?: number;
 };
 
-export type VoiceNoteChunk = { clientId: string; index: number; blob: Blob };
+type VoiceNoteChunk = { clientId: string; index: number; blob: Blob };
 
 export interface VoiceNoteStore {
   putNote(note: LocalVoiceNote): Promise<void>;

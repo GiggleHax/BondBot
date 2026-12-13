@@ -6,7 +6,7 @@ export type ChatSoundCue = "sent" | "working" | "attention" | "error";
 /** Characters streamed in one event: reasoning sounds as thinking, reply text as typing. */
 export type StreamedChars = { thinking: number; typing: number };
 
-export type ChatSound = { cue: ChatSoundCue } | { streamed: StreamedChars };
+type ChatSound = { cue: ChatSoundCue } | { streamed: StreamedChars };
 
 type SoundEvent = Pick<ProductEvent, "type" | "payload" | "createdAt">;
 

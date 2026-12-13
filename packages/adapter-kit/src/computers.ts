@@ -58,6 +58,24 @@ export interface WorkspaceExportLimits {
   maxFiles: number;
 }
 
+export interface SandboxStopDetail {
+  reasonCode?: string;
+  exitCode?: number;
+  oomKilled?: boolean;
+  error?: string;
+  finishedAt?: string;
+  startedAt?: string;
+}
+
+export interface SandboxRuntimeStatus {
+  running: boolean;
+  startedAt?: string;
+  finishedAt?: string;
+  exitCode?: number;
+  oomKilled?: boolean;
+  error?: string;
+}
+
 export interface ComputerRef {
   id: string;
   botId: string;
@@ -67,6 +85,10 @@ export interface ComputerRef {
   fresh?: boolean;
   /** True when this call started a stopped computer. Providers that cannot tell leave it unset. */
   started?: boolean;
+  /** Provider's current boot/start ISO timestamp when known. */
+  startedAt?: string;
+  /** Exit/stop metadata captured when a stopped or replaced machine was brought back up. */
+  stopDetail?: SandboxStopDetail;
   /** Size the provider confirmed for this running machine. */
   size?: ComputerSize;
   /**

@@ -43,6 +43,7 @@ describe.skipIf(!databaseAvailable)("tool-choice eval through the product", () =
   ])(
     "grades only $name against the final turn",
     async ({ steps, pass }) => {
+      vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
       const scenario = TOOL_CHOICE_CASES.find((c) => c.id === "ask-no-offer-card")!;
       const model = await startModelEmulator({ apiKey: fixtureKey, steps: steps() });
       const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-tool-choice-eval-"));

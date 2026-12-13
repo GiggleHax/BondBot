@@ -1,9 +1,9 @@
 import { createStoredPreference } from "./preferences/stored-preference";
 
-export const REASONING_STORAGE_KEY = "rakazo.showReasoning";
+const REASONING_STORAGE_KEY = "rakazo.showReasoning";
 
 /** Default on: only a saved "off" hides the reasoning under bot replies. */
-export function normalizeReasoningEnabled(raw: string | null | undefined): boolean {
+function normalizeReasoningEnabled(raw: string | null | undefined): boolean {
   return raw?.trim().toLowerCase() !== "off";
 }
 

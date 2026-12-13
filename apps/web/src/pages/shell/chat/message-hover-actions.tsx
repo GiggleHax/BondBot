@@ -14,7 +14,9 @@ import {
   CopyTextFallback,
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
   Popover,
   PopoverContent,
@@ -37,6 +39,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { MessageHoverMetadata } from "../../../components/messages/MessageHoverMetadata";
+import { StampTime } from "../../../components/messages/StampTime";
 import { isPendingSendMessage } from "../../../lib/composer/pending-send";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useSave } from "../../../lib/query/query";
@@ -45,6 +48,11 @@ import { useMessagePins } from "./message-pins";
 
 // Local change (BondBot, 2026-11-21): no emoji reaction button in the action row.
 const SHOW_REACTION_BUTTON = false;
+
+// Below `md` the transcript pads 1rem, so a card frame capped at `100% - 8rem` leaves 9rem (144px)
+// for its rail. Measured in Chromium at 720px: the clock with two 28px actions needs 115px, with
+// three 146px. Past two actions a card's rail drops the clock there; the exact time stays in More.
+const CARD_RAIL_ACTIONS_WITH_CLOCK_BELOW_MD = 2;
 
 type MessageHoverActionsProps = {
   message: ThreadMessage;
@@ -126,10 +134,17 @@ function MessageActions({
   if (speakerName && when) groupLabel = t`Message actions, ${speakerName}, ${when}`;
   else if (speakerName) groupLabel = t`Message actions, ${speakerName}`;
   else if (when) groupLabel = t`Message actions, ${when}`;
+  // The exact time lives in the details: beside the actions on hover or focus, in More on touch.
+  const exactAt = message.createdAt;
+  const sentLabel = t`Sent at`;
   const messageText = copyableMessageText(message);
   const copied = copiedNow && (copiedText === messageText || copiedText === message.id);
   // A message with nothing to copy (a lone image, say) gets no Copy button.
   const canCopy = Boolean(messageText);
+  const showReact = SHOW_REACTION_BUTTON && canReactToThreadMessage(message);
+  // Reply and More always show; React, Stop and Copy only sometimes.
+  const railActions = 2 + Number(showReact) + Number(Boolean(speech?.speaking)) + Number(canCopy);
+  const clockFitsCardRail = railActions <= CARD_RAIL_ACTIONS_WITH_CLOCK_BELOW_MD;
 
   function copyMessage() {
     const text = messageText;
@@ -157,7 +172,14 @@ function MessageActions({
         aria-label={groupLabel}
         className="flex items-center gap-0.5"
       >
-        {SHOW_REACTION_BUTTON && canReactToThreadMessage(message) ? (
+        {exactAt ? (
+          <StampTime
+            at={exactAt}
+            label={sentLabel}
+            className={`px-1 text-label [@media(hover:none)]:hidden ${clockFitsCardRail ? "" : "max-md:in-data-card-frame:hidden"}`}
+          />
+        ) : null}
+        {showReact ? (
           <Popover open={reactionsOpen} onOpenChange={setReactionsOpen}>
             <PopoverTrigger aria-label={t`React`} className={iconButtonClass}>
               <Smile size={15} strokeWidth={1.7} />
@@ -219,6 +241,13 @@ function MessageActions({
             <MoreHorizontal size={15} strokeWidth={1.7} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align={side === "end" ? "start" : "end"} className="w-auto">
+            {exactAt ? (
+              <DropdownMenuGroup>
+                <DropdownMenuLabel data-testid="message-exact-time">
+                  <StampTime at={exactAt} label={sentLabel} />
+                </DropdownMenuLabel>
+              </DropdownMenuGroup>
+            ) : null}
             {canMarkMessageUnread(message) && !markedUnread ? (
               <DropdownMenuItem
                 onClick={() => {

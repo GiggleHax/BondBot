@@ -992,6 +992,7 @@ model Space {
   invites                     SpaceInvite[]
   bots                        Bot[]
   vpnSwitchPrompts            VpnSwitchPrompt[]
+  computerBackgroundWork      ComputerBackgroundWork[]
   botSections                 BotSection[]
   botDeletions                BotDeletion[]
   threads                     Thread[]
@@ -1443,6 +1444,7 @@ model Bot {
   emailAddress      BotEmailAddress?
   emailMessages     BotEmailMessage[]
   emailLabels       EmailLabel[]
+  computerBackgroundWork ComputerBackgroundWork[]
   phoneCalls        PhoneCall[]
 
   @@unique([spaceId, spawnKey])
@@ -1555,6 +1557,7 @@ model Thread {
   runs                        Run[]
   routines                    Routine[]
   phoneCalls                  PhoneCall[]
+  computerBackgroundWork      ComputerBackgroundWork[]
 
   @@index([spaceId])
   @@index([spaceId, userId])
@@ -2564,6 +2567,13 @@ model Computer {
   diskFreeBytes           BigInt?
   /// How full the disk was when the user hid its warning; the warning returns once it is fuller.
   diskDismissedPercent    Int?
+  /// The provider's current runtime boot timestamp, used to detect in-place restarts.
+  providerStartedAt       DateTime?
+  /// When the computer last restarted or stopped unexpectedly, and why.
+  lastRestartAt           DateTime?
+  lastRestartReason       String?
+  /// When the user dismissed the restart notice; reappears if a newer restart occurs.
+  restartDismissedAt      DateTime?
   vpnProfile              String?
   vpnLocked               Boolean                  @default(false)
   /// Ordered fallback VPN profile ids tried (or suggested) when `vpnProfile` drops.
@@ -2581,6 +2591,7 @@ model Computer {
   homeDeletionNotice      HomeDeletionNotice?
   homeVersions            ComputerHomeVersion[]
   vpnSwitchPrompts        VpnSwitchPrompt[]
+  backgroundWork          ComputerBackgroundWork[]
   /// Scope "member": a private bot's computer for one member's chats with it, kept for that member.
   memberBotId             String?
   memberBot               Bot?                     @relation("BotMemberComputers", fields: [memberBotId], references: [id], onDelete: SetNull)
@@ -2695,6 +2706,30 @@ model ComputerExecutionLease {
   @@index([computerId, expiresAt])
   @@index([botId, expiresAt])
   @@map("computer_execution_leases")
+}
+
+/// Active background jobs running on a computer for a bot/thread, so an unexpected restart
+/// wakes the bot to check and resume its interrupted work.
+model ComputerBackgroundWork {
+  id         String   @id @default(cuid())
+  spaceId    String
+  space      Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId     String
+  computerId String
+  computer   Computer @relation(fields: [computerId], references: [id], onDelete: Cascade)
+  botId      String
+  bot        Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  threadId   String
+  thread     Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  runId      String
+  summary    String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([computerId, botId, threadId])
+  @@index([computerId])
+  @@index([spaceId])
+  @@map("computer_background_work")
 }
 
 model Artifact {

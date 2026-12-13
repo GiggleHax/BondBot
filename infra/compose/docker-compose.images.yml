@@ -49,6 +49,9 @@ x-app-environment: &app-environment # Runtime
   REMOTE_DISK_ENDPOINT:
   REMOTE_DISK_OBJECT_ENDPOINT:
   WAKEUP_DRIVER: graphile
+  GRAPHILE_BACKGROUND_CONCURRENCY:
+  MAX_CONCURRENT_RUNS:
+  HELPER_FANIN_DEADLINE_MS:
   AGENT_RUNTIME: pi
   API_URL: ${API_URL:-http://127.0.0.1:5173}
   MAX_UPLOAD_SIZE_MB:
@@ -129,6 +132,7 @@ x-app-environment: &app-environment # Runtime
   PI_DEFAULT_MODEL:
   PI_DEFAULT_CREDENTIALS:
   PI_SESSION_RECORDING:
+  RAKAZO_CACHE_RETENTION:
   RAKAZO_LIVE_MODEL_CATALOG:
   OPENROUTER_API_KEY:
   ANTHROPIC_API_KEY:
@@ -136,6 +140,7 @@ x-app-environment: &app-environment # Runtime
   MAX_TOOL_CALLS_PER_TURN:
   MODEL_STREAM_MAX_RETRIES:
   MODEL_STREAM_TIMEOUT_MS:
+  MODEL_FAILOVER_STREAM_TIMEOUT_MS:
   MODEL_CONNECT_TIMEOUT_MS:
   MODEL_CREDIT_OFFERINGS:
   MODEL_STREAM_IDLE_TIMEOUT_MS:
@@ -159,6 +164,10 @@ x-app-environment: &app-environment # Runtime
   RAKAZO_AUTO_REVIEW_MODEL:
   RAKAZO_AUTO_REVIEW_MIN_CONFIDENCE:
   RAKAZO_AUTO_REVIEW_TIMEOUT_MS:
+  RAKAZO_FINISH_CHECK:
+  RAKAZO_FINISH_CHECK_MAX_CONTINUATIONS:
+  RAKAZO_FINISH_CHECK_TIMEOUT_MS:
+  RAKAZO_LIVE_COMMENTARY:
   RAKAZO_CREDENTIAL_PROVIDER_ORIGINS:
   RELEASE_WATCH_EVAL_MODEL:
   FISH_TTS_MODEL:
@@ -299,6 +308,7 @@ x-app-environment: &app-environment # Runtime
   RAILWAY_SANDBOX_REGION:
   RAILWAY_MAX_WORKSPACE_FILE_BYTES:
   RAKAZO_COMPUTER_PROXY:
+  RAKAZO_COMPUTER_SUDO:
   WUYING_ACCESS_KEY_ID:
   WUYING_ACCESS_KEY_SECRET:
   WUYING_DESKTOP_ID:
@@ -431,7 +441,7 @@ services:
 
   # Pull-only stub so `compose up` fetches the published desktop image without a checkout.
   computer:
-    image: ${RAKAZO_COMPUTER_IMAGE:-ghcr.io/gigglehacks/bondbot/computer}:${RAKAZO_COMPUTER_IMAGE_TAG:-latest}
+    image: ${RAKAZO_COMPUTER_IMAGE:-ghcr.io/gigglehax/bondbot/computer}:${RAKAZO_COMPUTER_IMAGE_TAG:-latest}
     # Keep locally cached rollback images; latest still refreshes when explicitly pulled.
     pull_policy: missing
     command: ["true"]
@@ -502,7 +512,7 @@ services:
   # Runs from the app image. Not published as its own image and not exposed on the host:
   # access to the supervisor is equivalent to control of the Docker host.
   supervisor:
-    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehacks/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
+    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehax/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
     command: ["pnpm", "--filter", "@rakazo/sandbox-supervisor", "start"]
     init: true
@@ -518,7 +528,7 @@ services:
       SUPERVISOR_HOST: "0.0.0.0"
       SUPERVISOR_PORT: "7091"
       DOCKER_SOCKET: /var/run/docker.sock
-      RAKAZO_COMPUTER_IMAGE: ${RAKAZO_COMPUTER_IMAGE:-ghcr.io/gigglehacks/bondbot/computer}:${RAKAZO_COMPUTER_IMAGE_TAG:-latest}
+      RAKAZO_COMPUTER_IMAGE: ${RAKAZO_COMPUTER_IMAGE:-ghcr.io/gigglehax/bondbot/computer}:${RAKAZO_COMPUTER_IMAGE_TAG:-latest}
       RAKAZO_COMPUTER_SUDO: ${RAKAZO_COMPUTER_SUDO:-false}
       RAKAZO_COMPUTER_MEMORY: ${RAKAZO_COMPUTER_MEMORY:-2g}
       RAKAZO_COMPUTER_SWAP: ${RAKAZO_COMPUTER_SWAP:-0}
@@ -580,7 +590,7 @@ services:
   # with NET_ADMIN + SYS_MODULE; the supervisor reaches it through the socket in /var/run/rakazo-vpn.
   vpn:
     profiles: [vpn]
-    image: ${RAKAZO_VPN_IMAGE:-ghcr.io/gigglehacks/bondbot/vpn}:${RAKAZO_VPN_IMAGE_TAG:-latest}
+    image: ${RAKAZO_VPN_IMAGE:-ghcr.io/gigglehax/bondbot/vpn}:${RAKAZO_VPN_IMAGE_TAG:-latest}
     restart: unless-stopped
     network_mode: host
     cap_add:
@@ -594,7 +604,7 @@ services:
       - vpn-data:/data
 
   migrate:
-    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehacks/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
+    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehax/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
     working_dir: /app/apps/api
     command: ["pnpm", "db:deploy"]
     restart: "no"
@@ -614,7 +624,7 @@ services:
         condition: service_healthy
 
   api:
-    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehacks/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
+    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehax/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
     # Node runs directly, not through pnpm: pnpm does not pass SIGTERM on, so a stop would kill the
     # process before its graceful shutdown finishes in-flight requests and jobs.
@@ -730,7 +740,7 @@ services:
       retries: 20
 
   worker:
-    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehacks/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
+    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehax/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
     # Directly, not through pnpm, so a stop reaches it (see the api command).
     working_dir: /app/apps/worker
@@ -759,6 +769,7 @@ services:
       <<: *app-environment
       WEB_ORIGIN: ${WEB_ORIGIN:-http://127.0.0.1:5173}
       GRAPHILE_WORKER_CONCURRENCY:
+      WORKER_CONTROL_POOL_MAX:
       RUN_DRAIN_ENABLED:
       # As on the api, so both treat the speech server's bare host name as private.
       VOICE_NOTES_STT_URL: ${VOICE_NOTES_STT_URL:-http://stt:8000/v1}
@@ -778,7 +789,7 @@ services:
         condition: service_healthy
 
   web:
-    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehacks/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
+    image: ${RAKAZO_IMAGE:-ghcr.io/gigglehax/bondbot/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
     # Directly, not through pnpm, so a stop reaches it (see the api command).
     working_dir: /app/apps/web
@@ -873,7 +884,7 @@ services:
   # Opt-in only: this process has root-equivalent Docker access, never a published port.
   updater:
     profiles: [updater]
-    image: ${RAKAZO_UPDATER_IMAGE:-ghcr.io/gigglehacks/bondbot/updater}:${RAKAZO_UPDATER_IMAGE_TAG:-latest}
+    image: ${RAKAZO_UPDATER_IMAGE:-ghcr.io/gigglehax/bondbot/updater}:${RAKAZO_UPDATER_IMAGE_TAG:-latest}
     restart: unless-stopped
     # Allow a 10-minute pull, 90-minute recreate and 90-minute recovery, plus checks.
     stop_grace_period: 4h
@@ -891,8 +902,8 @@ services:
       BONDBOT_API_HEALTH_URL: ${BONDBOT_API_HEALTH_URL:-http://api:3100/health}
       RAKAZO_UPDATER_HOST: "0.0.0.0"
       RAKAZO_UPDATER_PORT: "7092"
-      RAKAZO_IMAGE: ${RAKAZO_IMAGE:-ghcr.io/gigglehacks/bondbot/app}
-      RAKAZO_COMPUTER_IMAGE: ${RAKAZO_COMPUTER_IMAGE:-ghcr.io/gigglehacks/bondbot/computer}
+      RAKAZO_IMAGE: ${RAKAZO_IMAGE:-ghcr.io/gigglehax/bondbot/app}
+      RAKAZO_COMPUTER_IMAGE: ${RAKAZO_COMPUTER_IMAGE:-ghcr.io/gigglehax/bondbot/computer}
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-rakazo}
       RAKAZO_DEPLOY_DIR: ${RAKAZO_DEPLOY_DIR:-/srv/rakazo}
       RAKAZO_COMPOSE_FILE: ${RAKAZO_COMPOSE_FILE:-docker-compose.images.yml}

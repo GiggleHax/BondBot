@@ -43,7 +43,6 @@ export const BUILTIN_TOOL_NAMES = [
   "connect_app",
   "message_user",
   "request_secret",
-  "save_secret",
   "generate_secret",
   "list_secrets",
   "secret_request",
@@ -138,6 +137,7 @@ export type BuiltinToolName = z.infer<typeof BuiltinToolNameSchema>;
 
 const builtinToolNameSet: ReadonlySet<string> = new Set(BUILTIN_TOOL_NAMES);
 const RETIRED_SERVICE_SEARCH = "service_search";
+const retiredBuiltinToolNames = new Set([RETIRED_SERVICE_SEARCH, "save_secret"]);
 
 export function isBuiltinToolName(name: string): name is BuiltinToolName {
   return builtinToolNameSet.has(name);
@@ -157,10 +157,10 @@ export function disabledBuiltinToolSet(names: readonly string[] | undefined): Se
 
 export const DisabledBuiltinToolsSchema = z
   .array(z.string().trim().min(1).max(64))
-  .max(BUILTIN_TOOL_NAMES.length + 1)
+  .max(BUILTIN_TOOL_NAMES.length + retiredBuiltinToolNames.size)
   .superRefine((names, ctx) => {
     names.forEach((name, index) => {
-      if (name !== RETIRED_SERVICE_SEARCH && !isBuiltinToolName(name)) {
+      if (!retiredBuiltinToolNames.has(name) && !isBuiltinToolName(name)) {
         ctx.addIssue({
           code: "custom",
           message: `Unknown built-in tool: ${name}`,

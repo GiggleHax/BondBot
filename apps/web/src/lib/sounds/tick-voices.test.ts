@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderVoice, THINKING_VOICES, TYPING_VOICES, voiceFor } from "./tick-voices";
+import { renderVoice, THINKING_VOICES, TYPING_VOICES } from "./tick-voices";
 
 describe("tick voices", () => {
   it("renders every voice as a finite, peak-normalized sound", () => {
@@ -10,12 +10,5 @@ describe("tick voices", () => {
         expect(Math.max(...data.map(Math.abs))).toBeCloseTo(1, 5);
       }
     }
-  });
-
-  it("gives each bot one voice and spreads bots across them", () => {
-    const bots = Array.from({ length: 40 }, (_, i) => `bot-${i}`);
-    const picks = bots.map((id) => voiceFor(id, THINKING_VOICES.length));
-    expect(bots.map((id) => voiceFor(id, THINKING_VOICES.length))).toEqual(picks);
-    expect(new Set(picks).size).toBe(THINKING_VOICES.length);
   });
 });

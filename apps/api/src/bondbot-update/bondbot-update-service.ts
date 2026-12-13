@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -31,8 +30,13 @@ import {
   RAKAZO_SIGNIFICANT_AHEAD_COMMITS,
   rakazoCompareUrl,
 } from "@rakazo/core";
+import { bestEffort, getLogger } from "@rakazo/logging";
+import { isAdmin } from "../auth/admins.js";
+import type { RouterDeps } from "../router.js";
+import type { BondbotCommandResult, BondbotCommandRunner } from "./bondbot-command.js";
+import { outputTail, runBondbotCommand } from "./bondbot-command.js";
 
-export class BondbotUpdateBusyError extends ClientError {
+class BondbotUpdateBusyError extends ClientError {
   constructor(message = "Another update is already in progress.") {
     super("CONFLICT", message, "BONDBOT_UPDATE_BUSY");
     this.name = "BondbotUpdateBusyError";
@@ -59,22 +63,12 @@ class SourceUpdateFailure extends Error {
   }
 }
 
-/** The end of a command's output, short enough for the job's logTail. */
-export function outputTail(output: string): string | null {
-  const trimmed = output.trim();
-  return trimmed.length > 3500 ? trimmed.slice(-3500) : trimmed || null;
-}
-
-export class BondbotUpdateForbiddenError extends ClientError {
+class BondbotUpdateForbiddenError extends ClientError {
   constructor(message = "Only this server's owner can update BondBot.") {
     super("FORBIDDEN", message, "BONDBOT_UPDATE_FORBIDDEN");
     this.name = "BondbotUpdateForbiddenError";
   }
 }
-
-import { bestEffort } from "@rakazo/logging";
-import { isAdmin } from "../auth/admins.js";
-import type { RouterDeps } from "../router.js";
 
 const CHECK_CACHE_TTL_MS = 5 * 60 * 1000;
 const UPSTREAM_CACHE_TTL_MS = 60 * 60 * 1000;
@@ -97,42 +91,6 @@ interface CachedRemoteRelease {
   changelogSummary: string | null;
   checkError: string | null;
 }
-
-export interface BondbotCommandResult {
-  ok: boolean;
-  stdout: string;
-  output: string;
-}
-
-export type BondbotCommandRunner = (
-  command: string,
-  args: string[],
-  options: { cwd: string; timeoutMs: number },
-) => Promise<BondbotCommandResult>;
-
-const defaultRunner: BondbotCommandRunner = (command, args, options) =>
-  new Promise((resolve) => {
-    execFile(
-      command,
-      args,
-      {
-        cwd: options.cwd,
-        timeout: options.timeoutMs,
-        maxBuffer: 4 * 1024 * 1024,
-        // pnpm is a .cmd script on Windows, which only a shell can start. The arguments are fixed.
-        shell: process.platform === "win32",
-      },
-      (error, stdout, stderr) => {
-        const combined = `${stdout}${stderr}`.trim();
-        const output = combined.length > 3500 ? combined.slice(-3500) : combined;
-        resolve({
-          ok: !error,
-          stdout: String(stdout),
-          output: error && !output ? error.message : output,
-        });
-      },
-    );
-  });
 
 let cachedRelease: CachedRemoteRelease | null = null;
 let inFlightReleaseCheck: Promise<CachedRemoteRelease> | null = null;
@@ -792,7 +750,7 @@ export async function applyBondbotUpdate(
       restartRequired: false,
       logTail: null,
     };
-    void runSourceCheckoutUpdate(repoRoot, options?.run ?? defaultRunner);
+    void runSourceCheckoutUpdate(repoRoot, options?.run ?? runBondbotCommand);
     return sourceJob;
   }
 
@@ -874,6 +832,7 @@ async function proxyUpdaterSidecar(
 }
 
 async function runSourceCheckoutUpdate(repoRoot: string, run: BondbotCommandRunner) {
+  const log = getLogger();
   try {
     sourceJob = {
       ...sourceJob,
@@ -892,6 +851,14 @@ async function runSourceCheckoutUpdate(repoRoot: string, run: BondbotCommandRunn
         "Local git working tree has uncommitted changes. Commit or stash them first.",
       );
     }
+    const before = await run("git", ["rev-parse", "HEAD"], {
+      cwd: repoRoot,
+      timeoutMs: 10_000,
+    });
+    const beforeCommit = before.stdout.trim();
+    if (!before.ok || !/^[0-9a-f]{40,64}$/.test(beforeCommit)) {
+      throw new SourceUpdateFailure("Could not read HEAD before pulling.", before.output);
+    }
 
     sourceJob = {
       ...sourceJob,
@@ -899,20 +866,84 @@ async function runSourceCheckoutUpdate(repoRoot: string, run: BondbotCommandRunn
       progress: 26,
       message: `Pulling latest ${BONDBOT_GITHUB_BRANCH} from GitHub...`,
     };
-    const pull = await run("git", ["pull", "--ff-only", "origin", BONDBOT_GITHUB_BRANCH], {
-      cwd: repoRoot,
+    const pullArgs = ["pull", "--ff-only", "origin", BONDBOT_GITHUB_BRANCH];
+    const pullStartedAt = Date.now();
+    const pullBindings = {
+      jobId: sourceJob.jobId,
+      command: "git",
+      args: pullArgs,
+      branch: BONDBOT_GITHUB_BRANCH,
+      beforeCommit,
       timeoutMs: 120_000,
-    });
-    if (!pull.ok)
+    };
+    log.debug("source update git pull starting", pullBindings);
+    let pull: BondbotCommandResult;
+    try {
+      pull = await run("git", pullArgs, {
+        cwd: repoRoot,
+        timeoutMs: pullBindings.timeoutMs,
+        onOutput: (stream, chunk) =>
+          log.debug("source update git pull output", {
+            ...pullBindings,
+            stream,
+            elapsedMs: Date.now() - pullStartedAt,
+            output: String(chunk),
+          }),
+      });
+    } catch (error) {
+      log.debug("source update git pull threw", {
+        ...pullBindings,
+        elapsedMs: Date.now() - pullStartedAt,
+        error,
+      });
+      throw error;
+    }
+    const pullDurationMs = Date.now() - pullStartedAt;
+    if (!pull.ok) {
+      log.debug("source update git pull failed", {
+        ...pullBindings,
+        elapsedMs: pullDurationMs,
+        output: pull.output,
+      });
       throw new SourceUpdateFailure("Could not fast-forward pull from GitHub.", pull.output);
+    }
+    log.debug("source update git pull completed", {
+      ...pullBindings,
+      elapsedMs: pullDurationMs,
+      output: pull.output,
+    });
 
-    const rev = await run("git", ["rev-parse", "--short=10", "HEAD"], {
+    const rev = await run("git", ["rev-parse", "HEAD", "FETCH_HEAD"], {
       cwd: repoRoot,
       timeoutMs: 10_000,
     });
+    const commits = rev.stdout.trim().split(/\s+/);
+    if (!rev.ok || commits.length !== 2 || commits.some((sha) => !/^[0-9a-f]{40,64}$/.test(sha))) {
+      throw new SourceUpdateFailure(
+        "Could not verify HEAD and fetched commit after pulling.",
+        rev.output,
+      );
+    }
+    const afterCommit = commits[0] ?? "";
+    const fetchedCommit = commits[1] ?? "";
+    log.debug("source update git pull verifying commits", {
+      ...pullBindings,
+      afterCommit,
+      fetchedCommit,
+      changed: beforeCommit !== afterCommit,
+    });
+    if (afterCommit !== fetchedCommit) {
+      const message = `Git pull did not update HEAD to the fetched commit (before ${beforeCommit}, after ${afterCommit}, fetched ${fetchedCommit}).`;
+      log.warn("source update git pull commit mismatch", {
+        ...pullBindings,
+        afterCommit,
+        fetchedCommit,
+      });
+      throw new SourceUpdateFailure(message, pull.output);
+    }
     sourceJob = {
       ...sourceJob,
-      targetCommit: rev.ok ? rev.stdout.trim() || null : null,
+      targetCommit: afterCommit.slice(0, 10),
       phase: "building",
       progress: 48,
       message: "Installing workspace dependencies...",

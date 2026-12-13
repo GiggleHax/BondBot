@@ -3,6 +3,44 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.32.1 / 1.34.1 (2026-12-12)  Translation & Self-Host Fixes
+
+- **Mobile** — Translation helpers use the language selected in the app.
+- **Self-host** — Compose passes configured worker, model runtime, and computer settings to the services that use them.
+- **Vault** — On Node 26, saving a replacement can recover an item whose old value can no longer be decrypted.
+
+## v0.32.0 / 1.34.0 (2026-12-12)  Bot Browser Extensions & Verified Updates
+
+- **Bot computers** — Updated Chromium and added default browser extensions. New browser sessions verify that they are connected to the bot's desktop browser.
+- **Self-host** — Sidebar updates prefer a published image and verify its revision against the release tag. Source-build installations can still build from a clean checkout when the release image is unavailable. [Upgrade guide](../self-host-upgrading.md#bondbot-sidebar-updates)
+
+## v0.31.0 / 1.33.0 (2026-12-12)  Desktop Access Sign-In & Mobile Computer Controls
+
+This release includes v0.30.1's shuffled thinking and typing sounds. For upgrades from v0.30.0 or earlier, the release highlights are:
+
+- **Desktop** — Sign in to a server protected by Cloudflare Access through your system browser, including with a passkey. [Setup guide](../self-host-clients.md#connect-the-desktop-app-through-cloudflare-access)
+- **Mobile** — Bot computer controls stay at the edge of the screen. Zoom, scrolling, and extra keys are available under **More controls**.
+- **Web** — Chat action buttons fit on narrow screens, and expanded single-tool cards show one timestamp. Settings shows one **Computers** entry.
+- **Self-host** — Source updates verify that the checkout matches the fetched commit. Database migrations use the image built for that update and have up to ten minutes to finish.
+- **Self-host upgrade** — BondBot moved to `GiggleHax/BondBot`. Update any custom Git remotes or container image overrides pointing to the old organization. The new image namespace is `ghcr.io/gigglehax/bondbot`.
+
+## v0.30.1 / 1.32.1 (2026-12-12)  Shuffled Thinking & Typing Sounds
+
+- **Sounds change as you listen**: a bot no longer keeps one thinking sound forever. The voice changes after a pause, or every few seconds of unbroken streaming, and never repeats back to back.
+- **More voices**: thinking adds Dead channel. Typing adds Soft blip, Soft radar, Velvet and Deep soft alongside Pin drop. Each has its own Play button in Settings.
+- Also ships the changes merged since v0.30.0: desktop sign-in through Cloudflare Access, mobile computer controls, narrow-screen chat fixes, safer self-host updates, and the repository's move to `GiggleHax/BondBot`.
+
+## v0.30.0 / 1.32.0 (2026-12-11)  Sparse Chat Timestamps
+
+- **Chat timestamps**: tool activity shows wall-clock times at useful boundaries, and expanded activity shows start times for long calls. The clocks stay consistent when you reopen the chat.
+- **Reply timestamps**: delayed replies can show when they were posted, even if they include an attachment or tool activity is hidden.
+
+## v0.29.0 / 1.31.0 (2026-12-11)  Run Timeline & macOS Memory
+
+- **Run timeline**: progress milestones appear next to the tool actions they describe, both during a run and when you reopen the chat. They no longer repeat in Reasoning.
+- **Replies**: repeated finish checks no longer publish the same final reply twice.
+- **macOS RAM meter**: reclaimable file cache no longer counts as used memory.
+
 ## v0.28.2 / 1.30.2 (2026-12-11)  VPN Prompt Buttons & Quieter Upstream Notice
 
 - **VPN prompt**: the choice between giving one bot its own computer and applying to the whole Team Computer no longer spills text out of its buttons. The labels are shorter and wrap when a bot name is long.
@@ -39,7 +77,7 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 ## v0.26.1 / 1.28.1 (2026-12-07)  Strict Upstream Rakazo Tracking & Working Notice Dismiss
 
-- **Accurate upstream base tracking**: updated `RAKAZO_BASE_COMMIT` to the synced `e8a71010c` upstream base commit, raised `RAKAZO_SIGNIFICANT_AHEAD_COMMITS` from 50 to 200 so the upstream badge only appears when genuinely far behind, and added automatic GitHub commit-ancestry and tag verification against `GiggleHacks/BondBot` so stale base constants can no longer cause false warnings.
+- **Accurate upstream base tracking**: updated `RAKAZO_BASE_COMMIT` to the synced `e8a71010c` upstream base commit, raised `RAKAZO_SIGNIFICANT_AHEAD_COMMITS` from 50 to 200 so the upstream badge only appears when genuinely far behind, and added automatic GitHub commit-ancestry and tag verification against `GiggleHax/BondBot` so stale base constants can no longer cause false warnings.
 - **Working notice dismissal**: fixed `BondBotUpdatePopover` so clicking **Dismiss** hides the `Rakazo base` warning section and closes the popover instead of leaving the warning visible on screen.
 
 ## v0.26.0 / 1.28.0 (2026-12-06)  Upstream Rakazo Base Update, Security Hardening & Fleet Fixes
@@ -401,7 +439,7 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 ## v0.4.0 / 1.9.0 (2026-11-27)
 
-- In-app BondBot update indicator: checks `GiggleHacks/BondBot` `main` on GitHub and shows a crisp red notification dot on `BONDBOT` in the sidebar (and mobile navigation button) for workspace owners/admins when a newer version is available.
+- In-app BondBot update indicator: checks `GiggleHax/BondBot` `main` on GitHub and shows a crisp red notification dot on `BONDBOT` in the sidebar (and mobile navigation button) for workspace owners/admins when a newer version is available.
 - Clickable update popover with version comparison (`vCurrent -> vNext`), changelog notes, optional `Skip` per version, and 1-click update with an animated progress bar (`Checking GitHub` -> `Downloading` -> `Building` -> `Migrating` -> `Restarting` -> auto-reload).
 - Works across both Docker Compose deployments (via the `updater` sidecar `/bondbot/status` and `/bondbot/apply` endpoints) and local git checkouts (`git pull --ff-only`, `pnpm install`, `pnpm build`).
 

@@ -7,7 +7,7 @@ const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
 const STARTUP_WAIT_MS = 3 * 60_000;
 const STARTUP_RETRY_MS = 5_000;
 
-export interface SttModelEnsurerOptions {
+interface SttModelEnsurerOptions {
   baseUrl: string;
   model: string;
   fetchFn?: typeof fetch;
@@ -151,7 +151,7 @@ export function createSttModelEnsurer(options: SttModelEnsurerOptions) {
   return { ensure, startBackground };
 }
 
-export type SttModelEnsurer = ReturnType<typeof createSttModelEnsurer>;
+type SttModelEnsurer = ReturnType<typeof createSttModelEnsurer>;
 
 /**
  * Runs a transcription call; for the deployment fallback server, waits for any in-flight

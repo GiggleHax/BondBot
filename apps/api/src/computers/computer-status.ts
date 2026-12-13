@@ -70,6 +70,9 @@ export function toComputerStatus(
     diskUsedBytes?: bigint | null;
     diskFreeBytes?: bigint | null;
     diskDismissedPercent?: number | null;
+    lastRestartAt?: Date | null;
+    lastRestartReason?: string | null;
+    restartDismissedAt?: Date | null;
     controlUserId?: string | null;
     controlLeaseId?: string | null;
     userId?: string | null;
@@ -112,6 +115,12 @@ export function toComputerStatus(
     diskPercent !== null &&
     diskPercent >= DISK_WARNING_PERCENT &&
     diskPercent > (computer?.diskDismissedPercent ?? 0);
+  const showRestartNotice = Boolean(
+    computer?.lastRestartAt &&
+      computer.lastRestartReason &&
+      (!computer.restartDismissedAt ||
+        computer.lastRestartAt.getTime() > computer.restartDismissedAt.getTime()),
+  );
   const controlHolder = (
     computer?.controlHolder === "bot" && !work.busyBotName
       ? "none"
@@ -143,5 +152,11 @@ export function toComputerStatus(
     terminalAvailable: capabilities.terminal,
     ...(capabilities.runsOnUserMachine ? { runsOnUserMachine: true } : {}),
     ...(diskFull ? { diskFullPercent: diskPercent } : {}),
+    ...(showRestartNotice
+      ? {
+          lastRestartAt: computer!.lastRestartAt!.toISOString(),
+          lastRestartReason: computer!.lastRestartReason!,
+        }
+      : {}),
   };
 }

@@ -18,7 +18,7 @@ export const screenDockHeightPreference = createStoredPreference<number>({
   serialize: (height) => String(Math.round(height)),
 });
 
-export const DOCK_MIN_HEIGHT = 84;
+const DOCK_MIN_HEIGHT = 84;
 
 /** Keeps the screen from swallowing the chat: at most 70% of the view, 40% while the keyboard is up. */
 export function clampDockHeight(height: number, viewportHeight: number): number {

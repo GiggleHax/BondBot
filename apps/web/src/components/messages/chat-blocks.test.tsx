@@ -5,13 +5,6 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@lingui/react/macro", () => ({
-  Trans: ({ children }: { children: ReactNode }) => children,
-  Plural: () => null,
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
-  }),
-}));
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: string }) => <p>{children}</p>,
   useExternalLinkOpener: () => ({ open: vi.fn(), dialog: null }),
@@ -62,11 +55,7 @@ const step = (label: string, failed = false) => ({
 });
 
 function dots(live: boolean, steps: ReturnType<typeof step>[]) {
-  const container = mount(
-    <ToolActivityDisclosure live={live} stepCount={steps.length} steps={steps}>
-      <span />
-    </ToolActivityDisclosure>,
-  );
+  const container = mount(<ToolActivityDisclosure live={live} steps={steps} />);
   return [...container.querySelectorAll("[data-tool-dot]")].map((dot) =>
     dot.getAttribute("data-tool-dot"),
   );

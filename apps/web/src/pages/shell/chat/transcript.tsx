@@ -18,6 +18,7 @@ import {
   liveMessageComposing,
   otherAuthor,
   peerExchangeLines,
+  previousMessageTimes,
   projectBotMentions,
   projectMessageReactions,
   separateAskAnswers,
@@ -329,6 +330,7 @@ export const Transcript = memo(function Transcript({
     [visibleReceipts, exchanges],
   );
   const separatorIds = useMemo(() => timeSeparatorIds(shownMessages), [shownMessages]);
+  const previousAtById = useMemo(() => previousMessageTimes(shownMessages), [shownMessages]);
   const unreadDividerId = useMemo(
     () => unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId),
     [shownMessages, unreadAfterSeq, olderCursor, meId],
@@ -822,6 +824,13 @@ export const Transcript = memo(function Transcript({
             }
             const message = item.message;
             const peerReceipt = isPeerReceiptBlocks(message.blocks);
+            const promptCard = message.blocks.some(
+              (block) =>
+                block.kind === "ask" ||
+                block.kind === "mcp_approval" ||
+                block.kind === "tool_question",
+            );
+            const productCards = message.blocks.some((block) => block.kind === "products");
             const messageReactions = reactionView.reactions.get(message.id);
             return (
               <Fragment key={message.id}>
@@ -838,19 +847,18 @@ export const Transcript = memo(function Transcript({
                   <div className={peerReceipt ? undefined : "relative flex"}>
                     <div
                       data-testid={peerReceipt ? undefined : "message-bubble-frame"}
+                      // Card frames keep only the 8rem reserve beside them; the action rail reads this.
+                      data-card-frame={
+                        !peerReceipt && (promptCard || productCards) ? "" : undefined
+                      }
                       className={
                         peerReceipt
                           ? undefined
-                          : message.blocks.some(
-                                (block) =>
-                                  block.kind === "ask" ||
-                                  block.kind === "mcp_approval" ||
-                                  block.kind === "tool_question",
-                              )
+                          : promptCard
                             ? "relative w-full min-w-0 max-w-[min(calc(100%_-_8rem),36rem)] [@media(hover:none)]:max-w-xl"
                             : // Product cards scroll across the transcript, wider than a bubble, but
                               // still leave room for the actions beside them.
-                              message.blocks.some((block) => block.kind === "products")
+                              productCards
                               ? "relative w-full min-w-0 max-w-[calc(100%_-_8rem)] [@media(hover:none)]:max-w-none"
                               : `relative ${
                                   message.blocks.some(
@@ -904,6 +912,8 @@ export const Transcript = memo(function Transcript({
                         onRefresh={onRefresh}
                         onBotChanged={onBotChanged}
                         onAddRoutine={onAddRoutine}
+                        previousAt={previousAtById.get(message.id)}
+                        separated={separatorIds.has(message.id)}
                         voiceReady={voiceReady}
                         speaking={speakingMessageId === message.id}
                         callHoldsSpeaker={callHoldsSpeaker}

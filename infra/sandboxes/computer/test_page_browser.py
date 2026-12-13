@@ -1381,12 +1381,21 @@ class AgentBrowserTest(unittest.TestCase):
                     helper.AgentBrowser(9223)
             self.assertEqual(os.listdir(config.parent), ["config.json"])
 
-    def test_refuses_a_browser_agent_browser_started_itself(self):
+    def test_accepts_a_fresh_attachment_only_to_the_screen_browser(self):
         launched = [{"success": True, "result": {"lifecycle": {"launched": True}}}]
-        with patch.object(helper.subprocess, "run",
-                          return_value=subprocess.CompletedProcess([], 0, json.dumps(launched), "")):
-            with self.assertRaisesRegex(RuntimeError, "not attached"):
-                helper.AgentBrowser(9222).batch([["snapshot"]])
+        screen_url = "ws://127.0.0.1:9222/devtools/browser/screen"
+        for url in (screen_url, "ws://127.0.0.1:9223/devtools/browser/other"):
+            attached = {"success": True, "data": {"cdpUrl": url}}
+            with self.subTest(url=url), patch.object(helper, "discover_ws_url", return_value=screen_url), \
+                    patch.object(helper.subprocess, "run", side_effect=[
+                        subprocess.CompletedProcess([], 0, json.dumps(reply), "") for reply in (launched, attached)
+                    ]):
+                browser = helper.AgentBrowser(9222)
+                if url == screen_url:
+                    self.assertEqual(browser.batch([["snapshot"]]), [launched[0]["result"]])
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "not attached"):
+                        browser.batch([["snapshot"]])
 
     def test_picks_the_tab_last_brought_to_the_front(self):
         listing = [{"type": "browser_ui", "id": "ui", "url": "chrome://webui-toolbar.top-chrome/"},

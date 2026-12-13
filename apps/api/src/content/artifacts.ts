@@ -16,7 +16,6 @@ import {
 import {
   AttachmentValidationError,
   attachmentStoredName,
-  ClientError,
   decodeAttachmentBase64,
   inferAttachmentMimeType,
   messageBlockForArtifact,
@@ -40,6 +39,13 @@ import {
 } from "@rakazo/db";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
+import {
+  ArtifactListCursorError,
+  decodeArtifactListCursor,
+  encodeArtifactListCursor,
+} from "./artifact-list-cursor.js";
+
+export { ArtifactListCursorError } from "./artifact-list-cursor.js";
 
 function resolveOwnedAttachmentMimeType(name: string, mimeType: string): string {
   const inferredType = inferAttachmentMimeType(name, mimeType);
@@ -449,7 +455,7 @@ export async function findReplayedArtifact(
   return row;
 }
 
-export function createdArtifact(row: Prisma.ArtifactGetPayload<Record<string, never>>) {
+function createdArtifact(row: Prisma.ArtifactGetPayload<Record<string, never>>) {
   return {
     id: row.id,
     botId: row.botId,
@@ -601,73 +607,6 @@ type ListSpaceRow = {
   createdAt: Date;
   versionCount: bigint | number;
 };
-
-export class ArtifactListCursorError extends ClientError {
-  constructor() {
-    super("BAD_REQUEST", "Invalid artifact cursor");
-    this.name = "ArtifactListCursorError";
-  }
-}
-
-type ArtifactListCursor = {
-  createdAt: string;
-  id: string;
-  botId: string | null;
-  madeByBots: boolean;
-  // Freezes the version set for this page sequence.
-  asOf: string;
-};
-
-const ARTIFACT_LIST_CURSOR_PREFIX = "v1.";
-
-function encodeArtifactListCursor(cursor: ArtifactListCursor): string {
-  return (
-    ARTIFACT_LIST_CURSOR_PREFIX + Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url")
-  );
-}
-
-function decodeArtifactListCursor(value: string): ArtifactListCursor {
-  if (!value.startsWith(ARTIFACT_LIST_CURSOR_PREFIX)) throw new ArtifactListCursorError();
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(
-      Buffer.from(value.slice(ARTIFACT_LIST_CURSOR_PREFIX.length), "base64url").toString("utf8"),
-    );
-  } catch {
-    throw new ArtifactListCursorError();
-  }
-  if (typeof parsed !== "object" || parsed === null) throw new ArtifactListCursorError();
-  const record = parsed as Record<string, unknown>;
-  if (
-    typeof record.createdAt !== "string" ||
-    typeof record.id !== "string" ||
-    !record.id ||
-    record.id.includes("\u0000") ||
-    typeof record.asOf !== "string"
-  ) {
-    throw new ArtifactListCursorError();
-  }
-  const botId = cursorBotId(record.botId);
-  const madeByBots = record.madeByBots ?? false;
-  if (typeof madeByBots !== "boolean") throw new ArtifactListCursorError();
-  const createdAt = new Date(record.createdAt);
-  const asOf = new Date(record.asOf);
-  if (Number.isNaN(createdAt.getTime()) || Number.isNaN(asOf.getTime())) {
-    throw new ArtifactListCursorError();
-  }
-  return {
-    createdAt: createdAt.toISOString(),
-    id: record.id,
-    botId,
-    madeByBots,
-    asOf: asOf.toISOString(),
-  };
-}
-
-function cursorBotId(value: unknown): string | null {
-  if (value === null || (typeof value === "string" && !value.includes("\u0000"))) return value;
-  throw new ArtifactListCursorError();
-}
 
 export async function listSpaceArtifacts(
   deps: { prisma: Pick<PrismaClient, "artifact" | "$queryRaw"> },

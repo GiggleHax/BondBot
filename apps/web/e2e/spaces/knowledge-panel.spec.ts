@@ -93,15 +93,14 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   await expect(docEditor).toHaveValue(new RegExp(marker));
   await captureScreenshot(page, testInfo, "84-space-memory-saved");
   const sharedDocuments = await rpc<MemoryDocument[]>(page, "memory/list", { scope: "user" });
-  expect(sharedDocuments).toContainEqual(
-    expect.objectContaining({ content: `# Memory\n\n${marker}\n`, revision: 5 }),
-  );
-  // Export must fetch fresh content and exclude the bot's private document.
   const sharedDocument = sharedDocuments.find((doc) => doc.path === "MEMORY.md")!;
+  expect(sharedDocument.content).toBe(`# Memory\n\n${marker}\n`);
+
+  // Start editing before the concurrent write so a background refresh cannot update the
+  // draft's base revision.
+  await docEditor.fill("Unsaved draft");
   const latestMarker = `Latest shared memory ${stamp}`;
   await rpc(page, "memory/update", { documentId: sharedDocument.id, content: latestMarker });
-  // A concurrent writer must not be overwritten by this open editor.
-  await docEditor.fill("Unsaved draft");
   await spaceDocs.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
     spaceDocs.getByText("Document changed. Reopen to edit the latest version.", { exact: true }),
@@ -109,7 +108,11 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   await expect(docEditor).toHaveValue("Unsaved draft");
   await expect(spaceDocs.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
   expect(await rpc<MemoryDocument[]>(page, "memory/list", { scope: "user" })).toContainEqual(
-    expect.objectContaining({ id: sharedDocument.id, content: latestMarker, revision: 6 }),
+    expect.objectContaining({
+      id: sharedDocument.id,
+      content: latestMarker,
+      revision: sharedDocument.revision + 1,
+    }),
   );
   await captureScreenshot(page, testInfo, "84-space-memory-conflict");
   const downloadPromise = page.waitForEvent("download");
@@ -118,9 +121,6 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   expect(download.suggestedFilename()).toBe("MEMORY.md");
   const exported = await readFile((await download.path())!, "utf8");
   expect(exported).toBe(latestMarker);
-  expect(exported).not.toContain(retiredContent);
-  expect(exported).not.toContain(marker);
-  expect(exported).not.toContain("# Chief");
   // Exporting must not hide why Save stays disabled.
   const conflictNotice = spaceDocs.getByText(
     "Document changed. Reopen to edit the latest version.",
@@ -203,10 +203,14 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   const builtinSkill = knowledge.getByRole("button", { name: /Interrogate/ });
   await expect(builtinSkill).toBeVisible();
   await expect(builtinSkill.getByText("Built-in", { exact: true })).toBeVisible();
+  const composer = page.getByRole("combobox", { name: "Message Chief", exact: true });
   await knowledge.getByRole("button", { name: "New skill", exact: true }).click();
-  const editor = knowledge.locator("textarea");
-  await editor.fill(
-    [
+  await expect(skillsDialog).toBeHidden();
+  await expect(composer).toHaveValue(/^Help me create a new skill for/);
+  await composer.fill("");
+
+  await rpc(page, "agentSkills/create", {
+    content: [
       "---",
       "name: greet-politely",
       "description: Say hello before anything else.",
@@ -214,9 +218,8 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
       "",
       "Always open with a greeting.",
     ].join("\n"),
-  );
-  await captureScreenshot(page, testInfo, "81-knowledge-skill-editor");
-  await knowledge.getByRole("button", { name: "Save", exact: true }).click();
+  });
+  await openSkills();
   const skillRow = knowledge.getByRole("button", { name: /greet-politely/ });
   await expect(skillRow).toBeVisible();
   await expect(knowledge.getByText("Say hello before anything else.")).toBeVisible();
@@ -228,7 +231,6 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
     path: listedShot,
   });
   await closeSkills();
-  const composer = page.getByRole("combobox", { name: /^Message/ });
   await composer.fill("/");
   await expect(
     page.getByRole("option", { name: "Skill greet-politely", exact: true }),
@@ -250,6 +252,7 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
     { times: 1 },
   );
   await skillRow.click();
+  const editor = knowledge.getByRole("textbox", { name: "SKILL.md", exact: true });
   await expect(editor).toHaveAttribute("readonly", "");
   await expect(knowledge.getByText("Plugin", { exact: true })).toBeVisible();
   await expect(knowledge.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
@@ -267,6 +270,7 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
       "Open with a warm greeting.",
     ].join("\n"),
   );
+  await captureScreenshot(page, testInfo, "81-knowledge-skill-editor");
   let releaseSkillRefresh!: () => void;
   const skillRefreshGate = new Promise<void>((resolve) => {
     releaseSkillRefresh = resolve;

@@ -12,7 +12,7 @@ import { drainQueue, VoiceNoteRejected } from "./uploader";
 /** Queued notes are tried again this often while the app is open, on top of `online`. */
 const SWEEP_MS = 30_000;
 
-export type VoiceNotesSnapshot = {
+type VoiceNotesSnapshot = {
   recording: { clientId: string; startedAt: number; target: VoiceNoteTarget } | null;
   /** Notes on this device that the server does not have yet. */
   queue: LocalVoiceNote[];
@@ -26,7 +26,7 @@ export type VoiceNotesSnapshot = {
   finishing: { clientId: string; durationMs: number; target: VoiceNoteTarget }[];
 };
 
-export type ServerVoiceNote = {
+type ServerVoiceNote = {
   clientId: string;
   status: "queued" | "transcribing" | "sending" | "failed";
   target: VoiceNoteTarget;
@@ -77,7 +77,7 @@ function newClientId(): string {
  * the connection allows. One instance per page; tabs share the queue through IndexedDB and
  * take turns uploading through a Web Lock.
  */
-export class VoiceNotes {
+class VoiceNotes {
   private snapshot: VoiceNotesSnapshot = {
     recording: null,
     queue: [],

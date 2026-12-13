@@ -726,7 +726,7 @@ const EPHEMERAL_STREAM_TYPES = new Set<ProductEvent["type"]>([
  * directly via realtime fanout / `pg_notify` without locking `threads` or inserting into `events`.
  * Falls back to durable persistence when realtime is absent or the payload exceeds `pg_notify` limits.
  */
-export async function publishTransientEvent(
+async function publishTransientEvent(
   prisma: PrismaClient,
   input: AppendEventInput,
   realtime?: RealtimeFanout,

@@ -71,9 +71,15 @@ RUN /tmp/apt-security.sh
 # Node bundles its own CA roots, but agent CLIs the server starts (such as `agy`) verify TLS
 # against the system store, which the slim base image leaves empty.
 # ffmpeg converts voice notes for playback and splits them for transcription.
-RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+ARG TARGETARCH
+# Suspend docker-clean during the install so apt keeps archives in the builder cache.
+RUN --mount=type=cache,id=apt-bookworm-archives-${TARGETARCH},target=/var/cache/apt/archives,sharing=locked \
+  --mount=type=cache,id=apt-bookworm-lists-${TARGETARCH},target=/var/lib/apt/lists,sharing=locked \
+  mv /etc/apt/apt.conf.d/docker-clean /tmp/docker-clean \
+  && apt-get -o APT::Update::Error-Mode=any update \
+  && apt-get upgrade -y --no-install-recommends \
   && apt-get install -y --no-install-recommends ca-certificates openssl openssh-client fontconfig fonts-dejavu-core ffmpeg \
-  && rm -rf /var/lib/apt/lists/*
+  && mv /tmp/docker-clean /etc/apt/apt.conf.d/docker-clean
 # Managed stdio package installs need npm; the Node image bundles an older copy.
 RUN npm install --global --ignore-scripts npm@11.21.2 && npm cache clean --force
 ENV COREPACK_HOME=/usr/local/share/corepack

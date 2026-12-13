@@ -1,6 +1,6 @@
-export const REMEMBER_ME_KEY = "rakazo.remember-me";
-export const LAST_LOGIN_EMAIL_KEY = "rakazo.last-login-email";
-export const MANUAL_SIGN_OUT_KEY = "rakazo.manual-sign-out";
+const REMEMBER_ME_KEY = "rakazo.remember-me";
+const LAST_LOGIN_EMAIL_KEY = "rakazo.last-login-email";
+const MANUAL_SIGN_OUT_KEY = "rakazo.manual-sign-out";
 
 export function readRememberMePreference(): boolean {
   try {

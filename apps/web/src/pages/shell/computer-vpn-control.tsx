@@ -55,12 +55,9 @@ function profileCountry(profile: VpnProfileInfo): string {
     : countryNameFor(profile.countryCode);
 }
 
-export type ProfileHealth = "up" | "down" | "blocked" | "fallback";
+type ProfileHealth = "up" | "down" | "blocked" | "fallback";
 
-export function getProfileHealth(
-  profileId: string,
-  overview: ComputerVpnOverview | null,
-): ProfileHealth {
+function getProfileHealth(profileId: string, overview: ComputerVpnOverview | null): ProfileHealth {
   const profile = overview?.profiles.find((p) => p.id === profileId);
   if (!profile?.up) return "down";
   let hasHealthy = false;

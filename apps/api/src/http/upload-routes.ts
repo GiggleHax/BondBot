@@ -57,7 +57,7 @@ const STATUS = {
   SERVICE_UNAVAILABLE: 503,
 } as const;
 
-export function mountUploadRoutes(app: Hono, deps: FileRouteDeps, sessionActor: SessionActor) {
+function mountUploadRoutes(app: Hono, deps: FileRouteDeps, sessionActor: SessionActor) {
   const repos = createRepos(deps.prisma);
   const groupRepos = createGroupRepos(deps.prisma);
   const uploads: LargeUploadDeps = {

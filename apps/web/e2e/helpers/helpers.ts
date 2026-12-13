@@ -1,4 +1,4 @@
-import type { Locator, Page, Request, Response, Route, TestInfo } from "@playwright/test";
+import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { signupRequiresEmailVerification } from "@rakazo/core";
 
@@ -33,21 +33,6 @@ export async function rpc<T>(page: Page, procedure: string, body: unknown): Prom
   return parsed.json as T;
 }
 
-/** The composer's attachment upload: raw bytes posted to `/api/artifacts`. */
-export function isAttachmentUpload(request: Request) {
-  return request.method() === "POST" && new URL(request.url()).pathname === "/api/artifacts";
-}
-
-/** The text the server stored for an attachment upload, read back through the download route. */
-export async function uploadedAttachmentText(page: Page, upload: Response) {
-  const target = new URL(upload.url()).searchParams;
-  const { id } = (await upload.json()) as { id: string };
-  const owner = [...target].filter(([key]) => key === "botId" || key === "groupId");
-  const stored = await page.request.get(`/api/artifacts/${id}?${new URLSearchParams(owner)}`);
-  expect(stored.ok()).toBe(true);
-  return stored.text();
-}
-
 export async function completeOnboarding(page: Page, testInfo?: TestInfo) {
   await page.waitForURL(/\/(onboarding|app)/, { timeout: 20_000 });
   // Optional Server integrations step (needsSetup). Skip when shown, then the
@@ -74,19 +59,8 @@ export async function completeOnboarding(page: Page, testInfo?: TestInfo) {
   }
 }
 
-/**
- * Creates the account through the auth API, as the sign-up form does, and opens
- * the page the form would land on. Passing testInfo goes through the form to
- * capture it; tests of the form itself use signupThroughForm.
- */
-export async function signup(
-  page: Page,
-  email: string,
-  password: string,
-  name: string,
-  testInfo?: TestInfo,
-) {
-  if (testInfo) return signupThroughForm(page, email, password, name, testInfo);
+/** Creates a test account through the auth API and opens onboarding. */
+export async function signup(page: Page, email: string, password: string, name: string) {
   const baseURL = test.info().project.use.baseURL;
   if (!baseURL) throw new Error("signup needs a baseURL");
   const response = await page.request.post("/api/auth/sign-up/email", {
@@ -106,23 +80,6 @@ export async function openEmailSignIn(page: Page) {
   await expect(email.or(choice)).toBeVisible();
   if (await choice.isVisible()) await choice.click();
   await expect(email).toBeVisible();
-}
-
-export async function signupThroughForm(
-  page: Page,
-  email: string,
-  password: string,
-  name: string,
-  testInfo?: TestInfo,
-) {
-  await page.goto("/sign-up");
-  await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
-  await openEmailSignIn(page);
-  if (testInfo) await captureScreenshot(page, testInfo, "01-sign-up");
-  await page.getByPlaceholder("Your name").fill(name);
-  await page.getByPlaceholder("Your email address").fill(email);
-  await page.getByPlaceholder("Password").fill(password);
-  await page.getByRole("button", { name: "Create account" }).click();
 }
 
 /**
@@ -193,27 +150,6 @@ export async function openBotSettings(page: Page) {
   const toggle = page.getByTestId("bot-settings-advanced").locator("button[aria-expanded]").first();
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
-}
-
-/** Waits for fold-outs to settle before clicking or dragging their contents. */
-async function waitForTransitions(element: Locator) {
-  // Base UI starts a fold a frame after the toggle.
-  await element.evaluate(
-    () =>
-      new Promise((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined))),
-      ),
-  );
-  await expect
-    .poll(() =>
-      element.evaluate(
-        (node) =>
-          node
-            .getAnimations({ subtree: true })
-            .filter((animation) => animation instanceof CSSTransition).length,
-      ),
-    )
-    .toBe(0);
 }
 
 /**
@@ -314,7 +250,7 @@ export function modelConnectionDialog(page: Page, provider: string) {
 }
 
 /** A picker option that connects a provider, listed after the connected models with a "Connect" shortcut. */
-export function modelConnectOption(page: Page, provider: string) {
+function modelConnectOption(page: Page, provider: string) {
   return page
     .locator('[role="option"][data-value^="connect:"]')
     .filter({ has: page.getByText(provider, { exact: true }) });

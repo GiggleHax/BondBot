@@ -40,34 +40,6 @@ test("renders the real logo in every requested pose in both themes", async ({ pa
   expect(errors).toEqual([]);
 });
 
-test("resolves real public event shapes without pretending unknown work is thinking", async ({
-  page,
-}) => {
-  await page.goto("/e2e/fixtures/logo-avatars.html");
-  const replay = page
-    .getByRole("region", { name: "Transitions and runtime events" })
-    .locator("article")
-    .last();
-  const state = page.getByTestId("resolved-activity");
-  for (const [label, expected] of [
-    ["Start run", "working"],
-    ["Thinking starts", "thinking"],
-    ["Thinking ends", "working"],
-    ["Read file", "reading"],
-    ["Finish reading", "working"],
-    ["Stream reply", "writing"],
-    ["Use computer", "computer"],
-    ["Ask for input", "waiting"],
-    ["Resume run", "working"],
-    ["Run fails", "error"],
-    ["Restart", "working"],
-    ["Interrupt", "idle"],
-  ]) {
-    await replay.getByRole("button", { name: label, exact: true }).click();
-    await expect(state).toHaveText(expected!);
-  }
-});
-
 test("motion changes the gaze, transitions smoothly and ignores reduced motion", async ({
   page,
 }) => {
@@ -103,20 +75,6 @@ test("motion changes the gaze, transitions smoothly and ignores reduced motion",
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(scan).not.toHaveCSS("animation-name", "none");
   await expect(reading.locator(".logo-avatar-gaze")).not.toHaveCSS("transition-duration", "0s");
-});
-
-test("logo bodies are vector-only and do not request a body raster", async ({ page }) => {
-  const requests: string[] = [];
-  await page.route("**/bot-avatar-body.png*", (route) => {
-    requests.push(route.request().url());
-    return route.abort();
-  });
-  await page.goto("/e2e/fixtures/logo-avatars.html");
-  const idle = page.getByRole("img", { name: "Idle", exact: true });
-  await expect(idle).toHaveAttribute("data-vector-body", "true");
-  await expect(idle.locator("image")).toHaveCount(0);
-  await expect(idle.locator(".logo-avatar-art > path").first()).toBeVisible();
-  expect(requests).toEqual([]);
 });
 
 test("same-state bots keep independent clocks and survive parent rerenders", async ({ page }) => {

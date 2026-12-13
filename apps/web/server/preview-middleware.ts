@@ -36,6 +36,7 @@ import type { Logger } from "@rakazo/logging";
 import { ASSET_ARCHIVE_DIR, archiveAssets } from "./asset-archive.js";
 import { indexPageMiddleware, publicOrigin, withAbsoluteSocialImage } from "./index-page.js";
 import { instanceThemeMiddleware, withInstanceThemeLink } from "./instance-theme.js";
+import { readMacMemoryUsed } from "./macos-memory.js";
 import { missingAssetMiddleware } from "./missing-asset.js";
 import {
   collectNovncHtml,
@@ -622,7 +623,10 @@ async function hasLiveSession(api: string, cookie: string): Promise<boolean> {
   }
 }
 
-function readHostStatsFromOs() {
+async function readHostStatsFromOs() {
+  const total = os.totalmem();
+  const macUsed = process.platform === "darwin" ? await readMacMemoryUsed() : null;
+  const available = macUsed !== null && macUsed <= total ? total - macUsed : os.freemem();
   const cpus = os.cpus();
   let idle = 0;
   let sum = 0;
@@ -637,8 +641,6 @@ function readHostStatsFromOs() {
     cpu = Math.max(0, Math.min(1, 1 - dIdle / dTotal));
   }
   hostCpuSample = { total: sum, idle };
-  const total = os.totalmem();
-  const available = os.freemem();
   return {
     cpu,
     ramUsed: Math.max(0, total - available),
@@ -647,7 +649,7 @@ function readHostStatsFromOs() {
   };
 }
 
-function readHostStats() {
+async function readHostStats() {
   const now = Date.now();
   if (hostStatsCache && now - hostStatsCache.at < HOST_STATS_CACHE_MS) {
     return hostStatsCache.value;
@@ -684,8 +686,8 @@ function readHostStats() {
     hostStatsCache = { at: now, value };
     return value;
   } catch {
-    const value = readHostStatsFromOs();
-    hostStatsCache = { at: now, value };
+    const value = await readHostStatsFromOs();
+    hostStatsCache = { at: Date.now(), value };
     return value;
   }
 }
@@ -693,7 +695,7 @@ function readHostStats() {
 export function attachHostStats(server: WebServerHost, settings: WebServerSettings): void {
   server.middlewares.use((req, res, next) => {
     const pathname = req.url?.split("?", 1)[0] ?? "/";
-    if (pathname !== "/host-stats") return next();
+    if (pathname !== "/rpc/host-stats") return next();
     const cookie = typeof req.headers.cookie === "string" ? req.headers.cookie : "";
     res.setHeader("content-type", "application/json; charset=utf-8");
     res.setHeader("cache-control", "no-store");
@@ -703,7 +705,7 @@ export function attachHostStats(server: WebServerHost, settings: WebServerSettin
         res.end(JSON.stringify({ error: "Unauthorized" }));
         return;
       }
-      res.end(JSON.stringify(readHostStats()));
+      res.end(JSON.stringify(await readHostStats()));
     })();
   });
 }
@@ -714,7 +716,6 @@ export function attachPreviewMiddleware(
   site: { root: string; outDir: string; assetsDir: string; assetsUrl: string },
 ): () => void {
   const { middlewares } = server;
-  attachHostStats(server, settings);
   middlewares.use((req, res, next) => {
     const pathname = req.url?.split("?", 1)[0] ?? "/";
     if (pathname !== COMPUTER_SCREEN_RUNTIME_PATH) res.setHeader("x-frame-options", "SAMEORIGIN");

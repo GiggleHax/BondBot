@@ -52,7 +52,7 @@ export const chatPalettePreference = createStoredPreference<ChatPalette>({
   serialize: (palette) => (palette === "off" ? null : palette),
 });
 
-export function applyChatPalette(): void {
+function applyChatPalette(): void {
   if (typeof document === "undefined") return;
   const palette = chatPalettePreference.get();
   if (palette === "off") delete document.documentElement.dataset.chatColors;
@@ -117,7 +117,7 @@ export const textSizePreference = createStoredPreference<TextSize>({
 });
 
 /** Sets `data-text-size`, which chat-style.css reads; public/theme.js sets it before first paint. */
-export function applyTextSize(): void {
+function applyTextSize(): void {
   if (typeof document === "undefined") return;
   if (textSizePreference.get() === "large") document.documentElement.dataset.textSize = "large";
   else delete document.documentElement.dataset.textSize;

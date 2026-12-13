@@ -12,6 +12,7 @@ import type {
   PortableFile,
   ProcessEvent,
   SandboxProvider,
+  SandboxRuntimeStatus,
   ScreenRequest,
   ScreenSession,
   TerminalRequest,
@@ -54,6 +55,12 @@ import {
   workspaceCwd,
 } from "../../../computers/screens/computer-support.js";
 import { shouldSkipPortableWorkspaceFile } from "../../../storage/workspace-save-policy.js";
+import {
+  normalizeIsoTimestamp,
+  parseRuntimeStatus,
+  parseStopDetail,
+  takeProcessLines,
+} from "./docker-sandbox-parsing.js";
 
 export const MAX_SANDBOX_ERROR_RESPONSE_BYTES = 8 * 1024;
 export const MAX_SANDBOX_SUCCESS_RESPONSE_BYTES = 16 * 1024 * 1024;
@@ -214,10 +221,20 @@ export class DockerSandboxProvider implements SandboxProvider {
       }
       throw new Error(`sandbox provision failed: ${res.status} ${detail}`.trim());
     }
-    const body = await readSandboxJson<{ id: string; resumed?: boolean; started?: boolean }>(
-      res,
-      context.signal,
-    );
+    const body = await readSandboxJson<{
+      id: string;
+      resumed?: boolean;
+      started?: boolean;
+      startedAt?: string;
+      previousExit?: {
+        finishedAt?: string;
+        exitCode?: number;
+        oomKilled?: boolean;
+        error?: string;
+      };
+    }>(res, context.signal);
+    const startedAt = normalizeIsoTimestamp(body.startedAt);
+    const stopDetail = parseStopDetail(body.previousExit);
     return {
       id: body.id,
       botId: request.botId,
@@ -225,6 +242,8 @@ export class DockerSandboxProvider implements SandboxProvider {
       providerRef: body.id,
       fresh: body.resumed !== true,
       ...(body.started === true ? { started: true } : {}),
+      ...(startedAt ? { startedAt } : {}),
+      ...(stopDetail ? { stopDetail } : {}),
     };
   }
 
@@ -255,6 +274,36 @@ export class DockerSandboxProvider implements SandboxProvider {
   async isRunning(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
     if (computer.kind !== "docker") return false;
     return (await this.containerRunning(computer, context)) === true;
+  }
+
+  async inspectRuntime(
+    computer: ComputerRef,
+    context: AdapterContext,
+  ): Promise<SandboxRuntimeStatus | null> {
+    if (computer.kind !== "docker") return null;
+    const res = await this.send(`/computers/${computer.id}`, {
+      method: "GET",
+      headers: this.headers(context, computer.botId),
+      signal: context.signal,
+    });
+    if (res.status === 404) {
+      cancelResponseBody(res);
+      return { running: false, error: "container_not_found" };
+    }
+    if (!res.ok) {
+      cancelResponseBody(res);
+      if (res.status >= 500) throw new SandboxUnavailableError();
+      return null;
+    }
+    const body = await readSandboxJson<{
+      running?: boolean;
+      startedAt?: string;
+      finishedAt?: string;
+      exitCode?: number;
+      oomKilled?: boolean;
+      error?: string;
+    }>(res, context.signal);
+    return parseRuntimeStatus(body);
   }
 
   /**
@@ -937,40 +986,6 @@ async function* readNdjsonProcessEvents(
     void reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
-}
-
-function takeProcessLines(buffer: string): { events: ProcessEvent[]; rest: string } {
-  const lines = buffer.split("\n");
-  const rest = lines.pop() ?? "";
-  const events: ProcessEvent[] = [];
-  for (const line of lines) {
-    const event = parseProcessLine(line);
-    if (event) events.push(event);
-  }
-  return { events, rest };
-}
-
-function parseProcessLine(line: string): ProcessEvent | undefined {
-  const trimmed = line.trim();
-  if (!trimmed) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    return { type: "stderr", data: `${trimmed}\n` };
-  }
-  if (!parsed || typeof parsed !== "object") return undefined;
-  const record = parsed as { type?: unknown; data?: unknown; code?: unknown };
-  if (record.type === "stdout" && typeof record.data === "string") {
-    return { type: "stdout", data: record.data };
-  }
-  if (record.type === "stderr" && typeof record.data === "string") {
-    return { type: "stderr", data: record.data };
-  }
-  if (record.type === "exit" && typeof record.code === "number" && Number.isFinite(record.code)) {
-    return { type: "exit", code: record.code };
-  }
-  return undefined;
 }
 
 /** The supervisor refuses a screen with this text when a Team Computer has reached its screen cap. */

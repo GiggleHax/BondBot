@@ -102,6 +102,12 @@ export interface RunComputerUseState {
   tool: string | undefined;
   /** Set once the computer started, so cleanup releases its screen. */
   screenRelease: ScreenRelease | undefined;
+  /** Whether this attempt ran at least one shell command on the bot's computer. */
+  usedShellOnComputer?: boolean;
+  /** Whether a shell command returned as still running in the background. */
+  backgroundShellActive?: boolean;
+  /** Redacted summary of the last shell command executed during this attempt. */
+  lastShellCommandSummary?: string;
 }
 
 export interface ReplyState {
@@ -156,9 +162,11 @@ export interface ReplyState {
    */
   pendingToolNames: string[];
   /** Every step label a call made, in call order, so its outcome can be saved on its step. */
-  toolCalls: { label: string; executionId: string; tool?: string }[];
+  toolCalls: { label: string; executionId: string; tool?: string; startedAt?: string }[];
   /** How each finished call ended, by execution id. */
   toolOutcomes: Map<string, ToolStepOutcome>;
+  /** When each finished call ended (ISO), by execution id; a paused call has not ended. */
+  toolFinishedAt: Map<string, string>;
   /** What each call that shows as its own step was called with and returned, by execution id. */
   toolStepCalls: Map<string, ToolStepCall>;
   /** Characters of results the reply has kept so far, against its budget. */

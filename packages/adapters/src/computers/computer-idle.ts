@@ -3,7 +3,9 @@ import type {
   AgentHomeStore,
   ComputerRef,
   JobPublisher,
+  NotificationProvider,
   SandboxProvider,
+  SandboxStopDetail,
 } from "@rakazo/adapter-kit";
 import {
   computerSleepJob,
@@ -33,6 +35,7 @@ import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { diskUpdate, measureComputerDisk } from "./computer-disk.js";
 import { EXECUTION_LEASE_MS, screenLeaseIdForRun, toComputerRef } from "./computer-lifecycle.js";
 import { postComputerNote, reportStuckComputer } from "./computer-notes.js";
+import { handleUnexpectedComputerRestart } from "./computer-restart.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
 import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
@@ -485,6 +488,7 @@ export async function sleepComputerIfIdle(
     home: AgentHomeStore;
     jobs: JobPublisher;
     events: ThreadEvents;
+    notifications?: NotificationProvider;
   },
   computerId: string,
 ): Promise<void> {
@@ -668,6 +672,15 @@ export async function sleepComputerIfIdle(
         await recordComputerRunEnd(deps.prisma, computer, "gone");
         await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
         void deps.events?.publishRosterChange?.({ spaceIds: [computer.spaceId] });
+        await handleUnexpectedComputerRestart(deps, computer, {
+          stopDetail: { error: "container_not_found" },
+          status: "stopped",
+        }).catch((restartError: unknown) => {
+          getLogger().warn("computer.restart_handle_failed", {
+            "computer.id": computerId,
+            error: restartError,
+          });
+        });
       }
       return;
     }
@@ -788,6 +801,7 @@ export async function sleepComputerIfIdle(
       ...(await disk),
       state: "suspended",
       runningSince: null,
+      providerStartedAt: null,
       ...RELEASED_CONTROL,
     },
   });
@@ -807,6 +821,27 @@ export async function sleepComputerIfIdle(
     activeMs: computer.runningSince ? Date.now() - computer.runningSince.getTime() : undefined,
   });
   await announceComputerStatus(deps, computer, "suspended");
+  if (reason === "active_limit") {
+    await handleUnexpectedComputerRestart(deps, computer, {
+      stopDetail: { error: "active_limit" },
+      status: "suspended",
+      onlyIfHadWork: true,
+    }).catch((restartError: unknown) => {
+      getLogger().warn("computer.restart_handle_failed", {
+        "computer.id": computerId,
+        error: restartError,
+      });
+    });
+  } else if (reason === "allowance") {
+    await deps.prisma.computerBackgroundWork
+      ?.deleteMany({ where: { computerId } })
+      .catch((deleteError: unknown) => {
+        getLogger().warn("computer.background_work_clear_failed", {
+          "computer.id": computerId,
+          error: deleteError,
+        });
+      });
+  }
   if (allowanceUsed)
     await postComputerNote(
       deps,
@@ -829,6 +864,7 @@ async function suspendStoppedComputer(
     home: AgentHomeStore;
     events: ThreadEvents;
     jobs: JobPublisher;
+    notifications?: NotificationProvider;
   },
   computer: NonNullable<Awaited<ReturnType<typeof loadComputer>>>,
   ref: ComputerRef,
@@ -845,6 +881,27 @@ async function suspendStoppedComputer(
   if (remoteDiskHome && (await remoteDiskHome.loadDisk(computer.homeKey))?.mountTokenId) {
     return false;
   }
+  const runtimeDetail: SandboxStopDetail | null = deps.sandbox.inspectRuntime
+    ? await deps.sandbox
+        .inspectRuntime(ref, ctx)
+        .then((status) =>
+          status && !status.running
+            ? {
+                ...(status.finishedAt ? { finishedAt: status.finishedAt } : {}),
+                ...(status.exitCode !== undefined ? { exitCode: status.exitCode } : {}),
+                ...(status.oomKilled !== undefined ? { oomKilled: status.oomKilled } : {}),
+                ...(status.error ? { error: status.error } : {}),
+              }
+            : null,
+        )
+        .catch((inspectError: unknown) => {
+          getLogger().warn("computer.runtime_inspect_failed", {
+            "computer.id": computer.id,
+            error: inspectError,
+          });
+          return null;
+        })
+    : null;
   const suspended = await deps.prisma.computer.updateMany({
     where: {
       id: computer.id,
@@ -857,6 +914,7 @@ async function suspendStoppedComputer(
     data: {
       state: "suspended",
       runningSince: null,
+      providerStartedAt: null,
       ...RELEASED_CONTROL,
     },
   });
@@ -869,7 +927,25 @@ async function suspendStoppedComputer(
     reason: "provider_stopped",
   });
   await announceComputerStatus(deps, computer, "suspended");
+  const finishedAt = runtimeDetail?.finishedAt ? new Date(runtimeDetail.finishedAt) : undefined;
+  const occurredAt = finishedAt && !Number.isNaN(finishedAt.getTime()) ? finishedAt : undefined;
+  await handleUnexpectedComputerRestart(deps, computer, {
+    ...(occurredAt ? { occurredAt } : {}),
+    stopDetail: runtimeDetail
+      ? { ...runtimeDetail, error: runtimeStatusError(runtimeDetail.error) }
+      : { error: "provider_stopped" },
+    status: "suspended",
+  }).catch((restartError: unknown) => {
+    getLogger().warn("computer.restart_handle_failed", {
+      "computer.id": computer.id,
+      error: restartError,
+    });
+  });
   return true;
+}
+
+function runtimeStatusError(error?: string): string {
+  return error ?? "provider_stopped";
 }
 
 /**

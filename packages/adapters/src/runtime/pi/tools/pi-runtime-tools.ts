@@ -37,7 +37,7 @@ import { findTools, partitionTools } from "../../../tools/builtin-tool-bridge.js
 import { CATALOG_EXECUTE } from "../../../tools/lazy-tool-catalog.js";
 import { SCHEDULE_TOOL_NAMES } from "../../../tools/schedule-tools.js";
 import { positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
-import { VERBATIM_TOOL_RESULTS } from "../../context/runtime-context.js";
+import { VERBATIM_TOOL_RESULTS } from "../../context/context-pruning.js";
 import { ToolResultRecovery } from "../../context/tool-result-recovery.js";
 import {
   READ_TOOL_RESULT,
@@ -89,7 +89,7 @@ const AGENT_TOOL_NAME_PATTERN = /^[a-zA-Z0-9_-]+$/;
 const MAX_AGENT_TOOL_NAME_LENGTH = 64;
 const FALLBACK_AGENT_TOOL_NAME = "connector_tool";
 
-export const DEFAULT_MAX_TOOL_CALLS_PER_TURN = 100;
+const DEFAULT_MAX_TOOL_CALLS_PER_TURN = 100;
 
 /** Turn tool-call cap. "0" means unlimited; unset or empty uses DEFAULT_MAX_TOOL_CALLS_PER_TURN. */
 export function maxToolCallsPerTurn(env: NodeJS.ProcessEnv = process.env): number {

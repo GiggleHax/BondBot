@@ -1,6 +1,6 @@
 import { cn, Label, SectionHeading, Switch } from "@rakazo/ui-web";
 import { ChevronRight } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import type { AriaRole, CSSProperties, ReactNode } from "react";
 import { useId } from "react";
 
 export const SETTINGS_CONTENT_WIDTH = "max-w-2xl";
@@ -45,12 +45,14 @@ export function SettingsGroup({
 /** A bordered block of content that is not a list of rows, such as a plan or a usage summary. */
 export function SettingsCard({
   className,
+  role,
   style,
   children,
   "data-testid": testId,
   "data-chat-colors": chatColors,
 }: {
   className?: string;
+  role?: AriaRole;
   style?: CSSProperties;
   children: ReactNode;
   "data-testid"?: string;
@@ -60,6 +62,7 @@ export function SettingsCard({
     <div
       data-testid={testId}
       data-chat-colors={chatColors}
+      role={role}
       style={style}
       className={cn("rounded-xl border border-border p-4", className)}
     >

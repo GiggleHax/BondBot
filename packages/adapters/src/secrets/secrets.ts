@@ -71,9 +71,11 @@ function openSealed(sealed: SealedSecret, key: Buffer, recordId: string): string
 
 /** Whether a stored value failed to decrypt or is malformed, which no retry changes. */
 export function isPermanentDecryptFailure(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : "";
+  if (!(error instanceof Error)) return false;
   return (
-    message.includes("unable to authenticate") || message.includes("Encrypted secret is malformed")
+    ("code" in error && error.code === "ERR_OSSL_BAD_DECRYPT") ||
+    error.message.includes("unable to authenticate") ||
+    error.message.includes("Encrypted secret is malformed")
   );
 }
 

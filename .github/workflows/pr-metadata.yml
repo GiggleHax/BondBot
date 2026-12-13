@@ -23,6 +23,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
       # The checkout is the merge commit, so its first parent is the base branch.
       - run: BASE_SHA="$(git rev-parse HEAD^1)" node scripts/checks/pr-metadata.mjs
         env:

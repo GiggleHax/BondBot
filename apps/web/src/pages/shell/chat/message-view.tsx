@@ -18,6 +18,8 @@ import {
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
+  stepsBlockTiming,
+  visibleReplyStamp,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import {
@@ -39,13 +41,12 @@ import { AskCard } from "../../../components/messages/AskCard";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
 import { McpAppCard } from "../../../components/messages/McpAppCard";
 import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCard";
+import { StampTime } from "../../../components/messages/StampTime";
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
-  LIVE_TOOL_STEP_WINDOW,
   StandaloneToolActivity,
   ToolActivityDisclosure,
   ToolOnlyNarration,
-  ToolSteps,
 } from "../../../components/messages/ToolActivityDisclosure";
 import { ToolQuestionCard } from "../../../components/messages/ToolQuestionCard";
 import { PageBlockCard } from "../../../components/pages/PageBlockCard";
@@ -56,7 +57,6 @@ import {
   isToolOnlyNarration,
   renderableMessageBlocks,
   shouldRenderToolCard,
-  toolStepCount,
 } from "../../../lib/chat/tool-activity-view";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
@@ -138,6 +138,8 @@ export const MessageView = memo(function MessageView({
   onRefresh,
   onBotChanged,
   onAddRoutine,
+  previousAt,
+  separated,
   voiceReady,
   speaking,
   callHoldsSpeaker,
@@ -208,6 +210,10 @@ export const MessageView = memo(function MessageView({
   onOpenApprovalSettings?: () => void;
   rpc: ReturnType<typeof createSpaceRpc>;
   showToolActivity: boolean;
+  /** When the previous visible chat item was posted, for a delayed reply's clock. */
+  previousAt?: string;
+  /** A time separator sits above this message. */
+  separated?: boolean;
   onReply: (message: ThreadMessage) => void;
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnread?: boolean;
@@ -258,7 +264,11 @@ export const MessageView = memo(function MessageView({
       ))}
     </div>
   ) : null;
-  const visibleNarrationBlocks = renderableMessageBlocks(blocks, showToolActivity);
+  const visibleBlocks = renderableMessageBlocks(blocks, showToolActivity);
+  const replyAt = visibleReplyStamp(
+    { ...message, blocks: visibleBlocks },
+    { previousAt, separated },
+  );
   const renderMention = useCallback(
     (id: string) => {
       const block = mentions?.find((bot) => bot.botId === id);
@@ -378,13 +388,13 @@ export const MessageView = memo(function MessageView({
     </>
   );
   if (isNarration) {
-    if (visibleNarrationBlocks.length === 0) return null;
+    if (visibleBlocks.length === 0) return null;
     if (isToolOnlyNarration(message.blocks, showToolActivity)) {
       return (
         <>
           {messageContext}
           <div className="relative">
-            <ToolOnlyNarration blocks={visibleNarrationBlocks} live={isLive} />
+            <ToolOnlyNarration blocks={visibleBlocks} live={isLive} />
             {hoverActions}
           </div>
         </>
@@ -394,28 +404,22 @@ export const MessageView = memo(function MessageView({
       <>
         {messageContext}
         <div className="relative w-fit max-w-full [@media(hover:none)]:w-full">
-          <div className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full">
+          <div className="flex w-fit max-w-full justify-start gap-2 [@media(hover:none)]:w-full">
             <div
               data-testid="message-bot-bubble"
               className="max-w-full space-y-2.5 rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
               dir="auto"
             >
-              {visibleNarrationBlocks.map((block, i) => {
+              {visibleBlocks.map((block, i) => {
                 if (block.kind === "steps") {
                   return (
                     <ToolActivityDisclosure
                       key={i}
                       live={isLive}
-                      stepCount={toolStepCount(block.steps)}
                       durationMs={block.durationMs}
                       steps={block.steps}
-                    >
-                      <ToolSteps
-                        steps={block.steps}
-                        currentIndex={isLive ? block.steps.length - 1 : undefined}
-                        limit={isLive ? LIVE_TOOL_STEP_WINDOW : undefined}
-                      />
-                    </ToolActivityDisclosure>
+                      timing={stepsBlockTiming(block, isLive)}
+                    />
                   );
                 }
                 if (block.kind === "text" || block.kind === "progress") {
@@ -440,6 +444,9 @@ export const MessageView = memo(function MessageView({
                 return null;
               })}
             </div>
+            {replyAt ? (
+              <StampTime at={replyAt} label={t`Replied at`} className="self-end pb-1 text-label" />
+            ) : null}
           </div>
           {hoverActions}
         </div>
@@ -458,8 +465,8 @@ export const MessageView = memo(function MessageView({
                 key={i}
                 live={isLive}
                 steps={block.steps}
-                stepCount={toolStepCount(block.steps)}
                 durationMs={block.durationMs}
+                timing={stepsBlockTiming(block, isLive)}
               />
             );
           }
@@ -877,6 +884,9 @@ export const MessageView = memo(function MessageView({
           }
           return null;
         })}
+        {replyAt ? (
+          <StampTime at={replyAt} label={t`Replied at`} className="self-start text-label" />
+        ) : null}
         {hoverAnchorIndex === -1 && !quotesOnly ? hoverActions : null}
       </div>
       {pageCards}
@@ -960,7 +970,7 @@ function TypedMarkdown({
 }
 
 /** The model's reasoning for a turn: small grey text, open by default, tap the heading to fold it (local addition). */
-export function ReasoningBlock({ reasoning, live = false }: { reasoning: string; live?: boolean }) {
+function ReasoningBlock({ reasoning, live = false }: { reasoning: string; live?: boolean }) {
   const { t } = useLingui();
   const show = reasoningPreference.use();
   const typingEffect = typingEffectPreference.use();

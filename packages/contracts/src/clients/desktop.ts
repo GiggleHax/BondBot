@@ -129,7 +129,7 @@ export interface RakazoDesktopSavedSignInResult {
   error?: string;
 }
 
-export interface RakazoDesktopAuth {
+interface RakazoDesktopAuth {
   getSavedLogin: () => Promise<RakazoDesktopSavedLogin | null>;
   saveLogin: (input: RakazoDesktopSaveLoginInput) => Promise<boolean>;
   rememberEmail: (email: string) => Promise<boolean>;

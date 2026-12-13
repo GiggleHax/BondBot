@@ -3,7 +3,7 @@ import { microphonePreference } from "./microphone-preference";
 import type { LocalVoiceNote, VoiceNoteStore, VoiceNoteTarget } from "./store";
 
 /** A slice of audio reaches storage this often, so a crash loses at most this much. */
-export const SLICE_MS = 5_000;
+const SLICE_MS = 5_000;
 /** Notes stop on their own after an hour. */
 export const MAX_NOTE_MS = 60 * 60 * 1000;
 /** Speech-quality Opus: an hour is about 15 MB. */
@@ -16,7 +16,7 @@ const PREFERRED_TYPES = [
   "audio/webm",
 ];
 
-export function recordingMimeType(
+function recordingMimeType(
   supported: (type: string) => boolean = (type) =>
     typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(type),
 ): string | undefined {
@@ -117,7 +117,7 @@ type WakeLockSentinelLike = { release(): Promise<void> };
 const STOP_WAIT_MS = 3_000;
 const INTERRUPTED = "Recording interrupted. What was recorded is being sent.";
 
-export type RecorderEvents = {
+type RecorderEvents = {
   /**
    * The recording ended by itself (microphone taken away, recorder error, storage full):
    * the owner should finish it, keeping what was saved, and tell the person why.

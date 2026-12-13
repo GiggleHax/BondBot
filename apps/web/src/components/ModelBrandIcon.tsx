@@ -52,11 +52,6 @@ export function modelBrandKey(
   return null;
 }
 
-/** The icon file and tint for a vendor key from modelBrandKey, if there is one. */
-export function modelBrandInfo(key: string | null): Brand | null {
-  return key ? (BRANDS[key] ?? null) : null;
-}
-
 export function ModelBrandIcon({
   modelProvider,
   modelId,

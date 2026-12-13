@@ -19,7 +19,7 @@ export type ValidatedAttachment = {
   mimeType: AttachmentMimeType;
 };
 
-export type AttachmentSkipLabels = {
+type AttachmentSkipLabels = {
   tooMany: (fileName: string, maxCount: number) => string;
   tooLarge: (fileName: string, sizeLabel: string) => string;
   unsupported: (fileName: string) => string;

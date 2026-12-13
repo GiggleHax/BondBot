@@ -248,6 +248,8 @@ typedef struct {
   int width;
   int height;
 } XWindowAttributes;
+typedef struct { int unused; } XErrorEvent;
+typedef int (*XErrorHandler)(Display *, XErrorEvent *);
 typedef int (*XIOErrorHandler)(Display *);
 Display *XOpenDisplay(const char *name);
 int XCloseDisplay(Display *display);
@@ -255,7 +257,9 @@ int XSync(Display *display, Bool discard);
 int XFlush(Display *display);
 int XGetWindowAttributes(Display *display, Window window, XWindowAttributes *attributes);
 int XFree(void *data);
+XErrorHandler XSetErrorHandler(XErrorHandler handler);
 XIOErrorHandler XSetIOErrorHandler(XIOErrorHandler handler);
+int XFetchName(Display *display, Window window, char **name_return);
 KeySym XStringToKeysym(const char *name);
 KeyCode XKeysymToKeycode(Display *display, KeySym keysym);
 int XDestroyImage(XImage *image);
@@ -277,6 +281,11 @@ XATOM_H = """\
 #define XA_WINDOW ((Atom)33)
 #define XA_STRING ((Atom)31)
 #endif
+"""
+
+KEYSYM_H = """\
+#define XK_Return 0xff0d
+#define XK_Tab 0xff09
 """
 
 JPEGLIB_H = """\
@@ -460,6 +469,7 @@ int xstub_display_fd = -1;
 int xstub_xclose_calls = 0;
 int xstub_io_target = 0;
 
+static XErrorHandler error_handler = NULL;
 static XIOErrorHandler io_handler = NULL;
 
 static void raise_io(Display *display) {
@@ -513,10 +523,20 @@ int XGetWindowAttributes(Display *display, Window window, XWindowAttributes *att
 
 int XFree(void *data) { free(data); return 1; }
 
+XErrorHandler XSetErrorHandler(XErrorHandler handler) {
+  XErrorHandler previous = error_handler;
+  error_handler = handler;
+  return previous;
+}
+
 XIOErrorHandler XSetIOErrorHandler(XIOErrorHandler handler) {
   XIOErrorHandler previous = io_handler;
   io_handler = handler;
   return previous;
+}
+
+int XFetchName(Display *display, Window window, char **name_return) {
+  (void)display; (void)window; *name_return = NULL; return 0;
 }
 
 KeySym XStringToKeysym(const char *name) { (void)name; return 0x61; }
@@ -785,6 +805,9 @@ class ControlArgvTest(unittest.TestCase):
                     raise RuntimeError("MIT-SHM screen capture failed")
                 return (b"replacement-png", "image/png", 19, 17, {"x": 1, "y": 2, "width": 3, "height": 4})
 
+            def query_state(self):
+                return {"cursor": {"x": 4, "y": 3}, "window": "123", "title": "Example"}
+
             def close(self):
                 self.closed = True
 
@@ -807,6 +830,8 @@ class ControlArgvTest(unittest.TestCase):
             self.assertEqual(base64.b64decode(result["image"]), b"replacement-png")
             self.assertEqual((result["width"], result["height"]), (19, 17))
             self.assertEqual(result["damage"], {"x": 1, "y": 2, "width": 3, "height": 4})
+            self.assertEqual(result["cursor"], {"x": 4, "y": 3})
+            self.assertEqual(result["activeWindow"], {"id": "123", "title": "Example"})
             self.assertNotIn("import", [call.args[0][0] for call in run_mock.call_args_list])
             self.assertTrue(stale.closed)
             self.assertEqual(len(created), 2)
@@ -906,6 +931,7 @@ class ControlArgvTest(unittest.TestCase):
                 "X11/Xlib.h": XLIB_H,
                 "X11/XKBlib.h": XKBLIB_H,
                 "X11/Xutil.h": XUTIL_H,
+                "X11/keysym.h": KEYSYM_H,
                 "X11/extensions/XShm.h": XSHM_H,
                 "X11/extensions/Xdamage.h": XDAMAGE_H,
                 "X11/extensions/Xfixes.h": XFIXES_H,
@@ -1447,6 +1473,7 @@ class XcaptureKeyTest(unittest.TestCase):
 
         return {
             "X11/Xatom.h": XATOM_H,
+            "X11/keysym.h": KEYSYM_H,
             "jpeglib.h": JPEGLIB_H,
             "X11/Xlib.h": source("""\
                 #ifndef RAKAZO_STUB_XLIB_H
@@ -1494,8 +1521,12 @@ class XcaptureKeyTest(unittest.TestCase):
                 #define DefaultVisual(dpy, screen) ((void)(dpy), (void)(screen), (Visual *)0)
                 #define RootWindow(dpy, screen) ((void)(dpy), (void)(screen), (Window)1)
                 #define XConnectionNumber(dpy) ((void)(dpy), -1)
+                typedef struct { int unused; } XErrorEvent;
+                typedef int (*XErrorHandler)(Display *, XErrorEvent *);
                 typedef int (*XIOErrorHandler)(Display *);
+                XErrorHandler XSetErrorHandler(XErrorHandler handler);
                 XIOErrorHandler XSetIOErrorHandler(XIOErrorHandler handler);
+                int XFetchName(Display *display, Window window, char **name_return);
                 Display *XOpenDisplay(const char *name);
                 int XCloseDisplay(Display *display);
                 int XSync(Display *display, Bool discard);
@@ -1642,6 +1673,7 @@ class XcaptureKeyTest(unittest.TestCase):
             #include <string.h>
 
             static int display_slot;
+            static XErrorHandler error_handler;
 
             Display *XOpenDisplay(const char *name) {
               (void)name;
@@ -1654,7 +1686,15 @@ class XcaptureKeyTest(unittest.TestCase):
               (void)display; (void)window; (void)attributes; return 0;
             }
             int XFlush(Display *display) { (void)display; return 1; }
+            XErrorHandler XSetErrorHandler(XErrorHandler handler) {
+              XErrorHandler previous = error_handler;
+              error_handler = handler;
+              return previous;
+            }
             XIOErrorHandler XSetIOErrorHandler(XIOErrorHandler handler) { (void)handler; return NULL; }
+            int XFetchName(Display *display, Window window, char **name_return) {
+              (void)display; (void)window; *name_return = NULL; return 0;
+            }
             int XFree(void *data) { (void)data; return 0; }
             int XDestroyImage(XImage *image) { (void)image; return 0; }
 

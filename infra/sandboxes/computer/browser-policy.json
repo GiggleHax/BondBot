@@ -3,5 +3,15 @@
   "AutofillAddressEnabled": false,
   "AutofillCreditCardEnabled": false,
   "DefaultPopupsSetting": 1,
-  "WebRtcIpHandlingPolicy": "disable_non_proxied_udp"
+  "WebRtcIpHandlingPolicy": "disable_non_proxied_udp",
+  "ExtensionSettings": {
+    "edibdbjcniadpccecjdfdjjppcpchdlm": {
+      "installation_mode": "normal_installed",
+      "update_url": "https://clients2.google.com/service/update2/crx"
+    },
+    "djflhoibgkdhkhhcedjiklpkjnoahfmg": {
+      "installation_mode": "normal_installed",
+      "update_url": "https://clients2.google.com/service/update2/crx"
+    }
+  }
 }

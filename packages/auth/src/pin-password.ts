@@ -109,7 +109,7 @@ export async function reservePinGuess(adapter: GuessAdapter, email: string): Pro
 }
 
 /** Clears PIN guess slots and lockout backoff state after a verified authentication. */
-export async function clearPinGuesses(adapter: GuessAdapter, email: string): Promise<void> {
+async function clearPinGuesses(adapter: GuessAdapter, email: string): Promise<void> {
   const del = async (identifier: string) => {
     if (adapter.deleteVerificationByIdentifier) {
       await adapter.deleteVerificationByIdentifier(identifier);

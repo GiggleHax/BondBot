@@ -1,6 +1,6 @@
 // Local addition (BondBot, 2026-11-20): helpers for the Telegram-style voice note player.
 export const VOICE_NOTE_BARS = 40;
-export const VOICE_SPEEDS = [1, 1.5, 2] as const;
+const VOICE_SPEEDS = [1, 1.5, 2] as const;
 
 export function formatVoiceTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";

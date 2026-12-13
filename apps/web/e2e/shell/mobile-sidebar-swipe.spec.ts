@@ -64,6 +64,11 @@ test("swiping inward from the mobile edge opens the bots sidebar", async ({ page
   await completeOnboarding(page);
   await page.goto("/app");
   await page.waitForURL(/\/app\/[^/]+$/);
+  await page
+    .getByTestId("bots-sidebar")
+    .locator("[data-roster-bot-name]")
+    .filter({ hasText: /^Chief$/ })
+    .click();
 
   const closeNavigation = page.getByRole("button", { name: "Close navigation" });
   const edge = page.getByTestId("mobile-sidebar-swipe-edge");

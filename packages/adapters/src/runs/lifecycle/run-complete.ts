@@ -16,6 +16,13 @@ import {
   withoutLastToolStepNotes,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { activeCodingAgent } from "../../cloud-agents/coding-agent-activity.js";
+import { probeBackgroundWork } from "../../computers/computer-idle.js";
+import {
+  clearComputerBackgroundWorkForThread,
+  probeDetachedRunWork,
+} from "../../computers/computer-restart.js";
+import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import { resolveBotWorkspacePath } from "../../computers/screens/computer-support.js";
 import {
   answeredSteeringMessageIds,
@@ -120,6 +127,62 @@ export async function enqueueConversationRetention(
 }
 
 /** The turn ended: apply a scripted runtime's files and memory, then finalize the reply. */
+async function reconcileBackgroundWorkOnComplete(ctx: RunContext): Promise<void> {
+  const { deps, run, runId, bot, thread } = ctx;
+  const computerUse = ctx.state.computerUse;
+  if (!computerUse?.usedShellOnComputer || !deps.prisma.computerBackgroundWork) return;
+  if (computerUse.backgroundShellActive) return;
+  const computerRef = ctx.computer.lazy?.ready;
+  if (!computerRef || sandboxKindCapabilities(ctx.computer.stored.kind).runsOnUserMachine) return;
+  const probeFdState = async (): Promise<"active" | "idle" | "unknown"> => {
+    try {
+      return await probeBackgroundWork(
+        deps.sandbox,
+        computerRef,
+        ctx.computer.stored.id,
+        ctx.context,
+      );
+    } catch (error) {
+      getLogger().warn("computer.complete_background_probe_failed", { "run.id": runId, error });
+      return "unknown";
+    }
+  };
+  const probeDetached = async (): Promise<Set<string> | null> => {
+    try {
+      return await probeDetachedRunWork(deps.sandbox, computerRef, ctx.context, [runId]);
+    } catch (error) {
+      getLogger().warn("computer.complete_detached_probe_failed", { "run.id": runId, error });
+      return null;
+    }
+  };
+  const probeAgent = async (): Promise<string | undefined> => {
+    try {
+      return await activeCodingAgent(deps.sandbox, computerRef, ctx.context, 5 * 60_000);
+    } catch (error) {
+      getLogger().warn("computer.complete_agent_probe_failed", { "run.id": runId, error });
+      return undefined;
+    }
+  };
+  const [fdState, detachedIds, codingAgent] = await Promise.all([
+    probeFdState(),
+    probeDetached(),
+    probeAgent(),
+  ]);
+  const hasDetached = detachedIds === null || detachedIds.size > 0;
+  if (fdState !== "idle" || hasDetached || codingAgent !== undefined) return;
+  await clearComputerBackgroundWorkForThread(deps.prisma, {
+    botId: bot.id,
+    threadId: thread.id,
+    computerId: ctx.computer.stored.id,
+  }).catch((error: unknown) => {
+    getLogger().warn("computer.background_work_clear_failed", {
+      "run.id": runId,
+      "space.id": run.spaceId,
+      error,
+    });
+  });
+}
+
 export async function completeRun(ctx: RunContext) {
   const { deps, run, runId, bot, thread } = ctx;
   const { reply } = ctx.state;
@@ -131,6 +194,8 @@ export async function completeRun(ctx: RunContext) {
   await flushProgress(ctx);
 
   await applyScriptedTurns(ctx);
+
+  await reconcileBackgroundWorkOnComplete(ctx);
 
   await ctx.computer.checkpoint.flush();
   ctx.state.terminalCheckpointComplete = true;

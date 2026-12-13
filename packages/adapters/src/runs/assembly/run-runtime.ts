@@ -34,6 +34,7 @@ import { cliModelRuntime } from "../../cli-models/runtime.js";
 import { reconcileCloudAgents } from "../../cloud-agents/cloud-agent-service.js";
 import { browserEgressRouteIssuer } from "../../computers/browser-egress-run.js";
 import { createIdleComputerSweeper } from "../../computers/computer-idle.js";
+import { reconcileRunningComputers } from "../../computers/computer-restart.js";
 import { reconcileComputerUpdates } from "../../computers/computer-update.js";
 import { createConnectorStack } from "../../integrations/connector-registry.js";
 import type { RemoteConnectorDependencies } from "../../integrations/installed-connectors.js";
@@ -463,6 +464,7 @@ export function createRunReconciler(
     | "mediaGeneration"
     | "secretStore"
   > & {
+    sandbox?: ExecutorDeps["sandbox"];
     cloudAgent: NonNullable<ExecutorDeps["cloudAgent"]> | null;
     userCloudAgents?: ExecutorDeps["userCloudAgents"];
     paymentWallet: NonNullable<ExecutorDeps["paymentWallet"]> | null;
@@ -529,6 +531,17 @@ export function createRunReconciler(
         { intervalMs: 60_000 },
       ),
       reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs }),
+      reconcileRunningComputers: deps.sandbox
+        ? async () => {
+            await reconcileRunningComputers({
+              prisma,
+              sandbox: deps.sandbox,
+              events: deps.events,
+              jobs,
+              notifications: deps.notifications,
+            });
+          }
+        : undefined,
       reconcileEndedRoutines: () => deleteStrandedEndedRoutines({ prisma, events: deps.events }),
     },
     { skipQueuedRunScan },

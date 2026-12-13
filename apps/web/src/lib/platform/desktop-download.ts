@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-export type DesktopBuild = {
+type DesktopBuild = {
   platform: "windows" | "linux" | "mac";
   href: string;
   fileName: string;
@@ -8,7 +8,7 @@ export type DesktopBuild = {
   version?: string | null;
 };
 
-const GITHUB_RELEASES_URL = "https://github.com/GiggleHacks/BondBot/releases/latest";
+const GITHUB_RELEASES_URL = "https://github.com/GiggleHax/BondBot/releases/latest";
 
 const WINDOWS: DesktopBuild = {
   platform: "windows",

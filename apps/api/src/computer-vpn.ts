@@ -70,7 +70,7 @@ export interface SupervisorVpnStatusResponse {
 }
 
 /** A VPN request the person can fix: a bad file, a VPN still in use, one that is not theirs. */
-export class VpnProfileError extends ClientError {}
+class VpnProfileError extends ClientError {}
 
 /**
  * BondBot: where each VPN last came out, from tests and from bots using it. Kept per process; a
@@ -274,7 +274,7 @@ export function supervisorVpnMessage(
   return `${fallback} (${status})`;
 }
 
-export interface SupervisorVpnRotateResponse {
+interface SupervisorVpnRotateResponse {
   previousProfile: string | null;
   profile: string;
   profileName: string;
@@ -283,7 +283,7 @@ export interface SupervisorVpnRotateResponse {
   bridge: SupervisorVpnBridgeState;
 }
 
-export async function rotateSupervisorHomeVpn(
+async function rotateSupervisorHomeVpn(
   env: SupervisorVpnEnv | undefined,
   homeKey: string,
   input: {
@@ -408,27 +408,6 @@ export async function rotateBotComputerVpn(
   };
 }
 
-export async function listSpaceBotsForVpn(prisma: PrismaClient, spaceId: string) {
-  return prisma.bot.findMany({
-    where: { spaceId, archivedAt: null },
-    select: {
-      id: true,
-      computer: {
-        select: {
-          id: true,
-          scope: true,
-          homeKey: true,
-          state: true,
-          vpnProfile: true,
-          vpnLocked: true,
-          vpnFallbackProfiles: true,
-          vpnAutoFallback: true,
-        },
-      },
-    },
-  });
-}
-
 /** After a restart the supervisor can come up later than the API, so this keeps trying for minutes. */
 const RECONCILE_ATTEMPTS = 12;
 
@@ -538,7 +517,7 @@ export function buildBotVpnStatus(
   };
 }
 
-export interface PendingVpnPromptRow {
+interface PendingVpnPromptRow {
   id: string;
   computerId: string;
   botId: string | null;
@@ -666,7 +645,7 @@ async function visibleProfile(
   return { profile: toProfileInfo(found), owned: found.owner === spaceId };
 }
 
-export async function assertVpnProfileVisible(
+async function assertVpnProfileVisible(
   env: SupervisorVpnEnv | undefined,
   spaceId: string,
   id: string,

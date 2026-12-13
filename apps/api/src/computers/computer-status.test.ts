@@ -272,4 +272,34 @@ describe("resolveComputerWork", () => {
   it("is free with no lease", async () => {
     expect((await work(null)).busyBotName).toBeNull();
   });
+
+  it("surfaces un-dismissed restart notice details until dismissed", () => {
+    const computer = {
+      kind: "docker",
+      state: "running",
+      scope: "team",
+      controlHolder: "none",
+      homeRevision: "saved",
+      lastRestartAt: new Date("2026-12-13T16:20:00.000Z"),
+      lastRestartReason: "The computer ran out of memory (OOM killed) and stopped.",
+      restartDismissedAt: null as Date | null,
+    };
+    expect(toComputerStatus("bot-1", computer)).toMatchObject({
+      lastRestartAt: "2026-12-13T16:20:00.000Z",
+      lastRestartReason: "The computer ran out of memory (OOM killed) and stopped.",
+    });
+    expect(
+      toComputerStatus("bot-1", {
+        ...computer,
+        restartDismissedAt: new Date("2026-12-13T16:21:00.000Z"),
+      }).lastRestartAt,
+    ).toBeUndefined();
+    expect(
+      toComputerStatus("bot-1", {
+        ...computer,
+        lastRestartAt: new Date("2026-12-13T16:25:00.000Z"),
+        restartDismissedAt: new Date("2026-12-13T16:21:00.000Z"),
+      }).lastRestartAt,
+    ).toBe("2026-12-13T16:25:00.000Z");
+  });
 });

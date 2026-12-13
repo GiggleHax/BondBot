@@ -54,7 +54,9 @@ RUN /tmp/apt-security.sh
 # GPU works. Without a node nothing loads them.
 # Debian names fd-find's binary fdfind, so the image links it as fd.
 ARG BROWSER
-RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
+# Follow Debian's security repository while rejecting older Chromium packages from stale mirrors.
+ARG CHROMIUM_MIN_VERSION=156.0.8078.149-1~deb13u1
+RUN apt-get -o APT::Update::Error-Mode=any update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
     xvfb \
     x11vnc \
     tigervnc-standalone-server \
@@ -108,6 +110,11 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get inst
     yt-dlp \
     nftables \
     sudo \
+  && if [ "$BROWSER" = chromium ]; then \
+    installed=$(dpkg-query -W -f='${Version}' chromium) \
+      && dpkg --compare-versions "$installed" ge "$CHROMIUM_MIN_VERSION" \
+      || { echo "Chromium ${installed:-unknown} is older than required version $CHROMIUM_MIN_VERSION" >&2; exit 1; }; \
+  fi \
   && rm -rf /var/lib/apt/lists/* \
   && pdftotext -v \
   && pdfinfo -v \

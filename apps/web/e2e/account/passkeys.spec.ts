@@ -1,4 +1,5 @@
 import { test as base, expect } from "@playwright/test";
+import type { AuthCapabilities } from "@rakazo/contracts";
 import {
   captureScreenshot,
   completeOnboarding,
@@ -92,12 +93,17 @@ test("adds a passkey after signup and signs in with it", async ({ page }, testIn
   await expect(account).toBeVisible();
 
   // With a provider configured, sign-in opens on the chooser, which offers the passkey itself.
-  await page.route("**/api/auth/capabilities", async (route) => {
-    const capabilities = await (await route.fetch()).json();
-    await route.fulfill({
-      json: { ...capabilities, providers: [{ id: "google", name: "Google" }] },
-    });
-  });
+  const chooserCapabilities = {
+    sso: null,
+    passwordAuth: true,
+    passwordReset: false,
+    resetUrl: null,
+    passkeyRpId: "localhost",
+    providers: [{ id: "google", name: "Google" }],
+  } satisfies AuthCapabilities;
+  await page.route("**/api/auth/capabilities", (route) =>
+    route.fulfill({ json: chooserCapabilities }),
+  );
   await account.click();
   await page.getByRole("button", { name: "Log out" }).click();
   const choice = page.getByRole("button", { name: /^Continue with passkey/ });

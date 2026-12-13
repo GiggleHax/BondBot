@@ -1,7 +1,5 @@
 vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
-vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
-import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { currentApiBase } from "./api";
 import { resetApiBase, saveApiBase } from "./api-server";
@@ -15,11 +13,6 @@ import {
 } from "./server-profiles";
 import { loadSessionToken, restoreSessionToken } from "./session";
 
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
-}));
 vi.mock("../notifications/live-notifications", () => ({
   resumeLiveNotifications: vi.fn(async () => undefined),
   stopLiveNotifications: vi.fn(async () => undefined),
@@ -31,19 +24,8 @@ const SERVER_B = "https://beta.example.test";
 const HEADERS_A = { "CF-Access-Client-Id": "alpha-id", "CF-Access-Client-Secret": "alpha-secret" };
 const HEADERS_B = { "X-Team-Proxy": "beta-key" };
 
-let store: Map<string, string>;
-
 beforeEach(async () => {
-  store = new Map();
-  vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key) => store.get(key) ?? null);
-  vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
-    store.set(key, value);
-  });
-  vi.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key) => {
-    store.delete(key);
-  });
   await resetApiBase();
-  store.clear();
   await loadSavedServers();
 });
 

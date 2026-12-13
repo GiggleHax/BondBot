@@ -19,11 +19,6 @@ on:
         required: false
         type: string
         default: "true"
-      www:
-        description: Capture the marketing homepage screenshots ("false" skips them)
-        required: false
-        type: string
-        default: "true"
       nightly:
         description: Also run the visual and edge-case specs kept out of pull requests
         required: false
@@ -71,7 +66,7 @@ jobs:
         timeout-minutes: 5
         # Skip --with-deps: GitHub ubuntu-latest already has Chromium's OS libraries,
         # and apt-get against azure.archive.ubuntu.com can stall until the job timeout.
-        run: pnpm --filter @rakazo/web exec playwright install chromium
+        run: pnpm --filter @rakazo/web exec playwright install --with-deps chromium
       # Chinese, Japanese, and Korean pages render as boxes in screenshots without these fonts. The
       # .deb is cached so a hit needs no network; no assertion depends on the glyphs, so a failed
       # download only warns instead of failing the shard.
@@ -82,7 +77,7 @@ jobs:
       - name: Restore CJK fonts cache
         id: cjk-cache
         continue-on-error: true
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/fonts-noto-cjk
           key: ${{ steps.cjk-key.outputs.key }}
@@ -118,7 +113,7 @@ jobs:
       - name: Save CJK fonts cache
         if: steps.cjk-cache.outputs.cache-hit != 'true' && steps.cjk-fonts.outcome == 'success'
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/fonts-noto-cjk
           key: ${{ steps.cjk-key.outputs.key }}
@@ -130,10 +125,13 @@ jobs:
           SHARD: ${{ matrix.shard }}/6
           E2E_SKIP_NIGHTLY: ${{ !inputs.nightly && '1' || '' }}
           E2E_SKIP_HEAVY: "1"
-        run: pnpm test:e2e -- --shard="$SHARD"
+        run: bash .github/scripts/with-e2e-ports.sh pnpm test:e2e -- --shard="$SHARD"
+      - name: Stop Postgres
+        if: always() && env.CI_POSTGRES_CONTAINER != ''
+        run: docker stop "$CI_POSTGRES_CONTAINER"
       - name: Upload shard results
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-shard-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -169,7 +167,7 @@ jobs:
           playwright: "true"
       - name: Install Chromium
         timeout-minutes: 5
-        run: pnpm --filter @rakazo/web exec playwright install chromium
+        run: pnpm --filter @rakazo/web exec playwright install --with-deps chromium
       - name: Install agent-browser
         if: matrix.agent_browser
         timeout-minutes: 2
@@ -183,10 +181,13 @@ jobs:
         env:
           E2E_SKIP_NIGHTLY: ${{ !inputs.nightly && '1' || '' }}
           E2E_WORKERS: ${{ matrix.workers }}
-        run: pnpm test:e2e -- --spec="${{ matrix.spec }}.spec.ts"
+        run: bash .github/scripts/with-e2e-ports.sh pnpm test:e2e -- --spec="${{ matrix.spec }}.spec.ts"
+      - name: Stop Postgres
+        if: always() && env.CI_POSTGRES_CONTAINER != ''
+        run: docker stop "$CI_POSTGRES_CONTAINER"
       - name: Upload heavy results
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-heavy-${{ matrix.spec }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -195,48 +196,17 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Homepage screenshots only: no copy or layout assertions. Runs beside the product shards so the
-  # slowest shard no longer waits on them after its own tests finish.
-  www-screenshots:
-    name: Marketing homepage screenshots
-    if: inputs.www != 'false'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: ./.github/actions/setup-workspace
-        with:
-          playwright: "true"
-      - name: Install Chromium
-        timeout-minutes: 5
-        run: pnpm --filter @rakazo/www exec playwright install chromium
-      - name: Capture marketing homepage screenshots
-        id: www_e2e
-        run: pnpm --filter @rakazo/www e2e
-      - name: Upload homepage screenshots
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: playwright-www-${{ github.run_id }}-${{ github.run_attempt }}
-          path: playwright-report-www
-          retention-days: 7
-          if-no-files-found: ignore
-
-  # Keeps the single "Web E2E" check and artifact that branch protection and the publisher expect.
-  # Skipped with all three suites, which satisfies the required check; otherwise it fails unless
-  # every suite that was asked for passed.
+  # Keeps the single "Web E2E" check and report that branch protection and the publisher expect.
   playwright:
     name: Web E2E
-    needs: [shard, heavy, www-screenshots]
-    if: ${{ !cancelled() && (inputs.e2e != 'false' || inputs.www != 'false') }}
+    needs: [shard, heavy]
+    if: ${{ !cancelled() && inputs.e2e != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       SUITES_PASSED: >-
         ${{
-          (needs.shard.result == 'success' || (inputs.e2e == 'false' && needs.shard.result == 'skipped')) &&
-          (needs.heavy.result == 'success' || (inputs.e2e == 'false' && needs.heavy.result == 'skipped')) &&
-          (needs.www-screenshots.result == 'success' || (inputs.www == 'false' && needs.www-screenshots.result == 'skipped'))
+          needs.shard.result == 'success' && needs.heavy.result == 'success'
         }}
     outputs:
       history_entry: ${{ steps.publish.outputs.history_entry }}
@@ -245,34 +215,26 @@ jobs:
       # Only the report publisher needs the workspace; merging the shard reports needs Playwright alone.
       - uses: ./.github/actions/setup-workspace
         if: inputs.publish_report
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !inputs.publish_report }}
         with:
           node-version: 24
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        if: inputs.e2e != 'false'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: playwright-shard-*-${{ github.run_id }}-*
           path: ${{ runner.temp }}/shards
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        if: inputs.e2e != 'false'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: playwright-heavy-*-${{ github.run_id }}-*
           path: ${{ runner.temp }}/heavy
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        continue-on-error: true
-        with:
-          pattern: playwright-www-${{ github.run_id }}-*
-          path: ${{ runner.temp }}/www
       - name: Combine shard results
         shell: bash
         env:
           SHARDS: ${{ runner.temp }}/shards
           HEAVY: ${{ runner.temp }}/heavy
-          WWW: ${{ runner.temp }}/www
           SHARD_TOTAL: 6
           HEAVY_SPECS: page-browser pages
-          E2E: ${{ inputs.e2e }}
         run: |
           set -euo pipefail
           mkdir -p blob-report apps/web/test-results
@@ -292,7 +254,6 @@ jobs:
             fi
             if [[ -d "$latest/apps/web/test-results" ]]; then cp -R "$latest/apps/web/test-results/." apps/web/test-results/; fi
           }
-          if [[ "$E2E" == "false" ]]; then SHARD_TOTAL=0 HEAVY_SPECS=""; fi
           # A re-run of failed jobs uploads new attempts only for the shards it re-ran.
           for shard in $(seq 1 "$SHARD_TOTAL"); do
             latest=""
@@ -310,13 +271,6 @@ jobs:
             done
             copy_blob "Heavy $spec" "$latest"
           done
-          for attempt in $(seq "$GITHUB_RUN_ATTEMPT" -1 1); do
-            candidate="$WWW/playwright-www-$GITHUB_RUN_ID-$attempt"
-            if [[ -d "$candidate/playwright-report-www" ]]; then
-              cp -R "$candidate/playwright-report-www" .
-              break
-            fi
-          done
           exit "$missing"
       - name: Merge Playwright reports
         if: ${{ !cancelled() && hashFiles('blob-report/*.zip') != '' }}
@@ -327,7 +281,8 @@ jobs:
         # The exact version the shards ran, so the blob format matches.
         run: |
           version="$(jq -r '.devDependencies["@playwright/test"]' package.json)"
-          npx --yes --package="@playwright/test@$version" playwright merge-reports --reporter html "$GITHUB_WORKSPACE/blob-report"
+          npx --yes --package="@playwright/test@$version" playwright merge-reports \
+            --config playwright.merge.config.mjs --reporter html "$GITHUB_WORKSPACE/blob-report"
       - name: Record Playwright result
         if: ${{ !cancelled() && inputs.upload_artifacts }}
         env:
@@ -341,12 +296,11 @@ jobs:
           fi
       - name: Upload Playwright artifacts
         if: ${{ !cancelled() && inputs.upload_artifacts }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-artifacts-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             playwright-report
-            playwright-report-www
             apps/web/test-results
             test-report/e2e
           retention-days: 7
@@ -372,16 +326,14 @@ jobs:
           PLAYWRIGHT_BRANCH: ${{ github.ref_name }}
           PLAYWRIGHT_UPDATE_HISTORY: "false"
         run: bash scripts/publish-playwright-report.sh
-      - name: Fail when a shard, heavy spec, or homepage capture failed
+      - name: Fail when a Web E2E suite failed
         if: env.SUITES_PASSED != 'true'
         env:
           SHARD_RESULT: ${{ needs.shard.result }}
           HEAVY_RESULT: ${{ needs.heavy.result }}
-          WWW_RESULT: ${{ needs.www-screenshots.result }}
         run: |
           echo "Playwright shards finished with: $SHARD_RESULT" >&2
           echo "Heavy page-browser/pages finished with: $HEAVY_RESULT" >&2
-          echo "Marketing homepage screenshots finished with: $WWW_RESULT" >&2
           exit 1
 
   history:

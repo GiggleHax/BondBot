@@ -71,6 +71,7 @@ export async function createReplyState(
     pendingToolNames: [],
     toolCalls: [],
     toolOutcomes: new Map(),
+    toolFinishedAt: new Map(),
     toolStepCalls: new Map(),
     keptResultChars: 0,
     pendingProgress: "",
@@ -199,13 +200,14 @@ export function canPublishDurableNarration(ctx: RunContext) {
   );
 }
 
-export function flushPendingTools(reply: ReplyState) {
+export function flushPendingTools(reply: ReplyState, milestone?: string) {
   if (reply.currentTextSegment) {
     reply.messageSegments = appendTextSegment(reply.messageSegments, reply.currentTextSegment);
     reply.currentTextSegment = "";
   }
   for (const name of reply.pendingToolNames) {
-    reply.messageSegments = appendToolCallSegment(reply.messageSegments, name);
+    reply.messageSegments = appendToolCallSegment(reply.messageSegments, name, { milestone });
+    milestone = undefined;
   }
   reply.pendingToolNames = [];
 }
@@ -218,14 +220,24 @@ export function withReplyToolOutcomes(
   reply: ReplyState,
   unfinished?: ToolStepOutcome,
 ): MessageBlock[] {
+  // Calls a stop cuts short end now, when the stop is saved.
+  const stoppedAt = unfinished ? new Date().toISOString() : undefined;
   return withToolStepOutcomes(
     reply.messageSegments,
-    reply.toolCalls.map(({ label, executionId, tool }) => ({
-      label,
-      outcome: reply.toolOutcomes.get(executionId) ?? unfinished,
-      tool,
-      call: reply.toolStepCalls.get(executionId),
-    })),
+    reply.toolCalls.map(({ label, executionId, tool, startedAt }) => {
+      const outcome = reply.toolOutcomes.get(executionId);
+      // A call saved by an older release has no start, so its stop has no lifecycle to end.
+      const finishedAt =
+        reply.toolFinishedAt.get(executionId) ?? (outcome || !startedAt ? undefined : stoppedAt);
+      return {
+        label,
+        outcome: outcome ?? unfinished,
+        tool,
+        call: reply.toolStepCalls.get(executionId),
+        ...(startedAt ? { startedAt } : {}),
+        ...(finishedAt ? { finishedAt } : {}),
+      };
+    }),
   );
 }
 
@@ -277,6 +289,17 @@ export function shownProgress(ctx: Pick<RunContext, "replyMode">) {
   return ctx.replyMode === "chat" ? { shown: true as const } : {};
 }
 
+function allowsMilestones(ctx: RunContext) {
+  return (
+    !ctx.scripted &&
+    !ctx.allowSilentEmptyRun &&
+    !ctx.groupReplyOptional &&
+    !ctx.source.channelId &&
+    isConversationalRun(ctx.run.trigger) &&
+    runPromotesMidTurnNarration(ctx.run.trigger)
+  );
+}
+
 export async function flushProgress(ctx: RunContext) {
   const { deps, run, runId, bot, thread } = ctx;
   const { reply } = ctx.state;
@@ -286,7 +309,9 @@ export async function flushProgress(ctx: RunContext) {
     ctx.scripted ||
     !reply.pendingProgress ||
     holdsTransientProgress(ctx) ||
-    progressHeldForSilence(ctx)
+    progressHeldForSilence(ctx) ||
+    (allowsMilestones(ctx) &&
+      /^(?:\*|\*\*[^*\r\n]{0,80}\*{0,2})$/.test(reply.assistantTurnText.trim()))
   )
     return;
   await deps.events.append({
@@ -312,7 +337,10 @@ export async function flushProgress(ctx: RunContext) {
  * and it fits; otherwise it is a note on that step, kept out of the reply. Returns the note so
  * the caller can show it as the working line.
  */
-export async function publishMidTurnNarration(ctx: RunContext, beforeConnectCard = false) {
+export async function publishMidTurnNarration(
+  ctx: RunContext,
+  options: { beforeConnectCard?: boolean; timelineStep?: boolean } = {},
+): Promise<string | { milestone: string } | undefined> {
   const { run } = ctx;
   const { reply } = ctx.state;
   const extracted = extractNarrationText(reply.messageSegments, reply.currentTextSegment);
@@ -330,10 +358,19 @@ export async function publishMidTurnNarration(ctx: RunContext, beforeConnectCard
     recordExplicitNoResponse(reply, text);
     return undefined;
   }
+  const milestone =
+    options.timelineStep && allowsMilestones(ctx)
+      ? /^\*\*([^*\r\n]{1,80})\*\*$/.exec(text)?.[1]?.trim()
+      : undefined;
+  if (milestone) {
+    flushPendingTools(reply, milestone);
+    return { milestone };
+  }
   const promotes = runPromotesMidTurnNarration(run.trigger);
   if (
     text.length <= USER_PROGRESS_MESSAGE_MAX_LENGTH &&
-    (canPublishDurableNarration(ctx) || (beforeConnectCard && narrationBecomesMessages(ctx)))
+    (canPublishDurableNarration(ctx) ||
+      (options.beforeConnectCard && narrationBecomesMessages(ctx)))
   ) {
     reply.workingNotes.length = 0;
     reply.narrationStatusShowing = false;
@@ -383,9 +420,13 @@ export async function publishNarrationBeforeAsk(ctx: RunContext) {
  * Replaces the text streamed so far with the note as the working line. Runs that hold their
  * narration back (routines, peers, background work) keep their live view.
  */
-export async function showNarrationStatus(ctx: RunContext, note: string | undefined) {
+export async function showNarrationStatus(
+  ctx: RunContext,
+  note: string | { milestone: string } | undefined,
+) {
   const { deps, run, runId, bot, thread } = ctx;
   if (
+    typeof note !== "string" ||
     !note ||
     ctx.scripted ||
     !runPromotesMidTurnNarration(run.trigger) ||

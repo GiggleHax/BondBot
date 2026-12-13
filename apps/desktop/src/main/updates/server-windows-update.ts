@@ -7,7 +7,7 @@ import path from "node:path";
 import { bestEffort } from "@rakazo/logging";
 import type { ElectronAutoUpdater } from "./auto-update.js";
 
-export interface ServerWindowsManifest {
+interface ServerWindowsManifest {
   available: boolean;
   version: string | null;
   sha256: string | null;
@@ -324,7 +324,7 @@ async function renameWithRetry(from: string, to: string): Promise<void> {
   }
 }
 
-export interface ServerWindowsUpdaterDeps {
+interface ServerWindowsUpdaterDeps {
   currentVersion: string;
   tempDir: string;
   getServerOrigin: () => string | null;

@@ -121,7 +121,7 @@ function DesktopDownloadLinks() {
 }
 
 // Marks are 24px wide, overlap by 2px, and need 2px for the outer ring.
-export function sidebarMarkCount(availableWidth: number) {
+function sidebarMarkCount(availableWidth: number) {
   return Math.max(0, Math.min(3, Math.floor((availableWidth - 26) / 22) + 1));
 }
 
@@ -369,7 +369,7 @@ export function SidebarFooter({
               ) : null}
               <a
                 className={`${buttonVariants({ variant: "ghost", size: "lg" })} w-full justify-start gap-2.5 font-normal`}
-                href="https://github.com/GiggleHacks/BondBot/blob/main/docs/self-host.md"
+                href="https://github.com/GiggleHax/BondBot/blob/main/docs/self-host.md"
                 target="_blank"
                 rel="noreferrer"
               >

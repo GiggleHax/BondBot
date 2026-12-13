@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ComposioConnector, FakeComposioClient } from "@rakazo/adapters";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { discardBotIntroRun } from "../discard-bot-intro.js";
 import { sessionCookieHeader } from "../index.js";
 import { startModelEmulator } from "../model-emulator.js";
@@ -15,6 +15,7 @@ const fixtureOrigin = "http://127.0.0.1:5173";
 
 describe.skipIf(!databaseAvailable)("offline Pi product journey", () => {
   it("confirms an owned image as a file and completes text-only file-tool work", async () => {
+    vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
     const fixtureKey = "offline-product-fixture-key";
     let attachmentPath = "";
     const model = await startModelEmulator({

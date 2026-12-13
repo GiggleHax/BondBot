@@ -284,6 +284,22 @@ export function useComputerControls({
       rpc.computer.dismissDiskWarning({ botId: targetBotId }),
     );
   }
+  function dismissRestartNotice(targetBotId: string) {
+    const current = computerRef.current;
+    if (current?.botId === targetBotId) {
+      commitComputer({ ...current, lastRestartAt: undefined, lastRestartReason: undefined });
+    }
+    const cached = computerCacheRef.current.get(targetBotId)?.computer;
+    if (cached) {
+      cacheComputerFor(targetBotId, {
+        computer: { ...cached, lastRestartAt: undefined, lastRestartReason: undefined },
+      });
+    }
+    return bestEffort(
+      "dismiss computer restart notice",
+      rpc.computer.dismissRestartNotice({ botId: targetBotId }),
+    );
+  }
   /** Asks the bot to free up its computer's disk, then lets the warning go. */
   function cleanUpDisk(targetBotId: string) {
     setCleaningUpDisk(true);
@@ -761,6 +777,11 @@ export function useComputerControls({
     screenFrameRef: state.setScreenFrame,
     computerScreenError,
     computerBooting,
+    onDismissRestartNotice: computerBot
+      ? () => {
+          void dismissRestartNotice(computerBot.id);
+        }
+      : undefined,
   };
   /** The bot panel's computer for `bot`, apart from settings and recovery, which the shell owns. */
   function panelProps(bot: Bot) {
@@ -781,6 +802,7 @@ export function useComputerControls({
       cleaningUpDisk,
       onCleanUpDisk: () => cleanUpDisk(bot.id),
       onDismissDiskWarning: () => void dismissDiskWarning(bot.id),
+      onDismissRestartNotice: () => void dismissRestartNotice(bot.id),
     };
   }
 

@@ -69,7 +69,7 @@ async function fetchWithSession(origin: string, input: string, init?: RequestIni
 }
 
 /** Reads updates from the BondBot server this app is connected to. */
-export function serverWindowsAutoUpdater(): ElectronAutoUpdater {
+function serverWindowsAutoUpdater(): ElectronAutoUpdater {
   removeStaleWindowsInstallers(app.getPath("temp"), app.getVersion());
   return createServerWindowsAutoUpdater({
     currentVersion: app.getVersion(),
