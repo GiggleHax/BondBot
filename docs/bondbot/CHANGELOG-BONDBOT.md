@@ -3,6 +3,12 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.32.1 / 1.34.1 (2026-12-12)  Translation & Self-Host Fixes
+
+- **Mobile** — Translation helpers use the language selected in the app.
+- **Self-host** — Compose passes configured worker, model runtime, and computer settings to the services that use them.
+- **Vault** — On Node 26, saving a replacement can recover an item whose old value can no longer be decrypted.
+
 ## v0.32.0 / 1.34.0 (2026-12-12)  Bot Browser Extensions & Verified Updates
 
 - **Bot computers** — Updated Chromium and added default browser extensions. New browser sessions verify that they are connected to the bot's desktop browser.
