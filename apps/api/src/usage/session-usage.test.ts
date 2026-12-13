@@ -257,21 +257,19 @@ describe("readSessionUsage", () => {
     expect(result.totalTokens).toBe(0);
     expect(result.costUsd).toBe(0);
     expect(result.contextPercent).toBe(result.contextWindow ? 0 : null);
-    expect(deps.prisma.run.findMany).toHaveBeenCalledTimes(0);
+    expect(deps.prisma.run.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          spaceId: actor.spaceId,
+          createdAt: { gte: clearedAt },
+          OR: expect.arrayContaining([{ threadId: "thread-1" }]),
+        }),
+      }),
+    );
     expect(deps.prisma.usageRecord.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          OR: expect.arrayContaining([
-            {
-              run: {
-                is: expect.objectContaining({
-                  spaceId: actor.spaceId,
-                  createdAt: { gte: clearedAt },
-                  OR: expect.arrayContaining([{ threadId: "thread-1" }]),
-                }),
-              },
-            },
-          ]),
+          OR: expect.arrayContaining([{ runId: { in: ["run-1", "run-2"] } }]),
         }),
       }),
     );

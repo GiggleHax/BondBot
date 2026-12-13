@@ -247,11 +247,15 @@ export async function readSessionUsage(
     ]);
 
   const sessionStartedAt = lastCleared?.createdAt ?? thread.createdAt;
-  const sessionRuns = {
-    spaceId: actor.spaceId,
-    ...conversationRunsWhere(target.threadId),
-    ...(lastCleared ? { createdAt: { gte: sessionStartedAt } } : {}),
-  };
+  // Usage keeps a run id and no relation to the run, so the conversation's runs are read first.
+  const sessionRuns = await deps.prisma.run.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      ...conversationRunsWhere(target.threadId),
+      ...(lastCleared ? { createdAt: { gte: sessionStartedAt } } : {}),
+    },
+    select: { id: true },
+  });
 
   const records = await deps.prisma.usageRecord.findMany({
     where: {
@@ -259,7 +263,7 @@ export async function readSessionUsage(
       fundingSource: "customer",
       createdAt: { gte: sessionStartedAt },
       OR: [
-        { run: { is: sessionRuns } },
+        { runId: { in: sessionRuns.map((run) => run.id) } },
         { operationId: { startsWith: `compact:${target.threadId}:` } },
       ],
     },

@@ -136,6 +136,8 @@ describe.skipIf(!databaseAvailable)("offline Pi product journey", () => {
         )
         .toBe("completed");
       model.assertComplete();
+      // The chat header's usage reads the real database, which the unit tests only fake.
+      await rpc(handles.app, cookie, "usage/session", { botId: bot.id });
       const file = await rpc<{ content: string }>(handles.app, cookie, "computer/readFile", {
         botId: bot.id,
         path: "notes/result.txt",
