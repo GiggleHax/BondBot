@@ -4,12 +4,7 @@ import { readJsonColumn } from "../database/json-column.js";
 
 const VpnFallbackProfilesSchema = z.array(z.string().min(1).max(64)).max(10);
 
-export type VpnSwitchPromptStatus =
-  | "pending"
-  | "switched"
-  | "auto_switched"
-  | "declined"
-  | "recovered";
+type VpnSwitchPromptStatus = "pending" | "switched" | "auto_switched" | "declined" | "recovered";
 
 /** Safely reads a computer's ordered fallback VPN profile IDs from its JSONB column. */
 export function readVpnFallbackProfiles(computerId: string, raw: unknown): string[] {

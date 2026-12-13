@@ -940,5 +940,3 @@ export async function transcribeInboundVoice(
   );
   return text;
 }
-
-export { mountVoiceHttpRoutes } from "./voice-http.js";

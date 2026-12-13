@@ -18,13 +18,13 @@ export type ConnectionSnapshot = {
   blips: number;
 };
 
-export const SLOW_MS = 1500;
-export const STREAM_GRACE_MS = 10_000;
+const SLOW_MS = 1500;
+const STREAM_GRACE_MS = 10_000;
 /** After this many failed checks in a row the quick retry gives way to a slower one. */
-export const BACKOFF_AFTER_FAILURES = 5;
+const BACKOFF_AFTER_FAILURES = 5;
 export const BACKOFF_MAX_MS = 30_000;
 
-export function deriveLevel(input: {
+function deriveLevel(input: {
   online: boolean;
   failures: number;
   latencyMs: number | null;
@@ -52,7 +52,7 @@ export function deriveLevel(input: {
 }
 
 /** Quick retries while a failure is fresh; a long outage backs off to 10-30 s. */
-export function nextCheckDelayMs(failures: number, intervalMs: number, retryMs: number): number {
+function nextCheckDelayMs(failures: number, intervalMs: number, retryMs: number): number {
   if (failures >= BACKOFF_AFTER_FAILURES) {
     return Math.min(BACKOFF_MAX_MS, 10_000 * 2 ** (failures - BACKOFF_AFTER_FAILURES));
   }
@@ -74,7 +74,7 @@ async function defaultProbe(timeoutMs: number): Promise<boolean> {
   }
 }
 
-export type ConnectionMonitorOptions = {
+type ConnectionMonitorOptions = {
   intervalMs?: number;
   retryMs?: number;
   slowMs?: number;

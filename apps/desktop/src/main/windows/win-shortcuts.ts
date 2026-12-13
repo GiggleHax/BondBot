@@ -1,6 +1,6 @@
 import path from "node:path";
 
-export interface WindowsShortcutDetails {
+interface WindowsShortcutDetails {
   target?: string;
   args?: string;
   cwd?: string;
@@ -10,7 +10,7 @@ export interface WindowsShortcutDetails {
   appUserModelId?: string;
 }
 
-export interface RepairWindowsShortcutsOptions {
+interface RepairWindowsShortcutsOptions {
   execPath: string;
   shortcutPaths: readonly string[];
   tempDirs?: readonly string[];

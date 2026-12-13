@@ -1,13 +1,13 @@
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import { bestEffort } from "@rakazo/logging";
 
-export interface BatchToolCall {
+interface BatchToolCall {
   id: string;
   name: string;
   arguments: unknown;
 }
 
-export type ToolBatchSegment<T extends BatchToolCall = BatchToolCall> =
+type ToolBatchSegment<T extends BatchToolCall = BatchToolCall> =
   | { mode: "parallel"; calls: T[] }
   | { mode: "sequential"; call: T };
 

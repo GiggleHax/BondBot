@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-export type DesktopBuild = {
+type DesktopBuild = {
   platform: "windows" | "linux" | "mac";
   href: string;
   fileName: string;

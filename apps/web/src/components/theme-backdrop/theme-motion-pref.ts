@@ -2,7 +2,7 @@
 import { createStoredPreference } from "../../lib/preferences/stored-preference";
 
 /** "on" is the default (plays even with OS reduced motion); "off" stops it; "system" follows OS. */
-export type ThemeMotion = "system" | "on" | "off";
+type ThemeMotion = "system" | "on" | "off";
 
 export const themeMotionPreference = createStoredPreference<ThemeMotion>({
   key: "bondbot.themeMotion",

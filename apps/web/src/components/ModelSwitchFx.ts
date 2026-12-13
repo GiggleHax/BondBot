@@ -8,7 +8,7 @@ const BAND = 3.2;
 const FALLBACK_COLOR = "#d4d4d8";
 
 /** How far (px) the wave front has travelled from its origin after `elapsed` ms. */
-export function waveFront(elapsed: number, reach: number): number {
+function waveFront(elapsed: number, reach: number): number {
   const t = Math.min(1, Math.max(0, elapsed / DURATION_MS));
   // Fast out of the picker, easing as it reaches the far corners.
   return (1 - (1 - t) ** 3) * (reach + BAND * CELL);
@@ -18,7 +18,7 @@ export function waveFront(elapsed: number, reach: number): number {
  * How lit a cell at `distance` px from the origin is, in steps so it reads as pixels: 0 is dark,
  * 4 is the crest. `jitter` (0–1, fixed per cell) ruffles the front so it is never a clean circle.
  */
-export function cellLevel(distance: number, front: number, jitter: number): number {
+function cellLevel(distance: number, front: number, jitter: number): number {
   const behind = (front - distance) / CELL + (jitter - 0.5) * 1.4;
   if (behind < 0 || behind > BAND) return 0;
   return Math.max(1, Math.ceil(4 * (1 - behind / BAND)));

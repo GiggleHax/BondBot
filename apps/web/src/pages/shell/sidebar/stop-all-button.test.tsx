@@ -1,17 +1,12 @@
 // @vitest-environment jsdom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 
 const stopAll = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ ok: true })));
 
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray) => parts.join("");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 vi.mock("../../../lib/query/rpc", async (importOriginal) => {
   const client = { threads: { stopAll } };
   return {

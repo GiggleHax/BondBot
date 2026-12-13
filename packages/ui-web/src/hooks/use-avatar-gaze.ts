@@ -1,7 +1,7 @@
 import type { AvatarPose } from "@rakazo/core";
 import { AVATAR_MOTION_UNITS, AVATAR_REST_POSE, avatarFrame } from "@rakazo/core";
 import type { RefObject } from "react";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect } from "react";
 
 /**
  * The furthest turn and nod, in degrees: four fifths of the widest the authored working clips
@@ -20,14 +20,14 @@ const POINTER_DEPTH = 1.5;
  */
 const REACH = { x: 8, y: 1.25 };
 
-export interface AvatarGaze {
+interface AvatarGaze {
   /** CSS transform of the body, in view box units. */
   head: string;
   /** CSS transform of the eyes, in view box units. */
   eyes: string;
 }
 
-export interface AvatarGazeTarget {
+interface AvatarGazeTarget {
   /** Unit-sphere direction x (-1..1) toward the pointer. */
   nx: number;
   /** Unit-sphere direction y (-1..1) toward the pointer. */
@@ -36,7 +36,7 @@ export interface AvatarGazeTarget {
   awake: number;
 }
 
-export interface AvatarGazeOptions {
+interface AvatarGazeOptions {
   /** Multiplier for eye travel, for tight pixel-grid faces that have less margin than vectors. */
   eyeScale?: number;
 }
@@ -355,28 +355,4 @@ export function useAvatarGaze(
   useLayoutEffect(() => {
     if (enabled && ref.current) return watch(ref.current, viewBoxWidth, eyeScale);
   }, [enabled, ref, viewBoxWidth, drawing, eyeScale]);
-}
-
-/**
- * Shares the page's pointer-gaze tracker with a canvas-rendered avatar, notifying `onTarget`
- * whenever the normalized pointer target changes or the pointer leaves.
- */
-export function useAvatarPointerGaze(
-  ref: RefObject<Element | null>,
-  enabled: boolean,
-  onTarget: (target: AvatarGazeTarget | null, instant: boolean) => void,
-) {
-  const callbackRef = useRef(onTarget);
-  callbackRef.current = onTarget;
-  useEffect(track, []);
-  useLayoutEffect(() => {
-    if (!enabled || !ref.current) return;
-    return register({
-      kind: "callback",
-      element: ref.current,
-      turned: false,
-      fresh: pointer !== undefined,
-      onTarget: (target, instant) => callbackRef.current(target, instant),
-    });
-  }, [enabled, ref]);
 }

@@ -152,27 +152,6 @@ export async function openBotSettings(page: Page) {
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
 }
 
-/** Waits for fold-outs to settle before clicking or dragging their contents. */
-async function waitForTransitions(element: Locator) {
-  // Base UI starts a fold a frame after the toggle.
-  await element.evaluate(
-    () =>
-      new Promise((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined))),
-      ),
-  );
-  await expect
-    .poll(() =>
-      element.evaluate(
-        (node) =>
-          node
-            .getAnimations({ subtree: true })
-            .filter((animation) => animation instanceof CSSTransition).length,
-      ),
-    )
-    .toBe(0);
-}
-
 /**
  * A card inside the fit-content bubble frame fills its fixed width and shrinks only to the
  * frame's cap. A percentage width would resolve against the card's own content instead.
@@ -271,7 +250,7 @@ export function modelConnectionDialog(page: Page, provider: string) {
 }
 
 /** A picker option that connects a provider, listed after the connected models with a "Connect" shortcut. */
-export function modelConnectOption(page: Page, provider: string) {
+function modelConnectOption(page: Page, provider: string) {
   return page
     .locator('[role="option"][data-value^="connect:"]')
     .filter({ has: page.getByText(provider, { exact: true }) });

@@ -3,10 +3,10 @@ import type { Prisma, PrismaClient } from "@rakazo/db";
 import { runAsSystem, runAsTenant } from "@rakazo/db";
 
 /** Voice notes exist to be transcribed: the audio is kept two weeks, the transcript for good. */
-export const VOICE_NOTE_AUDIO_KEEP_MS = 14 * 24 * 60 * 60_000;
+const VOICE_NOTE_AUDIO_KEEP_MS = 14 * 24 * 60 * 60_000;
 
 /** A voice note's stored audio older than `cutoff`, matched by the note's nonce or its name. */
-export function expiredVoiceNoteAudioWhere(cutoff: Date): Prisma.ArtifactWhereInput {
+function expiredVoiceNoteAudioWhere(cutoff: Date): Prisma.ArtifactWhereInput {
   return {
     rootArtifactId: null,
     createdAt: { lt: cutoff },

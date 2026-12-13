@@ -2,12 +2,12 @@ import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
 
 /** Transcription pieces aim for this length, cut at the nearest pause before it. */
-export const SEGMENT_TARGET_SECONDS = 300;
+const SEGMENT_TARGET_SECONDS = 300;
 /** How far back from the target a pause may be to cut there instead. */
 const SEGMENT_SEARCH_SECONDS = 90;
 const FFMPEG_TIMEOUT_MS = 15 * 60_000;
 /** The longest a note decodes to: MAX_NOTE_MS (61 minutes) plus a few seconds of slack. */
-export const DECODE_LIMIT_SECONDS = 61 * 60 + 5;
+const DECODE_LIMIT_SECONDS = 61 * 60 + 5;
 /**
  * Placed before `-i` on anything a member uploaded: stop reading after the limit, and let
  * the input name no protocol but a local file or a pipe (no network, no playlist fetches).
@@ -17,7 +17,7 @@ const UNTRUSTED_INPUT = ["-t", String(DECODE_LIMIT_SECONDS), "-protocol_whitelis
 /** ffmpeg could not convert the recording; the detail is for the server log, not the member. */
 export class AudioConversionError extends Error {}
 
-export function ffmpegPath(): string {
+function ffmpegPath(): string {
   return process.env.FFMPEG_PATH?.trim() || "ffmpeg";
 }
 
@@ -92,7 +92,7 @@ export async function toPlayableAudio(
 }
 
 /** Seconds of audio ffmpeg wrote, from the last progress line of its log; null when none. */
-export function parseDecodedSeconds(log: string): number | null {
+function parseDecodedSeconds(log: string): number | null {
   const matches = [...log.matchAll(/time=(\d+):(\d+):([\d.]+)/g)];
   const last = matches.at(-1);
   if (!last) return null;
@@ -146,7 +146,7 @@ const WAV_HEADER_BYTES = 44;
 /** While recording, the newest audio waits this long so a cut never splits a word in progress. */
 export const LIVE_MARGIN_SECONDS = 20;
 /** While recording, a piece is transcribed once at least this much new audio is ready. */
-export const LIVE_MIN_SECONDS = 90;
+const LIVE_MIN_SECONDS = 90;
 
 /** Decodes any recording (or a prefix of one still being uploaded) to speech WAV; returns seconds. */
 export async function decodeForSpeech(

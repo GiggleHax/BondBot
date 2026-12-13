@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import glob
 import hashlib
 import ipaddress
 import json
@@ -216,6 +217,22 @@ def parse_profile_file(path: str, used_tables: set[int], used_marks: set[int]) -
         "markHex": f"0x{mark:x}",
         "addrV4": addr_v4,
     }
+
+
+def load_profile_directory(directory: str) -> dict[str, dict]:
+    used_tables: set[int] = set()
+    used_marks: set[int] = set()
+    loaded: dict[str, dict] = {}
+    if not os.path.isdir(directory):
+        return loaded
+    for path in sorted(glob.glob(os.path.join(directory, "*.conf"))):
+        try:
+            p = parse_profile_file(path, used_tables, used_marks)
+        except Exception as exc:
+            log(f"skipping unreadable profile {path}: {exc}")
+            continue
+        loaded[p["id"]] = p
+    return loaded
 
 
 def validate_config(text: object) -> str:

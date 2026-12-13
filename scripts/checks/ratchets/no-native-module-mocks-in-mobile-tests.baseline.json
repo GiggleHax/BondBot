@@ -157,7 +157,6 @@
   "apps/mobile/lib/models/chat-model-picker.test.tsx": 2,
   "apps/mobile/lib/models/model-settings.test.tsx": 2,
   "apps/mobile/lib/native/haptics.test.ts": 2,
-  "apps/mobile/lib/native/native-contrast.test.tsx": 1,
   "apps/mobile/lib/native/native-controls.test.ts": 1,
   "apps/mobile/lib/native/use-confirmation-guard.test.tsx": 1,
   "apps/mobile/lib/navigation/screen-header.test.tsx": 1,

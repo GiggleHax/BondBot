@@ -13,7 +13,7 @@ import {
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 
-export function useBotAvatarFamilyLabels(): Record<BotAvatarFamily, string> {
+function useBotAvatarFamilyLabels(): Record<BotAvatarFamily, string> {
   const { t } = useLingui();
   return {
     classic: t`Classic`,

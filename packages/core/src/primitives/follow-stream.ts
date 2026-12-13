@@ -1,7 +1,7 @@
 import { isRetryableError, reconnectDelayMs, retryDelayMs } from "./retry-policy.js";
 
 /** Notified when any followed stream opens or closes, e.g. to show live connection health. */
-export interface StreamLifecycleObserver {
+interface StreamLifecycleObserver {
   streamOpened(): void;
   streamClosed(): void;
 }

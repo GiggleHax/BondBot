@@ -35,7 +35,7 @@ import { mountBillingRoutes } from "../billing/billing-webhook.js";
 import type { prepareMcpAuthorization } from "../bot-access/public-api-routes.js";
 import { mountBotAccess } from "../bot-access/public-api-routes.js";
 import { mountBotAvatarFiles } from "../bots/bot-avatar-file.js";
-import { mountVoiceHttpRoutes } from "../calls/voice.js";
+import { mountVoiceHttpRoutes } from "../calls/voice-http.js";
 import { mountLocalComputerHost } from "../computers/local-settings.js";
 import { mountScreenTarget } from "../computers/screen-proxy.js";
 import { mountArtifactHttpRoutes } from "../content/artifact-routes.js";
@@ -79,7 +79,7 @@ import { mountFileRoutes } from "./upload-routes.js";
 type MeetingServices = Awaited<ReturnType<typeof createMeetingServices>>;
 type ApiEmailBundle = ReturnType<typeof apiEmail>;
 
-export interface MountAppHttpParams {
+interface MountAppHttpParams {
   env: AppEnv;
   logger: Logger;
   clientIp: ReturnType<typeof createClientIpResolver>;

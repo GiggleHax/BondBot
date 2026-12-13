@@ -1,7 +1,5 @@
 vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
-vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
-import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetApiBase, saveApiBase } from "../api/api-server";
 import { restoreSessionToken } from "../api/session";
@@ -12,11 +10,6 @@ import {
   resolveMobileFleetInbox,
 } from "./fleet-api";
 
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
-}));
 vi.mock("../notifications/live-notifications", () => ({
   resumeLiveNotifications: vi.fn(async () => undefined),
   stopLiveNotifications: vi.fn(async () => undefined),
@@ -24,17 +17,8 @@ vi.mock("../notifications/live-notifications", () => ({
 vi.mock("../api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
 
 const SERVER = "https://fleet.example.test";
-let store: Map<string, string>;
 
 beforeEach(async () => {
-  store = new Map();
-  vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key) => store.get(key) ?? null);
-  vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
-    store.set(key, value);
-  });
-  vi.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key) => {
-    store.delete(key);
-  });
   await saveApiBase(SERVER, { "X-Access": "token-1" });
   await restoreSessionToken("session-bearer");
 });

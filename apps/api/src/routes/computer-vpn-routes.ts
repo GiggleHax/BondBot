@@ -9,6 +9,7 @@ import {
   resolvePendingPromptsForComputer,
   resolveVpnSwitchPromptAtomic,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { canManageBondbotUpdate } from "../bondbot-update/bondbot-update-service.js";
 import {
   addVpnProfiles,
@@ -245,8 +246,9 @@ export function computerVpnRoutes(ctx: RouterContext) {
               locked: prompt.computer.vpnLocked,
             });
           } catch (error) {
-            await deps.prisma.vpnSwitchPrompt
-              .update({
+            await bestEffort(
+              "reset the VPN switch prompt",
+              deps.prisma.vpnSwitchPrompt.update({
                 where: { id: prompt.id },
                 data: {
                   status: "pending",
@@ -254,8 +256,8 @@ export function computerVpnRoutes(ctx: RouterContext) {
                   resolvedByUserId: null,
                   resolvedProfile: null,
                 },
-              })
-              .catch(() => undefined);
+              }),
+            );
             throw error;
           }
           const currentFallbacks = readVpnFallbackProfiles(

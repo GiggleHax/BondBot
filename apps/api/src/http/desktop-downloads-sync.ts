@@ -8,6 +8,7 @@ import {
   BONDBOT_GITHUB_OWNER,
   BONDBOT_GITHUB_REPO,
   compareBondbotSemver,
+  deadlineSignal,
 } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 
@@ -17,7 +18,7 @@ const DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 const VALID_SHA256 = /^[a-fA-F0-9]{64}$/;
 const VALID_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
-export interface DesktopSyncResult {
+interface DesktopSyncResult {
   updated: boolean;
   version: string | null;
   reason?: string;
@@ -97,11 +98,6 @@ function closeWriteStream(writer: WriteStream): Promise<void> {
   });
 }
 
-function combinedSignal(parent: AbortSignal | undefined, timeoutMs: number): AbortSignal {
-  const timeout = AbortSignal.timeout(timeoutMs);
-  return parent ? AbortSignal.any([parent, timeout]) : timeout;
-}
-
 function githubHeaders(): Record<string, string> {
   const token = process.env.GITHUB_TOKEN?.trim();
   return token
@@ -117,7 +113,7 @@ async function fetchLatestGithubRelease(
   const releaseRes = await fetchImpl(releaseUrl, {
     headers: githubHeaders(),
     cache: "no-store",
-    signal: combinedSignal(signal, MANIFEST_TIMEOUT_MS),
+    signal: deadlineSignal(MANIFEST_TIMEOUT_MS, signal),
   });
 
   if (releaseRes.status === 404) {
@@ -133,7 +129,7 @@ async function fetchLatestGithubRelease(
  * Checks GitHub Releases for a newer desktop installer asset (such as `BondBot.exe` or
  * `BondBot.AppImage`) and caches it atomically inside `<dataDir>/downloads`.
  */
-export async function syncDesktopBinaryFromGithub(options: {
+async function syncDesktopBinaryFromGithub(options: {
   dataDir: string;
   fileName: string;
   fetchImpl?: typeof fetch;
@@ -171,7 +167,7 @@ export async function syncDesktopBinaryFromGithub(options: {
   if (sidecarAsset && typeof sidecarAsset.browser_download_url === "string") {
     const sidecarRes = await fetchImpl(sidecarAsset.browser_download_url, {
       cache: "no-store",
-      signal: combinedSignal(options.signal, MANIFEST_TIMEOUT_MS),
+      signal: deadlineSignal(MANIFEST_TIMEOUT_MS, options.signal),
     });
     if (!sidecarRes.ok) {
       throw new Error(`${sidecarName} fetch failed with HTTP ${sidecarRes.status}.`);
@@ -209,7 +205,7 @@ export async function syncDesktopBinaryFromGithub(options: {
 
   const downloadRes = await fetchImpl(binaryAsset.browser_download_url, {
     cache: "no-store",
-    signal: combinedSignal(options.signal, DOWNLOAD_TIMEOUT_MS),
+    signal: deadlineSignal(DOWNLOAD_TIMEOUT_MS, options.signal),
   });
   if (!downloadRes.ok || downloadRes.body === null) {
     throw new Error(`${options.fileName} download failed with HTTP ${downloadRes.status}.`);

@@ -8,7 +8,6 @@ import { AES_GCM_NONCE_BYTES, openAesGcm, sealAesGcm } from "@rakazo/core/node/a
 
 export const SCREEN_PROXY_TTL_MS = 60 * 60_000;
 export const SCREEN_TARGET_ENDPOINT = "/api/internal/screen-target";
-export const SCREEN_RECHECK_MS = 1_000;
 /**
  * An open screen rides out an authority it can't reach (a timeout, a dropped connection, a
  * server error) for at most this long after the last check that said yes was sent. A refusal

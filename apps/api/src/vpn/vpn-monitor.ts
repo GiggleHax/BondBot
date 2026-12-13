@@ -26,7 +26,7 @@ const SAFETY_SWEEP_MS = 60_000;
 const STREAM_RECONNECT_MS = 5_000;
 const EVENT_DEBOUNCE_MS = 250;
 
-export interface VpnMonitorDeps {
+interface VpnMonitorDeps {
   prisma: PrismaClient;
   env: SupervisorVpnEnv;
   events: Pick<ThreadEvents, "publishSpaceChange">;

@@ -48,8 +48,6 @@ import { RobotBackdrop } from "./landing/RobotBackdrop";
 import { PasswordResetUnavailable } from "./PasswordResetUnavailable";
 import { useDesktopSavedLogin } from "./use-desktop-saved-login";
 
-export { PasswordResetPage } from "./PasswordResetPage";
-
 const fieldClass = "mt-2";
 export const submitClass = "mt-3 w-full";
 

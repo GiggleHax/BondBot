@@ -52,7 +52,7 @@ export function readSquadPresets(spaceId: string): SquadPreset[] {
   }
 }
 
-export function writeSquadPresets(spaceId: string, presets: readonly SquadPreset[]): void {
+function writeSquadPresets(spaceId: string, presets: readonly SquadPreset[]): void {
   writeStoredString(presetsStorageKey(spaceId), JSON.stringify(presets.slice(0, 9)));
 }
 

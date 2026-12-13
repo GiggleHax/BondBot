@@ -13,7 +13,7 @@ import "./character-avatar.css";
 
 const VIEWBOX_WIDTH = 100;
 
-export interface CharacterAvatarProps {
+interface CharacterAvatarProps {
   set: CharacterBotAvatarSet;
   color: string;
   activity?: LogoAvatarActivity;

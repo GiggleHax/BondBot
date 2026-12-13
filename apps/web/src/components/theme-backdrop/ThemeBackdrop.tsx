@@ -24,7 +24,7 @@ function subscribePalette(onChange: () => void): () => void {
 }
 
 /** The animation of the theme on screen now, or null for a theme without one. */
-export function useThemeBackdropKind(): Kind | null {
+function useThemeBackdropKind(): Kind | null {
   const palette = useSyncExternalStore(
     subscribePalette,
     () => document.documentElement.dataset.palette,

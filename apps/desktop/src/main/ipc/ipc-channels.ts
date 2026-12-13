@@ -48,6 +48,14 @@ const appPage = <Method extends BridgeMethod>(refused: Refused<Method>): IpcChan
   from: "app",
   refused,
 });
+type HostBridgeChannel<Key extends keyof HostBridgeApi> = IpcChannel<HostBridgeApi[Key]>;
+
+function hostBridgeChannel<Key extends keyof HostBridgeApi>(
+  refused: Refused<HostBridgeApi[Key]>,
+): HostBridgeChannel<Key> {
+  return appPage<HostBridgeApi[Key]>(refused);
+}
+
 const appPageLive = <Method extends BridgeMethod>(): IpcChannel<Method> & {
   refused: typeof LIVE;
 } => ({ from: "app", refused: LIVE });
@@ -106,36 +114,36 @@ export const ipcChannels = {
   "desktop.device.setBrowserEgress":
     appPage<NonNullable<Desktop["device"]["setBrowserEgress"]>>(null),
   "desktop.device.state": appPage<Desktop["device"]["state"]>(null),
-  "desktop.hostBridge.auditLog": appPage<HostBridgeApi["auditLog"]>([]),
-  "desktop.hostBridge.authorizePath": appPage<HostBridgeApi["authorizePath"]>({
+  "desktop.hostBridge.auditLog": hostBridgeChannel<"auditLog">([]),
+  "desktop.hostBridge.authorizePath": hostBridgeChannel<"authorizePath">({
     ok: false,
     error: "Local Host Bridge is unavailable.",
   }),
-  "desktop.hostBridge.enable": appPage<HostBridgeApi["enable"]>({
+  "desktop.hostBridge.enable": hostBridgeChannel<"enable">({
     enabled: false,
     allowedPaths: [],
     allowedCommands: [],
     activeSessionGrants: 0,
   }),
-  "desktop.hostBridge.listDirectory": appPage<HostBridgeApi["listDirectory"]>({
+  "desktop.hostBridge.listDirectory": hostBridgeChannel<"listDirectory">({
     ok: false,
     error: "Local Host Bridge is unavailable.",
   }),
-  "desktop.hostBridge.readFile": appPage<HostBridgeApi["readFile"]>({
+  "desktop.hostBridge.readFile": hostBridgeChannel<"readFile">({
     ok: false,
     error: "Local Host Bridge is unavailable.",
   }),
-  "desktop.hostBridge.revoke": appPage<HostBridgeApi["revoke"]>({
+  "desktop.hostBridge.revoke": hostBridgeChannel<"revoke">({
     enabled: false,
     allowedPaths: [],
     allowedCommands: [],
     activeSessionGrants: 0,
   }),
-  "desktop.hostBridge.runCommand": appPage<HostBridgeApi["runCommand"]>({
+  "desktop.hostBridge.runCommand": hostBridgeChannel<"runCommand">({
     ok: false,
     error: "Local Host Bridge is unavailable.",
   }),
-  "desktop.hostBridge.status": appPage<HostBridgeApi["status"]>({
+  "desktop.hostBridge.status": hostBridgeChannel<"status">({
     enabled: false,
     allowedPaths: [],
     allowedCommands: [],

@@ -1,11 +1,11 @@
 export const VPN_FALLBACK_MAX = 10;
 
-export interface VpnFallbackCandidate {
+interface VpnFallbackCandidate {
   id: string;
   up: boolean;
 }
 
-export interface VpnFallbackSelection {
+interface VpnFallbackSelection {
   profileId: string;
   /** True when the chosen profile came from the computer's configured fallback priority list. */
   isConfiguredFallback: boolean;

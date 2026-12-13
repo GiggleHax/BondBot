@@ -13,9 +13,9 @@ import WebSocket, { createWebSocketStream } from "ws";
 
 const TUNNEL_HANDSHAKE_TIMEOUT_MS = 10_000;
 /** Recheck active screen sessions every 15s instead of 1s (15x less /api/internal/screen-target traffic). */
-export const SMART_SCREEN_RECHECK_MS = 15_000;
+const SMART_SCREEN_RECHECK_MS = 15_000;
 /** Allow riding out one missed 15s recheck plus grace before revoking as unconfirmed. */
-export const SMART_SCREEN_UNCONFIRMED_MAX_MS = Math.max(
+const SMART_SCREEN_UNCONFIRMED_MAX_MS = Math.max(
   SCREEN_UNCONFIRMED_MAX_MS,
   SMART_SCREEN_RECHECK_MS + 10_000,
 );

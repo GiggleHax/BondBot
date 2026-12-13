@@ -32,7 +32,7 @@ const MANIFEST_REL_PATH = `${SKILLS_DIR}/manifest.json`;
 const MAX_SCRIPT_OUTPUT_CHARS = 16_000;
 const DEFAULT_SKILL_TIMEOUT_MS = 120_000;
 
-export interface FleetSkillsDeps {
+interface FleetSkillsDeps {
   prisma: PrismaClient;
   sandbox: SandboxProvider;
   home: AgentHomeStore;
@@ -164,14 +164,15 @@ async function saveManifest(
   await writeTextToBot(deps, bot, actor, MANIFEST_REL_PATH, JSON.stringify(skills, null, 2));
 }
 
-const manifestLocks = new Map<string, Promise<unknown>>();
+const manifestLocks = new Map<string, Promise<void>>();
 
 function withManifestLock<T>(botId: string, fn: () => Promise<T>): Promise<T> {
   const prev = manifestLocks.get(botId) ?? Promise.resolve();
-  const next = prev.catch(() => undefined).then(fn);
-  const tracked = next.finally(() => {
+  const next = prev.then(fn);
+  const clear = () => {
     if (manifestLocks.get(botId) === tracked) manifestLocks.delete(botId);
-  });
+  };
+  const tracked = next.then(clear, clear);
   manifestLocks.set(botId, tracked);
   return next;
 }

@@ -60,7 +60,7 @@ export type FleetResolveRequestItem = {
   messageId?: string;
 };
 
-export type BulkPromptResult = {
+type BulkPromptResult = {
   sentIds: string[];
   failed: Array<{ botId: string; error: string }>;
 };
@@ -177,7 +177,7 @@ async function fetchFleetEndpoint(
   }
 }
 
-export function parseFleetOverviewPayload(payload: unknown): FleetOverview | null {
+function parseFleetOverviewPayload(payload: unknown): FleetOverview | null {
   const rec = asRecord(payload);
   if (!rec) return null;
   const rawBots = Array.isArray(rec.bots) ? rec.bots : Array.isArray(rec.items) ? rec.items : [];
@@ -206,7 +206,7 @@ export function parseFleetOverviewPayload(payload: unknown): FleetOverview | nul
   };
 }
 
-export function parseFleetInboxPayload(payload: unknown): FleetInboxItem[] {
+function parseFleetInboxPayload(payload: unknown): FleetInboxItem[] {
   const rec = asRecord(payload);
   const rawItems = Array.isArray(payload)
     ? payload
