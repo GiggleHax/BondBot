@@ -3,6 +3,14 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.33.3 / 1.35.3 (2026-12-13)  Release Retry
+
+Rebuilds the v0.33.2 changes with the corrected GitHub Actions allowlist.
+
+- **Chat**: Thinking and Reasoning panels render Markdown. Shell timeline steps name the computer that ran the command.
+- **macOS**: BondBot uses the skull app icon, including on older macOS versions.
+- **Updates**: The sidebar shows Markdown release notes without blocking the update. An old failure card clears after reconnect once the server is running the requested version or newer.
+
 ## v0.33.2 / 1.35.2 (2026-12-13)  Chat, macOS Icon & Update Notes
 
 - **Chat**: Thinking and Reasoning panels render Markdown. Shell timeline steps name the computer that ran the command.
