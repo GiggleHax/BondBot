@@ -180,8 +180,12 @@ test("bots can be reordered by drag or keyboard and keep that order", async ({ p
   await expect.poll(order).toEqual([beta.id, chiefId, alpha.id]);
 
   const betaRow = sidebar.locator(`[data-roster-bot-id="${beta.id}"]`);
+  const keyboardReorderSaved = page.waitForResponse(
+    (response) => response.url().includes("/rpc/bots/reorder") && response.ok(),
+  );
   await betaRow.focus();
   await page.keyboard.press("Alt+ArrowDown");
+  await keyboardReorderSaved;
   await expect.poll(order).toEqual([chiefId, beta.id, alpha.id]);
   await page.reload();
   await expect.poll(order).toEqual([chiefId, beta.id, alpha.id]);
@@ -211,14 +215,19 @@ test("bots can be reordered by drag or keyboard and keep that order", async ({ p
   const queuedReorderSaved = page.waitForResponse(
     (response) => response.url().includes("/rpc/bots/reorder") && response.ok(),
   );
-  await sidebar
-    .locator(`[data-roster-bot-id="${beta.id}"]`)
-    .dragTo(sidebar.locator(`[data-roster-bot-id="${alpha.id}"]`));
-  releaseRejectedReorder();
+  try {
+    await expect.poll(order).toEqual([alpha.id, chiefId, beta.id]);
+    // Moving Beta ahead of Chief also changes the last saved order when Alpha's move fails.
+    await betaRow.focus();
+    await page.keyboard.press("Alt+ArrowUp");
+    await expect.poll(order).toEqual([alpha.id, beta.id, chiefId]);
+  } finally {
+    releaseRejectedReorder();
+  }
   await queuedReorderSaved;
-  await expect.poll(order).toEqual([beta.id, alpha.id, chiefId]);
+  await expect.poll(order).toEqual([beta.id, chiefId, alpha.id]);
   await page.reload();
-  await expect.poll(order).toEqual([beta.id, alpha.id, chiefId]);
+  await expect.poll(order).toEqual([beta.id, chiefId, alpha.id]);
 });
 
 test("chat composer controls are vertically centered", async ({ page }, testInfo) => {

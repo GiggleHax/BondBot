@@ -154,9 +154,8 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
     timeout: 20_000,
   });
   await page.getByRole("button", { name: /Day-to-day work/ }).click();
-  const botText = page.getByText(/Got it\./);
-  await expect(botText).toBeVisible({ timeout: 20_000 });
-  const botRow = transcript.locator(`[data-message-id]`).filter({ has: botText }).first();
+  const botText = page.getByTestId("message-bot-bubble").filter({ hasText: /^Got it\./ });
+  const botRow = transcript.locator(`[data-message-id]`).filter({ has: botText });
   await expect(botRow).toBeVisible();
   await expectRailAtRest(page, botRow);
   await captureScreenshot(page, testInfo, "message-actions-rest-desktop");
@@ -420,20 +419,22 @@ test.describe("touch message actions", () => {
   test("More exposes actions without simulated hover", async ({ page }, testInfo) => {
     await signup(page, `touch-actions-${Date.now()}@rakazo.test`, "password12", "Touch Actions");
     await completeOnboarding(page);
+    await page
+      .getByTestId("bots-sidebar")
+      .getByRole("button", { name: /^Chief\b/ })
+      .tap();
     expect(
       await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches),
     ).toBe(false);
     await expect(page.getByText("What do you want me on first?", { exact: true })).toBeVisible({
       timeout: 20_000,
     });
-    await page.getByRole("button", { name: /Day-to-day work/ }).click();
-    const botText = page.getByText(/Got it\./);
-    await expect(botText).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: /Day-to-day work/ }).tap();
+    const botText = page.getByTestId("message-bot-bubble").filter({ hasText: /^Got it\./ });
     const row = page
       .getByTestId("transcript")
       .locator("[data-message-id]")
-      .filter({ has: botText })
-      .first();
+      .filter({ has: botText });
     const rail = row.getByTestId("message-hover-rail");
     await expect(rail).toHaveCSS("opacity", "1");
     await expect(rail.getByRole("button", { name: "Reply", exact: true })).toBeVisible();

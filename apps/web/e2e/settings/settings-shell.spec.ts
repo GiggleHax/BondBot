@@ -44,19 +44,19 @@ test("narrow settings reveals the active section and offers scroll controls", as
   await completeOnboarding(page);
   const settings = await openUserSettings(page, "organization");
   const nav = settings.getByTestId("settings-nav");
-  // The last section; only the app version follows it.
-  const last = settings.getByTestId("settings-nav-organization");
+  const organization = settings.getByTestId("settings-nav-organization");
   const previous = settings.getByRole("button", { name: "Previous settings sections" });
   const next = settings.getByRole("button", { name: "Next settings sections" });
+  const scrollOffset = () => nav.evaluate((node) => node.scrollLeft);
 
   for (const width of [640, 390]) {
     await page.setViewportSize({ width, height: 700 });
-    await expect(last).toHaveAttribute("aria-current", "page");
-    // Deep links and resizing must reveal the whole selected section.
+    await expect(organization).toHaveAttribute("aria-current", "page");
+    // Resizing must reveal the whole selected section.
     await expect
       .poll(async () => {
         const viewport = await nav.boundingBox();
-        const active = await last.boundingBox();
+        const active = await organization.boundingBox();
         return Boolean(
           viewport &&
             active &&
@@ -67,17 +67,17 @@ test("narrow settings reveals the active section and offers scroll controls", as
       .toBe(true);
     await expect(previous).toBeEnabled();
     await captureScreenshot(page, testInfo, `settings-tabs-${width}`);
+    const start = await scrollOffset();
     await next.click();
-    await expect(settings.getByTestId("app-version")).toBeInViewport();
-    await expect(next).toBeDisabled();
-    const offset = await nav.evaluate((node) => node.scrollLeft);
+    await expect.poll(scrollOffset).toBeGreaterThan(start);
+    const forward = await scrollOffset();
     await previous.click();
-    await expect.poll(() => nav.evaluate((node) => node.scrollLeft)).toBeLessThan(offset);
+    await expect.poll(scrollOffset).toBeLessThan(forward);
     await settings.getByTestId("settings-nav-general").click();
     await expect(settings).toHaveAttribute("data-settings-section", "general");
     await expect(next).toBeEnabled();
     await next.click();
-    await expect.poll(() => nav.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+    await expect.poll(scrollOffset).toBeGreaterThan(0);
     const header = settings.getByTestId("settings-header");
     const before = await header.boundingBox();
     await settings.getByTestId("delete-account").scrollIntoViewIfNeeded();
@@ -88,14 +88,14 @@ test("narrow settings reveals the active section and offers scroll controls", as
     expect(await settings.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await expect(settings.getByRole("button", { name: "Close user settings" })).toBeVisible();
     await captureScreenshot(page, testInfo, `settings-narrow-scrolled-${width}`);
-    await last.click();
+    await organization.click();
     await expect(settings).toHaveAttribute("data-settings-section", "organization");
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(previous).toBeHidden();
   await expect(next).toBeHidden();
-  await expect(last).toBeVisible();
-  await expect(last).toHaveAttribute("aria-current", "page");
+  await expect(organization).toBeVisible();
+  await expect(organization).toHaveAttribute("aria-current", "page");
 });
 
 test("settings shell is two-pane and deep-links Models Memory Usage", async ({
@@ -124,7 +124,7 @@ test("settings shell is two-pane and deep-links Models Memory Usage", async ({
   await expect(settings.getByRole("heading", { name: "Account", exact: true })).toBeVisible();
   const streamReplies = settings.getByTestId("response-streaming-toggle");
   await expect(streamReplies).toBeVisible();
-  await expect(streamReplies).not.toBeChecked();
+  await expect(streamReplies).toBeChecked();
   await streamReplies.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "settings-shell-general");
   const scroller = settings.getByTestId("settings-scroll");
@@ -146,7 +146,7 @@ test("settings shell is two-pane and deep-links Models Memory Usage", async ({
   expect(headerEdge.padding).toBeGreaterThanOrEqual(16);
   await captureScreenshot(page, testInfo, "settings-shell-scrolled");
   await streamReplies.click();
-  await expect(streamReplies).toBeChecked();
+  await expect(streamReplies).not.toBeChecked();
   // The choice is saved on the account, not only on this device.
   await expect
     .poll(async () => {
@@ -157,15 +157,17 @@ test("settings shell is two-pane and deep-links Models Memory Usage", async ({
       );
       return me.chatPreferences.streamReplies;
     })
-    .toBe(true);
+    .toBe(false);
   await page.reload();
-  await expect(streamReplies).toBeChecked();
+  await expect(streamReplies).not.toBeChecked();
   const deleteAccount = settings.getByTestId("delete-account");
   await deleteAccount.scrollIntoViewIfNeeded();
   await expect(deleteAccount).toBeVisible();
   await captureScreenshot(page, testInfo, "settings-general-delete-account");
   await deleteAccount.click();
-  await expect(settings.getByLabel("Current password", { exact: true })).toBeVisible();
+  await expect(
+    settings.getByTestId("account-data").getByLabel("Current password", { exact: true }),
+  ).toBeVisible();
   await captureScreenshot(page, testInfo, "settings-general-delete-confirmation");
   await deleteAccount.click();
 
@@ -191,8 +193,6 @@ test("settings shell is two-pane and deep-links Models Memory Usage", async ({
   await expect(memory.getByRole("button", { name: "Recall only" })).toBeVisible();
   await captureScreenshot(page, testInfo, "settings-shell-memory-serenity-advanced");
 
-  // BondBot turns calls and read-aloud off, so Voice is not listed.
-  await expect(settings.getByTestId("settings-nav-voice")).toHaveCount(0);
   await page.getByRole("button", { name: "Close memory settings" }).click();
   await expect(page.getByTestId("user-settings")).toHaveCount(0);
 
@@ -390,20 +390,25 @@ test("sounds start on and can be turned off for the account", async ({ page }, t
     "Settings Tester",
   );
   await completeOnboarding(page);
-  const settings = await openUserSettings(page);
-  const sound = settings.getByRole("switch", { name: "Play sounds while bots work" });
+  const settings = await openUserSettings(page, "bondbot");
+  const sounds = settings.getByTestId("bondbot-sounds-settings");
+  const sound = sounds.getByRole("switch", { name: "Play sounds while bots work" });
+  const thinking = sounds.getByRole("switch", { name: "Bot thinking" });
+  const typing = sounds.getByRole("switch", { name: "Bot typing" });
   await expect(sound).toBeEnabled();
   await expect(sound).toBeChecked();
   await sound.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "desktop-notification-sound");
-  // Each kind has its own switch under the main one.
-  await settings.getByTestId("chat-sound-thinking").click();
-  await expect(settings.getByTestId("chat-sound-thinking")).not.toBeChecked();
+  await expect(thinking).toBeChecked();
+  await expect(typing).toBeChecked();
+  await thinking.click();
+  await expect(thinking).not.toBeChecked();
   await sound.click();
   await expect(sound).not.toBeChecked();
-  await expect(settings.getByTestId("chat-sound-thinking")).toHaveCount(0);
   await page.reload();
   await expect(sound).not.toBeChecked();
+  await expect(thinking).not.toBeChecked();
+  await expect(typing).toBeChecked();
 });
 
 test("connected apps live in Settings, not beside the account button", async ({

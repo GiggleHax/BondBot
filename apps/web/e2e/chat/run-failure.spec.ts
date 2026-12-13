@@ -74,6 +74,7 @@ test("a covered run error is not remembered until it is presented", async ({ pag
   await completeOnboarding(page);
   await page.setViewportSize({ width: 390, height: 844 });
 
+  const initialErrorCount = await seenRunErrorCount(page);
   await page.getByPlaceholder(/^Message /).fill("fail this run");
   const sendButton = await page.getByRole("button", { name: "Send" }).elementHandle();
   if (!sendButton) throw new Error("Send button not found");
@@ -86,15 +87,19 @@ test("a covered run error is not remembered until it is presented", async ({ pag
   const error = page.getByTestId("composer-error");
   await expect(error).toContainText("The model provider returned an error.", { timeout: 30_000 });
   expect(await isPresented(error)).toBe(false);
+  expect(await seenRunErrorCount(page)).toBe(initialErrorCount);
   await captureScreenshot(page, testInfo, "run-error-covered-by-mobile-navigation");
   await page.reload();
   await expect(page.getByTestId("shell-root")).toHaveAttribute("data-ready", "true");
-  await expect(error).toBeVisible();
-  expect(await isPresented(error)).toBe(true);
+  await expect(error).toContainText("The model provider returned an error.");
+  await page.getByRole("button", { name: "Close navigation" }).click();
+  await expect.poll(() => isPresented(error)).toBe(true);
+  await expect.poll(() => seenRunErrorCount(page)).toBe(initialErrorCount + 1);
   await captureScreenshot(page, testInfo, "covered-run-error-presented-after-reload");
 
   await page.reload();
   await expect(page.getByTestId("shell-root")).toHaveAttribute("data-ready", "true");
+  await page.getByRole("button", { name: "Close navigation" }).click();
   await expect(error).toBeHidden();
 
   const recordedErrorCount = await seenRunErrorCount(page);
@@ -112,6 +117,7 @@ test("a covered run error is not remembered until it is presented", async ({ pag
 
   await page.reload();
   await expect(page.getByTestId("shell-root")).toHaveAttribute("data-ready", "true");
+  await page.getByRole("button", { name: "Close navigation" }).click();
   await expect(error).toBeHidden();
 
   await page.getByRole("button", { name: "Open navigation" }).click();

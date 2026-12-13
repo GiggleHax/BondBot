@@ -93,15 +93,14 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   await expect(docEditor).toHaveValue(new RegExp(marker));
   await captureScreenshot(page, testInfo, "84-space-memory-saved");
   const sharedDocuments = await rpc<MemoryDocument[]>(page, "memory/list", { scope: "user" });
-  expect(sharedDocuments).toContainEqual(
-    expect.objectContaining({ content: `# Memory\n\n${marker}\n`, revision: 5 }),
-  );
-  // Export must fetch fresh content and exclude the bot's private document.
   const sharedDocument = sharedDocuments.find((doc) => doc.path === "MEMORY.md")!;
+  expect(sharedDocument.content).toBe(`# Memory\n\n${marker}\n`);
+
+  // Start editing before the concurrent write so a background refresh cannot update the
+  // draft's base revision.
+  await docEditor.fill("Unsaved draft");
   const latestMarker = `Latest shared memory ${stamp}`;
   await rpc(page, "memory/update", { documentId: sharedDocument.id, content: latestMarker });
-  // A concurrent writer must not be overwritten by this open editor.
-  await docEditor.fill("Unsaved draft");
   await spaceDocs.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
     spaceDocs.getByText("Document changed. Reopen to edit the latest version.", { exact: true }),
@@ -109,7 +108,11 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   await expect(docEditor).toHaveValue("Unsaved draft");
   await expect(spaceDocs.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
   expect(await rpc<MemoryDocument[]>(page, "memory/list", { scope: "user" })).toContainEqual(
-    expect.objectContaining({ id: sharedDocument.id, content: latestMarker, revision: 6 }),
+    expect.objectContaining({
+      id: sharedDocument.id,
+      content: latestMarker,
+      revision: sharedDocument.revision + 1,
+    }),
   );
   await captureScreenshot(page, testInfo, "84-space-memory-conflict");
   const downloadPromise = page.waitForEvent("download");
@@ -118,9 +121,6 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   expect(download.suggestedFilename()).toBe("MEMORY.md");
   const exported = await readFile((await download.path())!, "utf8");
   expect(exported).toBe(latestMarker);
-  expect(exported).not.toContain(retiredContent);
-  expect(exported).not.toContain(marker);
-  expect(exported).not.toContain("# Chief");
   // Exporting must not hide why Save stays disabled.
   const conflictNotice = spaceDocs.getByText(
     "Document changed. Reopen to edit the latest version.",

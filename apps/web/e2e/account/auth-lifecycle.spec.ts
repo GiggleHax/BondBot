@@ -1,135 +1,6 @@
 import type { Request } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import {
-  captureScreenshot,
-  completeOnboarding,
-  openEmailSignIn,
-  signup,
-  signupThroughForm,
-} from "../helpers/helpers";
-
-test(
-  "sign-up stays blank until session and sign-in options are ready",
-  { tag: "@nightly" },
-  async ({ page }, testInfo) => {
-    let releaseSession = () => {};
-    let releaseCapabilities = () => {};
-    const sessionReady = new Promise<void>((resolve) => {
-      releaseSession = resolve;
-    });
-    const capabilitiesReady = new Promise<void>((resolve) => {
-      releaseCapabilities = resolve;
-    });
-    await page.route("**/api/auth/get-session**", async (route) => {
-      await sessionReady;
-      await route.fulfill({ json: null });
-    });
-    await page.route("**/api/auth/capabilities", async (route) => {
-      await capabilitiesReady;
-      await route.fulfill({
-        json: { passwordAuth: true, sso: null, passwordReset: false, resetUrl: null },
-      });
-    });
-
-    await page.goto("/sign-up");
-    await expect(page.locator('[data-rakazo-app-state="session-pending"]')).toBeVisible();
-    await expect(page.locator("#root")).toHaveText("");
-    await captureScreenshot(page, testInfo, "signup-session-pending");
-
-    const capabilitiesRequested = page.waitForRequest("**/api/auth/capabilities");
-    releaseSession();
-    await capabilitiesRequested;
-    await expect(page.locator('[data-rakazo-app-state="ready"]')).toBeVisible();
-    await expect(page.locator("#root")).toHaveText("");
-    await captureScreenshot(page, testInfo, "signup-options-pending");
-
-    releaseCapabilities();
-    await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
-    await expect(page.getByLabel("Email", { exact: true })).toBeVisible();
-    await captureScreenshot(page, testInfo, "signup-ready");
-  },
-);
-test("signup suggests a fix for a mistyped email domain", async ({ page }, testInfo) => {
-  let signups = 0;
-  await page.route("**/api/auth/get-session**", (route) => route.fulfill({ json: null }));
-  await page.route("**/api/auth/capabilities", (route) =>
-    route.fulfill({
-      json: { passwordAuth: true, sso: null, passwordReset: false, resetUrl: null },
-    }),
-  );
-  await page.route("**/api/auth/sign-up/email", (route) => {
-    signups += 1;
-    return route.fulfill({
-      json: { token: null, user: { id: "pending-user", emailVerified: false } },
-    });
-  });
-  await page.goto("/sign-up");
-  await page.getByLabel("Name").fill("Typo User");
-  await page.getByLabel("Email").fill("typo@gmial.com");
-  await page.getByLabel("Password", { exact: true }).fill("password12");
-  await page.getByRole("button", { name: "Create account", exact: true }).click();
-  const fix = page.getByRole("button", { name: "typo@gmail.com" });
-  await expect(fix).toBeVisible();
-  expect(signups).toBe(0);
-  await captureScreenshot(page, testInfo, "signup-email-typo");
-  await fix.click();
-  await expect(page.getByLabel("Email")).toHaveValue("typo@gmail.com");
-  await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
-  expect(signups).toBe(1);
-});
-
-test(
-  "restricted signup waits for mailbox verification",
-  { tag: "@nightly" },
-  async ({ page }, testInfo) => {
-    await page.route("**/api/auth/get-session**", (route) => route.fulfill({ json: null }));
-    await page.route("**/api/auth/capabilities", (route) =>
-      route.fulfill({
-        json: { passwordAuth: true, sso: null, passwordReset: false, resetUrl: null },
-      }),
-    );
-    await page.route("**/api/auth/sign-up/email", (route) =>
-      route.fulfill({
-        json: { token: null, user: { id: "pending-user", emailVerified: false } },
-      }),
-    );
-    await page.goto("/sign-up");
-    await page.getByLabel("Name").fill("Pending User");
-    await page.getByLabel("Email").fill("pending@example.test");
-    await page.getByLabel("Password", { exact: true }).fill("password12");
-    await page.getByRole("button", { name: "Create account", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
-    await expect(page).toHaveURL(/\/sign-up\?verify=email$/);
-    await page.reload();
-    await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
-    await captureScreenshot(page, testInfo, "signup-verification-required");
-    await page.getByRole("link", { name: "Back to sign in" }).click();
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  },
-);
-
-test(
-  "a new visitor opening the app lands on sign up, fits a narrow phone, and can switch to sign in",
-  { tag: "@nightly" },
-  async ({ page }, testInfo) => {
-    await page.route("**/api/auth/get-session**", (route) => route.fulfill({ json: null }));
-    await page.route("**/api/auth/capabilities", (route) =>
-      route.fulfill({
-        json: { passwordAuth: true, sso: null, passwordReset: false, resetUrl: null },
-      }),
-    );
-    await page.setViewportSize({ width: 320, height: 640 });
-    await page.goto("/");
-    await expect(page).toHaveURL(/\/sign-up$/);
-    await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
-    await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 320);
-    await captureScreenshot(page, testInfo, "logged-out-sign-up-phone");
-    await page.getByRole("link", { name: "Sign in", exact: true }).click();
-    await expect(page).toHaveURL(/\/sign-in$/);
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  },
-);
+import { captureScreenshot, completeOnboarding, openEmailSignIn, signup } from "../helpers/helpers";
 
 test("a deactivated account's sign-in says so", async ({ page }, testInfo) => {
   await page.route("**/api/auth/get-session**", (route) => route.fulfill({ json: null }));
@@ -166,11 +37,22 @@ test("a browser outside the desktop app opens sign-in on its local server", asyn
 
 test("an unknown page offers a way home", async ({ page }, testInfo) => {
   await page.route("**/api/auth/get-session**", (route) => route.fulfill({ json: null }));
+  await page.route("**/api/auth/capabilities", (route) =>
+    route.fulfill({
+      json: {
+        passwordAuth: true,
+        sso: null,
+        passwordReset: false,
+        resetUrl: null,
+        registrationOpen: false,
+      },
+    }),
+  );
   await page.goto("/no-such-page");
   await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
   await captureScreenshot(page, testInfo, "not-found");
   await page.getByRole("link", { name: "Go home" }).click();
-  await expect(page).toHaveURL(/\/sign-up$/);
+  await expect(page).toHaveURL(/\/sign-in$/);
 });
 
 test("logout protects bot deep links and sign-in restores the session", async ({
@@ -181,16 +63,7 @@ test("logout protects bot deep links and sign-in restores the session", async ({
   const password = "password12";
   const userName = "Auth Lifecycle";
 
-  await page.goto("/sign-up");
-  await openEmailSignIn(page);
-  await expect(page.getByLabel("Name")).toHaveAttribute("autocomplete", "name");
-  await expect(page.getByLabel("Email")).toHaveAttribute("autocomplete", "username");
-  await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute(
-    "autocomplete",
-    "new-password",
-  );
-
-  await signupThroughForm(page, email, password, userName);
+  await signup(page, email, password, userName);
   await completeOnboarding(page);
 
   await page.waitForURL(/\/app\/[^/]+$/);
@@ -282,6 +155,7 @@ test("logout protects bot deep links and sign-in restores the session", async ({
   await composer.press("Enter");
   const multilineMessage = page
     .getByTestId("transcript")
+    .getByTestId("message-user-bubble")
     .getByText("line one\nline two", { exact: true });
   await expect(multilineMessage).toBeVisible();
   await expect(multilineMessage).toHaveCSS("white-space", "pre-wrap");
@@ -295,7 +169,12 @@ test("logout protects bot deep links and sign-in restores the session", async ({
   await composer.press("Enter");
   await expect(composer).toHaveValue("");
   // Scope to the transcript: the sidebar activity row can echo the same text.
-  await expect(page.getByTestId("transcript").getByText(message, { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByTestId("transcript")
+      .getByTestId("message-user-bubble")
+      .getByText(message, { exact: true }),
+  ).toBeVisible();
 });
 
 test("changes and recovers an email password", async ({ page }, testInfo) => {

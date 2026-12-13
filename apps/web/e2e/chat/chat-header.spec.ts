@@ -15,6 +15,7 @@ test("the chat header floats over the transcript", async ({ page }, testInfo) =>
 
   const composer = page.getByRole("combobox", { name: /Message/ });
   const transcript = page.getByTestId("transcript");
+  const userMessages = transcript.getByTestId("message-user-bubble");
   for (let item = 1; item <= 8; item++) {
     const text = `Question ${item}: what is the status of launch item ${item}? The draft is reviewed and the checklist is complete.`;
     await composer.fill(text);
@@ -22,7 +23,7 @@ test("the chat header floats over the transcript", async ({ page }, testInfo) =>
     const sent = page.waitForResponse("**/rpc/threads/send");
     await composer.press("Enter");
     expect((await sent).ok()).toBe(true);
-    await expect(transcript.getByText(text, { exact: true })).toBeVisible();
+    await expect(userMessages.filter({ hasText: text })).toBeVisible();
   }
 
   const fade = page.getByTestId("chat-top-fade");
@@ -94,10 +95,7 @@ test("the chat header floats over the transcript", async ({ page }, testInfo) =>
   await transcript.evaluate((element) => {
     element.scrollTop = 0;
   });
-  const first = await transcript
-    .getByText(/^Question 1:/)
-    .first()
-    .boundingBox();
+  const first = await userMessages.filter({ hasText: /^Question 1:/ }).boundingBox();
   if (!first) throw new Error("missing first message");
   const fadeBox = await fade.boundingBox();
   if (!fadeBox) throw new Error("missing chat fade");
