@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { connectionMonitor } from "../../lib/connection-status";
+import { ConnectionMonitor, connectionMonitor } from "../../lib/connection-status";
 import { BondbotUpdateProvider, useBondbotUpdate } from "./BondbotUpdateProvider";
 
 const { progress, status } = vi.hoisted(() => ({
@@ -77,12 +77,13 @@ it("keeps asking while the server restarts, then reloads once the update has fin
 });
 
 it.each([
-  { serverUiVersion: "0.28.1", showUpdate: true },
-  { serverUiVersion: "0.28.2", showUpdate: false },
-  { serverUiVersion: "0.28.10", showUpdate: false },
+  { serverUiVersion: "0.28.1", showUpdate: true, reconnectBeforeFailure: false },
+  { serverUiVersion: "0.28.2", showUpdate: false, reconnectBeforeFailure: false },
+  { serverUiVersion: "0.28.10", showUpdate: false, reconnectBeforeFailure: false },
+  { serverUiVersion: "0.28.2", showUpdate: false, reconnectBeforeFailure: true },
 ])(
-  "shows failed update: $showUpdate after reconnecting at $serverUiVersion with an older tab",
-  async ({ serverUiVersion, showUpdate }) => {
+  "shows failed update: $showUpdate at $serverUiVersion with an older tab (early reconnect: $reconnectBeforeFailure)",
+  async ({ serverUiVersion, showUpdate, reconnectBeforeFailure }) => {
     const oldStatus = {
       canManage: true,
       canApply: true,
@@ -116,13 +117,19 @@ it.each([
         ),
       );
       await act(async () => vi.advanceTimersByTimeAsync(10));
+      const reconnect = async () => {
+        status.mockResolvedValue({ ...oldStatus, serverUiVersion });
+        await act(async () => {
+          connectionMonitor.streamClosed();
+          connectionMonitor.streamOpened();
+        });
+      };
+      if (reconnectBeforeFailure) await reconnect();
       await act(async () => vi.advanceTimersByTimeAsync(1_000));
-      expect(view).toMatchObject({ showUpdate: true, job: { phase: "failed" } });
-      status.mockResolvedValue({ ...oldStatus, serverUiVersion });
-      await act(async () => {
-        connectionMonitor.streamClosed();
-        connectionMonitor.streamOpened();
-      });
+      if (!reconnectBeforeFailure) {
+        expect(view).toMatchObject({ showUpdate: true, job: { phase: "failed" } });
+        await reconnect();
+      }
       await act(async () => vi.advanceTimersByTimeAsync(10));
       expect(view).toMatchObject({
         showUpdate,
@@ -135,3 +142,28 @@ it.each([
     }
   },
 );
+
+it("signals recovery after the browser comes online without any active streams", async () => {
+  let online = true;
+  const monitor = new ConnectionMonitor({ isOnline: () => online, probe: async () => true });
+  const onReconnect = vi.fn();
+  const unsubscribe = monitor.subscribeReconnect(onReconnect);
+  const stop = monitor.start();
+  try {
+    await monitor.check();
+    expect(onReconnect).not.toHaveBeenCalled();
+    online = false;
+    window.dispatchEvent(new Event("offline"));
+    expect(monitor.getSnapshot()).toMatchObject({ online: false, failures: 0 });
+    expect(onReconnect).not.toHaveBeenCalled();
+    online = true;
+    window.dispatchEvent(new Event("online"));
+    await monitor.check();
+    expect(onReconnect).toHaveBeenCalledOnce();
+    await monitor.check();
+    expect(onReconnect).toHaveBeenCalledOnce();
+  } finally {
+    stop();
+    unsubscribe();
+  }
+});

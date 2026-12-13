@@ -98,6 +98,7 @@ export class ConnectionMonitor {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private graceTimer: ReturnType<typeof setTimeout> | undefined;
   private running: Promise<void> | null = null;
+  private waitingForOnlineProbe = false;
   private users = 0;
   private teardown: (() => void) | null = null;
   private streams = 0;
@@ -196,12 +197,16 @@ export class ConnectionMonitor {
     return this.running;
   }
 
+  private markOffline() {
+    this.waitingForOnlineProbe = true;
+    this.update({ online: false, checking: false });
+  }
+
   private async run() {
     if (!this.isOnline()) {
-      this.update({ online: false, checking: false });
+      this.markOffline();
       return;
     }
-    const recovering = this.snapshot.failures > 0;
     this.update({ online: true, checking: true });
     const started = performance.now();
     let ok = false;
@@ -210,8 +215,14 @@ export class ConnectionMonitor {
     } catch {
       ok = false;
     }
+    if (!this.isOnline()) {
+      this.markOffline();
+      return;
+    }
     const latencyMs = Math.round(performance.now() - started);
     if (ok) {
+      const recovering = this.waitingForOnlineProbe || this.snapshot.failures > 0;
+      this.waitingForOnlineProbe = false;
       this.update({
         checking: false,
         failures: 0,
@@ -246,7 +257,7 @@ export class ConnectionMonitor {
         this.update({ online: true });
         void this.check().finally(() => this.schedule());
       };
-      const onOffline = () => this.update({ online: false });
+      const onOffline = () => this.markOffline();
       const onVisible = () => {
         if (document.visibilityState === "visible")
           void this.check().finally(() => this.schedule());

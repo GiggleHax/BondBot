@@ -53,9 +53,3 @@
 
 - Desktop workflows create Git release tags with `GITHUB_TOKEN`, which does not trigger the tag-push image workflow. The main app build now tags the checked manifest with the exact version on a version bump and verifies it matches the commit tag. Unchanged versions are left alone; pending main image builds queue rather than replacing one another.
 - Publication regression smoke failed before the fix and passed after it. Compose smokes, ShellCheck, and Biome passed. The installed actionlint needs exclusions for documented queue syntax and the existing matrix output filter; repo checks reproduced the clean-main failures. Typecheck could not start without Turbo in the worktree. No live publishing or deployment was triggered.
-
-## 2026-12-13 — Restore chat, macOS icon, and update UI work
-
-- Ported the retired reasoning Markdown, shell target label, macOS skull icon, release notes, and stale failure-card recovery work onto current main. Kept tool timing metadata and the existing updater image selection, migrations, restart and verification intact.
-- Review removed the API's startup dependency on the web source tree for update status. A focused regression test failed before the fix and passed after it. The built API embeds its deployed UI version without relying on the tab's version.
-- Passed 587 focused tests, two release-note tests, the API build, release workflow validation, changed-file Biome and diff checks. Core, desktop and updater typechecks passed. Web, API and adapters typechecks report existing Kubernetes callback diagnostics; repository checks reproduce the four existing skill-pack failures. No packaged macOS build, browser E2E, actual release or deployment was run.

@@ -22,7 +22,7 @@ const availability = {
   latestApiVersion: "1.10.1",
   latestCommit: null,
   updateAvailable: true,
-  changelogSummary: null,
+  changelogSummary: "- **Faster startup** on desktop.",
   repoUrl: "https://github.com/GiggleHax/BondBot",
   branch: "main",
   checkedAt: null,
@@ -82,6 +82,11 @@ test("an update is offered above the footer and shows each step as it happens", 
   await expect(card.getByTestId("bondbot-update-speed")).toHaveText(
     "12.5 MB downloaded at 4.1 MB/s",
   );
+  const releaseNotes = page.getByRole("dialog", { name: "What’s new in v0.5.1" });
+  await expect(releaseNotes.locator("strong")).toHaveText("Faster startup");
+  await captureScreenshot(page, testInfo, "update-release-notes");
+  await releaseNotes.getByRole("button", { name: "Close" }).click();
+  await expect(releaseNotes).toHaveCount(0);
   await captureScreenshot(page, testInfo, "update-downloading");
 
   current = job({
