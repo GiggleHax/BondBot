@@ -5,11 +5,19 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 ## v0.31.0 / 1.33.0 (2026-12-12)  Desktop Access Sign-In & Mobile Computer Controls
 
+This release includes v0.30.1's shuffled thinking and typing sounds. For upgrades from v0.30.0 or earlier, the release highlights are:
+
 - **Desktop** — Sign in to a server protected by Cloudflare Access through your system browser, including with a passkey. [Setup guide](../self-host-clients.md#connect-the-desktop-app-through-cloudflare-access)
 - **Mobile** — Bot computer controls stay at the edge of the screen. Zoom, scrolling, and extra keys are available under **More controls**.
 - **Web** — Chat action buttons fit on narrow screens, and expanded single-tool cards show one timestamp. Settings shows one **Computers** entry.
 - **Self-host** — Source updates verify that the checkout matches the fetched commit. Database migrations use the image built for that update and have up to ten minutes to finish.
 - **Self-host upgrade** — BondBot moved to `GiggleHax/BondBot`. Update any custom Git remotes or container image overrides pointing to the old organization. The new image namespace is `ghcr.io/gigglehax/bondbot`.
+
+## v0.30.1 / 1.32.1 (2026-12-12)  Shuffled Thinking & Typing Sounds
+
+- **Sounds change as you listen**: a bot no longer keeps one thinking sound forever. The voice changes after a pause, or every few seconds of unbroken streaming, and never repeats back to back.
+- **More voices**: thinking adds Dead channel. Typing adds Soft blip, Soft radar, Velvet and Deep soft alongside Pin drop. Each has its own Play button in Settings.
+- Also ships the changes merged since v0.30.0: desktop sign-in through Cloudflare Access, mobile computer controls, narrow-screen chat fixes, safer self-host updates, and the repository's move to `GiggleHax/BondBot`.
 
 ## v0.30.0 / 1.32.0 (2026-12-11)  Sparse Chat Timestamps
 

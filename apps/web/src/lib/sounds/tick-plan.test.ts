@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { idleTicks, nextVariant, planTicks } from "./tick-plan";
+import { burstVoice, idleTicks, nextVariant, planTicks } from "./tick-plan";
 
 const still = () => 0;
 const jumpy = () => 1;
@@ -41,6 +41,13 @@ describe("planTicks", () => {
   it("makes no sound for an empty chunk", () => {
     expect(planTicks(0, 1, idleTicks, still)).toEqual({ times: [], state: idleTicks });
   });
+});
+
+it("holds a voice through a burst and changes it after a pause or a long run", () => {
+  const first = burstVoice(5, null, null, 10, still);
+  expect(burstVoice(5, first, 10, 11, still)).toBe(first);
+  expect(burstVoice(5, first, 11, 13, still).index).not.toBe(first.index);
+  expect(burstVoice(5, first, 17.9, 18.1, still).index).not.toBe(first.index);
 });
 
 it("never picks the version just played", () => {

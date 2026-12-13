@@ -12,7 +12,7 @@ import {
 } from "../../lib/preferences/chat-sound-mutes-pref";
 import type { ChatSoundCue } from "../../lib/sounds/chat-sound-events";
 import { chatSounds } from "../../lib/sounds/chat-sounds";
-import { THINKING_VOICES } from "../../lib/sounds/tick-voices";
+import { THINKING_VOICES, TYPING_VOICES } from "../../lib/sounds/tick-voices";
 
 type CueRow = {
   kind: Exclude<ChatSoundKind, "thinking" | "typing">;
@@ -184,7 +184,7 @@ export function ChatSoundSettings() {
             Bot thinking
           </Label>
         }
-        description="Quiet synthesized pulse while a bot reasons. Each bot automatically keeps one of the four voices below."
+        description="Quiet pulse while a bot reasons. The voice changes as it goes."
         control={
           <Switch
             id={`${rowId}-thinking`}
@@ -217,24 +217,32 @@ export function ChatSoundSettings() {
             Bot typing
           </Label>
         }
-        description="Soft pin-drop patter while a bot writes its reply."
+        description="Soft patter while a bot writes its reply. The voice changes as it goes."
         control={
-          <div className="flex items-center gap-2.5">
-            <PreviewButton
-              id="typing-pin-drop"
-              label="Bot typing"
-              playingId={playingId}
-              onPlay={() => audition("typing-pin-drop", () => chatSounds.previewVoice("typing", 0))}
-            />
-            <Switch
-              id={`${rowId}-typing`}
-              data-testid="chat-sound-typing"
-              checked={!muted.includes("typing")}
-              onCheckedChange={(checked) => setChatSoundMuted("typing", !checked)}
-            />
-          </div>
+          <Switch
+            id={`${rowId}-typing`}
+            data-testid="chat-sound-typing"
+            checked={!muted.includes("typing")}
+            onCheckedChange={(checked) => setChatSoundMuted("typing", !checked)}
+          />
         }
-      />
+      >
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <Volume2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
+          {TYPING_VOICES.map((voice, index) => (
+            <PreviewButton
+              key={voice.id}
+              id={`typing-${voice.id}`}
+              label={voice.name}
+              compact
+              playingId={playingId}
+              onPlay={() =>
+                audition(`typing-${voice.id}`, () => chatSounds.previewVoice("typing", index))
+              }
+            />
+          ))}
+        </div>
+      </SettingsRow>
 
       {!masterOn && masterAvailable ? (
         <p className="px-4 py-3 text-body-sm text-muted-foreground">

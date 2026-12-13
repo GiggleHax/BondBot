@@ -53,3 +53,31 @@ export function nextVariant(count: number, last: number, random: () => number = 
   if (last < 0) return Math.floor(random() * count);
   return (last + 1 + Math.floor(random() * (count - 1))) % count;
 }
+
+/** A stream this long without text has ended its burst. */
+const BURST_GAP = 1.5;
+/** A long unbroken stream changes voice this often. */
+const MAX_BURST = 8;
+
+export type BurstVoice = { index: number; since: number };
+
+/**
+ * The voice for a chunk arriving at `now`: the same one through a burst, another after a pause or
+ * a long run.
+ */
+export function burstVoice(
+  count: number,
+  voice: BurstVoice | null,
+  lastArrival: number | null,
+  now: number,
+  random: () => number = Math.random,
+): BurstVoice {
+  if (
+    voice &&
+    lastArrival !== null &&
+    now - lastArrival < BURST_GAP &&
+    now - voice.since < MAX_BURST
+  )
+    return voice;
+  return { index: nextVariant(count, voice?.index ?? -1, random), since: now };
+}
