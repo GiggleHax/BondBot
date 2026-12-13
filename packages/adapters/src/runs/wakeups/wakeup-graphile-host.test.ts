@@ -285,12 +285,13 @@ describe("reserved Graphile workloads", () => {
   afterEach(() => run.mockReset());
 
   it("reserves disjoint task lists and stops every runner", async () => {
+    vi.stubEnv("GRAPHILE_BACKGROUND_CONCURRENCY", "2");
     const runners = [mockRunner(), mockRunner(), mockRunner()];
     for (const { runner } of runners) run.mockResolvedValueOnce(runner);
     const host = createReservedGraphileJobWorkerHost({} as Pool, { concurrency: 4 });
     await host.start(handlers());
     const configurations = run.mock.calls.map(([options]) => options);
-    expect(configurations.map(({ concurrency }) => concurrency)).toEqual([4, 1, 100]);
+    expect(configurations.map(({ concurrency }) => concurrency)).toEqual([4, 2, 100]);
     // The worker's own shutdown hands back runs first; Graphile must not kill the process.
     expect(configurations.map(({ noHandleSignals }) => noHandleSignals)).toEqual([
       true,
@@ -462,7 +463,8 @@ describe("GraphileJobWorkerHost runner lifecycle", () => {
   });
 
   it("admits many waiting runs without counting external buffers against V8 heap headroom", async () => {
-    const host = new RunExecutionHost();
+    const maxConcurrentRuns = 100;
+    const host = new RunExecutionHost({ maxConcurrentRuns });
     const release = deferred();
     let entered = 0;
     const execute = async ({ onRunStarted }: { onRunStarted: () => void }) => {
@@ -477,10 +479,11 @@ describe("GraphileJobWorkerHost runner lifecycle", () => {
       heap_size_limit: 128 * 1024 ** 2,
     } as ReturnType<typeof getHeapStatistics>);
     try {
-      for (let index = 0; index < 100; index++) {
+      for (let index = 0; index < maxConcurrentRuns; index++) {
         expect(await host.execute(execute, { waitForCapacity: false })).toBe(true);
       }
-      expect(entered).toBe(100);
+      expect(await host.execute(execute, { waitForCapacity: false })).toBe(false);
+      expect(entered).toBe(maxConcurrentRuns);
     } finally {
       release.resolve();
       await host.stop();

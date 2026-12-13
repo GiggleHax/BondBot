@@ -28,14 +28,14 @@ const native = vi.hoisted(() => ({
 vi.mock("electron", () => ({
   app: {
     getAppPath: () => "/fake/desktop",
-    name: "Rakazo",
+    name: "BondBot",
     focus: vi.fn(),
     once: native.onQuit,
     setBadgeCount: native.setBadgeCount,
   },
   Menu: { buildFromTemplate: native.buildMenu },
   nativeImage: { createFromPath: () => ({ isEmpty: () => false, resize: () => ({}) }) },
-  Tray: class {
+  Tray: class extends EventEmitter {
     setTitle = native.tray.setTitle;
     setToolTip = native.tray.setToolTip;
     setContextMenu = native.tray.setContextMenu;
@@ -221,9 +221,9 @@ describe("desktop tray quick ask", () => {
     handler("desktop.tray.setRecentBots")({ sender: testWindow().webContents } as never, [bot]);
     expect(menuItems().map(({ label }) => label)).toEqual([
       "Quick Ask",
-      "Open Rakazo",
+      "Open BondBot",
       undefined,
-      "Quit Rakazo",
+      "Quit BondBot",
     ]);
   });
 

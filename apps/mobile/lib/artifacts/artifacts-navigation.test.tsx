@@ -118,11 +118,12 @@ it.each(["android", "ios"])("omits Artifacts from the %s fallback header", (plat
     Array.from(container.querySelectorAll("[aria-label]"), (node) =>
       node.getAttribute("aria-label"),
     ),
-  ).toEqual(["Account", "Activity", "Search", "Create"]);
+  ).toEqual(["Account", "Activity", "Fleet", "Search", "Create"]);
   act(() => control("Account").click());
+  act(() => control("Fleet").click());
   act(() => control("Search").click());
   act(() => control("Activity").click());
-  expect(header.push.mock.calls).toEqual([["/account"], ["/search"]]);
+  expect(header.push.mock.calls).toEqual([["/account"], ["/fleet"], ["/search"]]);
   expect(toggleActivityMode).toHaveBeenCalledOnce();
 });
 

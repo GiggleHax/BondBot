@@ -33,7 +33,6 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "suggest_team_learning",
   "request_takeover",
   "request_secret",
-  "save_secret",
   "generate_secret",
   "run_subagent",
   "spawn_bot",
@@ -326,7 +325,6 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "delete_email",
   "end_call",
   "feedback",
-  "save_secret",
   "generate_secret",
   // Only confirms the call was placed; what the other side said comes from read_phone_call.
   "place_call",

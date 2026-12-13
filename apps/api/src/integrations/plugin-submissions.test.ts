@@ -13,10 +13,14 @@ import {
 } from "@rakazo/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const preview = vi.hoisted(() => vi.fn());
+const { preview, remoteDetails } = vi.hoisted(() => ({
+  preview: vi.fn(),
+  remoteDetails: vi.fn(),
+}));
 vi.mock("@rakazo/adapters", async (original) => ({
   ...(await original<typeof import("@rakazo/adapters")>()),
   previewPluginInstall: preview,
+  readRemoteMcpDetails: remoteDetails,
 }));
 
 const {
@@ -201,6 +205,7 @@ function routes(
 // A returned function would run as the test's cleanup, so the mock itself must not be returned.
 beforeEach(() => {
   preview.mockReset();
+  remoteDetails.mockReset();
 });
 
 describe("public plugin submissions", () => {
@@ -228,6 +233,7 @@ describe("public plugin submissions", () => {
 
   it("caps previews across addresses so installs keep anonymous GitHub quota", async () => {
     preview.mockResolvedValue({ name: "acme-tickets", description: "", homepage: null });
+    remoteDetails.mockResolvedValue({ name: "Acme MCP", description: null, website: null });
     let nextIp = 1;
     const { submit } = routes(
       fakePrisma().prisma,
@@ -235,7 +241,11 @@ describe("public plugin submissions", () => {
       () => `198.51.100.${nextIp++}`,
     );
     for (let index = 0; index < 20; index++) {
-      await submit({ source: "https://example.test/acme/plugin" }, PLUGIN_SUBMISSION_PREVIEW_PATH);
+      const response = await submit(
+        { source: "https://example.test/acme/plugin" },
+        PLUGIN_SUBMISSION_PREVIEW_PATH,
+      );
+      expect(response.status).toBe(200);
     }
     const statuses = [];
     for (let index = 0; index < 16; index++) {
@@ -245,6 +255,7 @@ describe("public plugin submissions", () => {
     }
     expect(statuses.slice(0, 15).every((status) => status === 200)).toBe(true);
     expect(statuses[15]).toBe(429);
+    expect(preview).toHaveBeenCalledTimes(15);
   });
 
   it("does not fetch an MCP server URL that carries credentials for a public preview", async () => {
@@ -258,6 +269,7 @@ describe("public plugin submissions", () => {
       error: "Use a GitHub repository or an https MCP server URL",
     });
     expect(preview).not.toHaveBeenCalled();
+    expect(remoteDetails).not.toHaveBeenCalled();
   });
 
   it("accepts a plugin without reviewer notes, a logo or a testing declaration", async () => {

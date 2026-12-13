@@ -77,7 +77,9 @@ vi.mock("../../components/integrations/header-rows-editor", () => ({
   HeaderRowsEditor: () => null,
 }));
 vi.mock("../../components/settings/settings-group", () => ({
-  SettingsGroup: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  SettingsGroup: ({ children, label }: { children?: ReactNode; label?: string }) => (
+    <section aria-label={label}>{children}</section>
+  ),
   SettingsRow: ({
     title,
     onPress,
@@ -141,15 +143,21 @@ vi.mock("../api/endpoint", async () => {
     usesCustomApiBase: () => server.custom,
   };
 });
+vi.mock("../api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
 vi.mock("../native/announce", () => ({ announceToScreenReader: announce }));
 vi.mock("../native/native", () => ({
   useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
 }));
 vi.mock("../api/saved-servers", () => ({ savedServers: () => saved.list }));
-vi.mock("../api/server-headers", () => ({ serverHeaders: () => server.headers }));
+vi.mock("../api/server-headers", () => ({
+  serverHeaders: (apiBase: string) => (apiBase === server.base ? server.headers : {}),
+}));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../api/user-error", () => ({ errorText: (_: unknown, fallback: string) => fallback }));
+vi.mock("../notifications/live-notifications", () => ({
+  stopLiveNotifications: vi.fn(),
+}));
 vi.mock("../thread/send/unsent-sends", () => ({ unsentSendsRestored: vi.fn(async () => true) }));
 vi.mock("../thread/send/thread-feedback", async (importOriginal) => ({
   ...(await importOriginal<typeof ThreadFeedback>()),
@@ -346,14 +354,17 @@ it("switches to a saved server with the headers it was saved with, not the scree
   expect(api.save).toHaveBeenCalledWith("https://two.example.test", ACCESS);
 });
 
-it("does not list the server in use", async () => {
+it("lists the server in use only in the active server section", async () => {
   saved.list = [
     { apiBase: "https://one.example.test", headers: {} },
     { apiBase: "https://two.example.test", headers: {} },
   ];
   await renderServer();
-  expect(container?.textContent).toContain("two.example.test");
-  expect(container?.textContent).not.toContain("one.example.test");
+  const active = container?.querySelector('[aria-label="Active server"]');
+  const switchable = container?.querySelector('[aria-label="Quick switch servers"]');
+  expect(active?.textContent).toContain("one.example.test");
+  expect(switchable?.textContent).toContain("two.example.test");
+  expect(switchable?.textContent).not.toContain("one.example.test");
 });
 
 it("stays on the current server when a saved server does not answer", async () => {

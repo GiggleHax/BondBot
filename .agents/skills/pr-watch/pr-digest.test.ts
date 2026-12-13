@@ -108,11 +108,12 @@ function runDigest(
     writeFileSync(join(root, "gh"), mockGh, { mode: 0o755 });
     writeFileSync(join(root, "fixture"), JSON.stringify(fixture));
     const callsPath = join(root, "calls");
-    const result = spawnSync("bash", [script, ...(args.length ? args : ["1"])], {
+    const result = spawnSync("bash", ["--norc", script, ...(args.length ? args : ["1"])], {
       cwd: root,
       env: {
         ...process.env,
         PATH: `${root}${delimiter}${process.env.PATH}`,
+        BASH_ENV: "",
         FIXTURE: join(root, "fixture"),
         CALLS: callsPath,
         POLLS: join(root, "polls"),

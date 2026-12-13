@@ -1032,6 +1032,8 @@ describe("executor paused transcript", () => {
     },
   );
   it("gates a deferred built-in run through use_tool like a direct call", async () => {
+    // This fixture scripts the approval and resume steps. Finish checking has its own coverage.
+    vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
     const args = { title: "Call the dentist" };
     const toolResult = (
       request: { messages: { role: string; tool_call_id?: string }[] },

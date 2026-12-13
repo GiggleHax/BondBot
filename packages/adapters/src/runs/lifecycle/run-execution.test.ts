@@ -1,24 +1,27 @@
-import type * as NodeFs from "node:fs";
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RunExecutionHost } from "./run-execution.js";
 
-vi.mock("node:fs", async (importOriginal) => ({
-  ...(await importOriginal<typeof NodeFs>()),
-  readFileSync: vi.fn(),
+vi.mock("node:fs/promises", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:fs/promises")>()),
+  readFile: vi.fn(),
 }));
 
 const GiB = 1024 ** 3;
 
-function cgroupFiles(inactiveFile: number) {
-  vi.mocked(readFileSync).mockImplementation(((path: string) => {
+async function startHost(inactiveFile: number) {
+  vi.mocked(readFile).mockImplementation(async (path) => {
     if (path === "/proc/self/cgroup") return "0::/\n";
     if (path === "/sys/fs/cgroup/memory.stat")
       return `anon 734003200\nfile ${inactiveFile + 4096}\ninactive_file ${inactiveFile}\nactive_file 4096\n`;
     throw new Error(`unexpected read ${path}`);
-  }) as unknown as typeof readFileSync);
+  });
+  const { RunExecutionHost } = await import("./run-execution.js");
+  const host = new RunExecutionHost({ maxConcurrentRuns: 2 });
+  host.start();
+  await flush();
+  return host;
 }
 
 describe("RunExecutionHost memory admission", () => {
@@ -29,6 +32,7 @@ describe("RunExecutionHost memory admission", () => {
   };
 
   beforeEach(() => {
+    vi.resetModules();
     released = deferred();
     vi.spyOn(process, "constrainedMemory").mockReturnValue(2 * GiB);
     vi.spyOn(process, "availableMemory").mockReturnValue(1024 ** 2);
@@ -39,8 +43,7 @@ describe("RunExecutionHost memory admission", () => {
   });
 
   it("counts a container's inactive page cache as room for another run", async () => {
-    cgroupFiles(GiB);
-    const host = new RunExecutionHost();
+    const host = await startHost(GiB);
     await host.execute(execute);
     await expect(host.execute(execute, { waitForCapacity: false })).resolves.toBe(true);
     released.resolve();
@@ -48,8 +51,7 @@ describe("RunExecutionHost memory admission", () => {
   });
 
   it("still holds runs back when the container's memory is really in use", async () => {
-    cgroupFiles(0);
-    const host = new RunExecutionHost();
+    const host = await startHost(0);
     await host.execute(execute);
     await expect(host.execute(execute, { waitForCapacity: false })).resolves.toBe(false);
     released.resolve();
