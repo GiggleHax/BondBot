@@ -220,6 +220,24 @@ To populate the registry the first time, run the workflow manually (`workflow_di
 suffix) produces `latest`, and any `v*` tag produces semver tags. The updater ignores prereleases
 and refuses the official path until a stable `vX.Y.Z` exists.
 
+## BondBot sidebar updates
+
+A versioned BondBot update pulls `ghcr.io/gigglehax/bondbot/app:vX.Y.Z` and checks the
+image revision against the Git release tag. It does not pull `latest`. With a verified
+image, the updater leaves the `src` checkout alone and uses that image for migration
+and restart.
+
+If GHCR reports that the tag does not exist, the updater can build instead when the
+stack uses `RAKAZO_IMAGE_TAG=local` and has a clean Git checkout at `src/` under the
+deployment directory. It verifies that `main` contains the requested version,
+fast-forwards the checkout, and builds one shared app image. If the checkout cannot
+fast-forward or the version does not match, it stops. Registry authorization,
+connectivity, and revision-verification errors do not trigger a source build.
+
+For source-build Compose overlays, declare the app build on one service only. Point
+API, web, worker, supervisor, and migrate at the same app image and do not have the
+other services build it independently.
+
 ## Updater sidecar
 
 Compose production deployments offer an opt-in `updater` profile on a private `control` network.
