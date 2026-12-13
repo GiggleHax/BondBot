@@ -45,6 +45,7 @@ export const BondbotUpdateAvailabilitySchema = z.object({
   mode: BondbotUpdateModeSchema,
   canApply: z.boolean(),
   currentUiVersion: z.string().max(40),
+  serverUiVersion: z.string().max(40).optional(),
   currentApiVersion: z.string().max(40),
   currentCommit: z.string().max(64).nullable(),
   latestUiVersion: z.string().max(40).nullable(),

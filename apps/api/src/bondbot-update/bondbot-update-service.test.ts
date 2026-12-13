@@ -105,6 +105,9 @@ describe("bondbot-update-service", () => {
       { uiVersion: "0.3.0" },
       { fetch: fetchMock as typeof fetch },
     );
+    expect(first.currentUiVersion).toBe("0.3.0");
+    expect(first.serverUiVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(first.serverUiVersion).not.toBe(first.currentUiVersion);
     expect(first.canManage).toBe(true);
     expect(first.mode).toBe("sidecar");
     expect(first.canApply).toBe(true);

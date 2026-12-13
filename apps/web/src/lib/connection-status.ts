@@ -87,6 +87,7 @@ type ConnectionMonitorOptions = {
 export class ConnectionMonitor {
   private snapshot: ConnectionSnapshot;
   private readonly listeners = new Set<() => void>();
+  private readonly reconnectListeners = new Set<() => void>();
   private readonly intervalMs: number;
   private readonly retryMs: number;
   private readonly slowMs: number;
@@ -132,6 +133,15 @@ export class ConnectionMonitor {
     return () => this.listeners.delete(listener);
   };
 
+  subscribeReconnect(listener: () => void): () => void {
+    this.reconnectListeners.add(listener);
+    return () => this.reconnectListeners.delete(listener);
+  }
+
+  private reconnected() {
+    for (const listener of this.reconnectListeners) listener();
+  }
+
   private levelFor(
     s: Omit<ConnectionSnapshot, "level"> & { level?: ConnectionLevel },
   ): ConnectionLevel {
@@ -158,11 +168,13 @@ export class ConnectionMonitor {
 
   /** The app's live streams report in, so a stream that stays down shows as reconnecting. */
   streamOpened() {
+    const reconnected = this.streamsEverOpened && this.streams === 0;
     this.streams += 1;
     this.streamsEverOpened = true;
     this.streamsZeroSince = null;
     clearTimeout(this.graceTimer);
     this.update({});
+    if (reconnected) this.reconnected();
   }
 
   streamClosed() {
@@ -189,6 +201,7 @@ export class ConnectionMonitor {
       this.update({ online: false, checking: false });
       return;
     }
+    const recovering = this.snapshot.failures > 0;
     this.update({ online: true, checking: true });
     const started = performance.now();
     let ok = false;
@@ -206,6 +219,7 @@ export class ConnectionMonitor {
         lastOkAt: Date.now(),
         blips: this.snapshot.blips + 1,
       });
+      if (recovering) this.reconnected();
     } else {
       this.update({ checking: false, failures: this.snapshot.failures + 1 });
     }

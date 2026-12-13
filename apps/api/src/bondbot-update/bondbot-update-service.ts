@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import type {
@@ -69,6 +70,15 @@ class BondbotUpdateForbiddenError extends ClientError {
     this.name = "BondbotUpdateForbiddenError";
   }
 }
+
+declare const __BONDBOT_SERVER_UI_VERSION__: string;
+
+const serverUiVersion =
+  typeof __BONDBOT_SERVER_UI_VERSION__ === "string"
+    ? __BONDBOT_SERVER_UI_VERSION__
+    : (parseBondbotVersionFile(
+        readFileSync(new URL("../../../web/src/lib/bondbot-version.ts", import.meta.url), "utf8"),
+      ) ?? undefined);
 
 const CHECK_CACHE_TTL_MS = 5 * 60 * 1000;
 const UPSTREAM_CACHE_TTL_MS = 60 * 60 * 1000;
@@ -662,6 +672,7 @@ export async function getBondbotUpdateAvailability(
       mode,
       canApply: false,
       currentUiVersion,
+      serverUiVersion,
       currentApiVersion,
       currentCommit,
       latestUiVersion: null,
@@ -696,6 +707,7 @@ export async function getBondbotUpdateAvailability(
     mode,
     canApply: mode === "sidecar" || mode === "source",
     currentUiVersion,
+    serverUiVersion,
     currentApiVersion,
     currentCommit,
     latestUiVersion: release.latestUiVersion,

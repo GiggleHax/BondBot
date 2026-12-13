@@ -1,10 +1,12 @@
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { BondbotUpdateAvailability, BondbotUpdateJob } from "@rakazo/contracts";
+import { compareBondbotSemver, isBondbotVersionNewer } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { BONDBOT_VERSION } from "../../lib/bondbot-version";
+import { connectionMonitor } from "../../lib/connection-status";
 import {
   bondbotSkippedVersionPreference,
   isUpstreamNoticeDismissed,
@@ -77,13 +79,37 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
     retry: false,
   });
 
-  const availability = statusQuery.data ?? null;
+  const status = statusQuery.data ?? null;
+  const failed = job?.phase === "failed";
+  const recovered = Boolean(status && failed && reachedUpdateTarget(status, job));
+  const availability =
+    recovered && status
+      ? {
+          ...status,
+          updateAvailable: isBondbotVersionNewer({
+            ...status,
+            currentUiVersion: status.serverUiVersion ?? status.currentUiVersion,
+          }),
+        }
+      : status;
   const targetVersion = availability?.latestUiVersion ?? availability?.latestApiVersion ?? null;
   const updateAvailable = Boolean(availability?.canManage && availability.updateAvailable);
   const isSkipped = Boolean(targetVersion && skippedVersion && targetVersion === skippedVersion);
   const isUpdating = Boolean(job?.running || reconnecting);
-  // A started job stays on screen until it is dismissed or the app reloads.
-  const showUpdate = Boolean((updateAvailable && !isSkipped) || isUpdating || reloading);
+  const showUpdate = Boolean(
+    (updateAvailable && !isSkipped) ||
+      (failed && !recovered && availability?.canManage) ||
+      isUpdating ||
+      reloading,
+  );
+
+  const refetchStatus = statusQuery.refetch;
+  useEffect(() => {
+    if (!userId || !failed || recovered) return;
+    return connectionMonitor.subscribeReconnect(() => {
+      void refetchStatus({ cancelRefetch: false });
+    });
+  }, [failed, recovered, refetchStatus, userId]);
   const showUpstreamNotice = Boolean(
     availability?.canManage &&
       availability.upstream?.significant &&
@@ -258,7 +284,7 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
     <BondbotUpdateContext.Provider
       value={{
         availability,
-        job,
+        job: recovered ? null : job,
         showUpdate,
         showUpstreamNotice,
         canOpenPopover,
@@ -279,4 +305,20 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
       {children}
     </BondbotUpdateContext.Provider>
   );
+}
+
+function reachedUpdateTarget(status: BondbotUpdateAvailability, job: BondbotUpdateJob): boolean {
+  const { targetUiVersion, targetApiVersion } = job;
+  if (targetUiVersion) {
+    if (
+      !status.serverUiVersion ||
+      compareBondbotSemver(status.serverUiVersion, targetUiVersion) < 0
+    ) {
+      return false;
+    }
+  }
+  if (targetApiVersion) {
+    return compareBondbotSemver(status.currentApiVersion, targetApiVersion) >= 0;
+  }
+  return Boolean(targetUiVersion);
 }
