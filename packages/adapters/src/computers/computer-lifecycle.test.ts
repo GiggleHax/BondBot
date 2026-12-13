@@ -77,6 +77,15 @@ const context = {
   signal: new AbortController().signal,
 } satisfies AdapterContext;
 
+const restartRecord = {
+  where: { id: "computer-1" },
+  data: {
+    lastRestartAt: expect.any(Date),
+    lastRestartReason: expect.any(String),
+    restartDismissedAt: null,
+  },
+};
+
 describe("computer provisioning", () => {
   it("provisions a Private Computer with Wuying selected", async () => {
     const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-private-provision-"));
@@ -1589,7 +1598,12 @@ describe("computer provisioning", () => {
         };
         expect(prepare).toHaveBeenCalledWith(ref, bootContext);
         expect(await sandbox.readFile(ref, "notes/keep.txt", context)).toEqual(saved);
-        expect(prisma.computer.updateMany).toHaveBeenCalledWith({
+        // Activation is the last write, except that a computer believed running then records
+        // that it restarted.
+        const restarted = state === "running";
+        const writes = vi.mocked(prisma.computer.updateMany).mock.calls.length;
+        if (restarted) expect(prisma.computer.updateMany).toHaveBeenLastCalledWith(restartRecord);
+        expect(prisma.computer.updateMany).toHaveBeenNthCalledWith(writes - (restarted ? 1 : 0), {
           where: {
             maintenanceId: null,
             id: "computer-1",
@@ -2164,7 +2178,7 @@ describe("computer provisioning", () => {
         ),
       ).resolves.toEqual({ ...ref, startSize: "standard" });
       expect(importWorkspace).toHaveBeenCalledTimes(1);
-      // The claim, the activation, and the record that the computer restarted.
+      // The claim, the activation, then the record that the computer restarted.
       expect(updateMany).toHaveBeenCalledTimes(3);
       expect(updateMany).toHaveBeenNthCalledWith(
         2,
@@ -2176,6 +2190,7 @@ describe("computer provisioning", () => {
           }),
         }),
       );
+      expect(updateMany).toHaveBeenLastCalledWith(restartRecord);
     } finally {
       await rm(dataDir, { recursive: true, force: true });
     }

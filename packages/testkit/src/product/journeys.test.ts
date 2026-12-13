@@ -2569,6 +2569,8 @@ describeJourneys("required product journeys", () => {
     await prisma.run.deleteMany({ where: { botId: bot.id, trigger: "helper_result" } });
 
     // Stuck-work expiry cancels a helper; unlike a Stop, the chat hears that it did not finish.
+    // A new turn starts it, so its result is not batched with the first helper's.
+    await sendAndWait(app, cookie, bot.id, "hello again");
     await startHelper(cookie, bot.id, "keep working on the venue list");
     const stuck = await waitForHelper(bot.id, "running");
     await prisma.run.update({

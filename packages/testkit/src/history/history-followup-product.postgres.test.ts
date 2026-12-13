@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { historyFixture } from "../evals/history-fixtures.js";
 import { runTrial } from "../evals/runner.js";
 import type { ModelEmulatorRequest } from "../model-emulator.js";
@@ -16,6 +16,8 @@ describe.skipIf(!enabled)("persisted source-verified history followups", () => {
   ])(
     "retains source-verified replies with $size originals and $strategy strategy",
     async ({ size, strategy }) => {
+      // Each follow-up checks the request it expects next; the finish check would take its place.
+      vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
       const fixture = historyFixture(size, "exact");
       const questions = [
         fixture.ask,

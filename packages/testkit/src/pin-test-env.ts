@@ -89,9 +89,6 @@ process.env.ANALYTICS_PROVIDER = "none";
 // without runAsTenant/runAsSystem returns nothing there, as in production, so
 // fail the suite on it instead. Loaded only then: other tests need no database.
 if (process.env.VERIFY_DATABASE) {
-  // Journeys script every model request, and the finish check adds one after a turn that used
-  // tools. Its own tests cover it; a journey that needs it stubs it back on.
-  process.env.RAKAZO_FINISH_CHECK = "false";
   const { createPool, drainUnscopedDatabaseAccess } = await import("@rakazo/db");
   // Each app reconciles all durable work in its database, including a fixture's unfinished
   // runs, so parallel files each get a copy of the pristine migrated database.

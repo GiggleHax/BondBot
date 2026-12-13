@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { HistorySearchInput } from "@rakazo/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { historyFixture } from "../evals/history-fixtures.js";
 import { runTrial } from "../evals/runner.js";
 import type { ModelEmulatorRequest } from "../model-emulator.js";
@@ -11,6 +11,8 @@ import { startModelEmulator } from "../model-emulator.js";
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 describe.skipIf(!enabled)("unfinished broad history search", () => {
   it("validates boundaries and follows the original continuation after a narrower empty query", async () => {
+    // The script reads the turn's own requests by position; the finish check would shift them.
+    vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
     const filters = { after: "2026-01-01T00:00:00Z", before: "2026-02-01T00:00:00Z" };
     const fixture = historyFixture(1000, "paraphrase");
     const normalizedFilters = {

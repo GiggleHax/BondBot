@@ -24,6 +24,8 @@ describe.skipIf(!databaseAvailable)("offline Pi computer approval", () => {
   it.each(["allow", "deny"] as const)(
     "%s enforces the persisted computer action before any sandbox effect",
     async (answer) => {
+      // The script ends on the approved tool's reply, with no request left for the finish check.
+      vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
       let sandbox: FakeSandboxProvider;
       const approvedArgs = {
         actions: [{ kind: "type", text: "approved clipboard content" }],
