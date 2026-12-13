@@ -27,6 +27,7 @@ import {
 import { querySpaceSearch } from "../content/search.js";
 import { assertShownThread } from "../threads/chat-moved.js";
 import { listSpaceRuns } from "../threads/runs.js";
+import { readSessionUsage } from "../usage/session-usage.js";
 import type { RouterContext } from "./context.js";
 
 export function contentRoutes(ctx: RouterContext) {
@@ -246,6 +247,9 @@ export function contentRoutes(ctx: RouterContext) {
       }),
       breakdown: authed.usage.breakdown.handler(({ context, input }) =>
         readUsageBreakdown(deps.prisma, context.actor, input),
+      ),
+      session: authed.usage.session.handler(({ context, input }) =>
+        readSessionUsage(deps, context.actor, input),
       ),
     },
     export: {

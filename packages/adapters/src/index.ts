@@ -180,7 +180,17 @@ export * from "./models/ai-consent.js";
 export { hostedModelCreditObserver } from "./models/credits/model-credit-observer.js";
 export * from "./models/credits/model-credit-reconciler.js";
 export * from "./models/deployment-model.js";
+export {
+  type CompatibleModelCatalogEntry,
+  clearCompatibleModelPricingCache,
+  compatibleModelMetadata,
+  compatibleModelPricing,
+} from "./models/endpoints/compatible-model-pricing.js";
 export { dataRetentionForConnect } from "./models/endpoints/data-retention.js";
+export {
+  type ListedModelPricing,
+  listedModelPricing,
+} from "./models/endpoints/listed-model-details.js";
 export * from "./models/endpoints/openai-compatible-url.js";
 export * from "./models/endpoints/openrouter-usage.js";
 export * from "./models/model-ai-recipient.js";
@@ -189,6 +199,7 @@ export * from "./models/model-connect-check.js";
 export * from "./models/model-credential-list.js";
 export * from "./models/model-credential-refresh.js";
 export * from "./models/model-provider-allowlist.js";
+export { modelProviderDefinition } from "./models/model-provider-registry.js";
 export * from "./models/model-roles.js";
 export * from "./models/model-secret.js";
 export * from "./models/model-selection.js";

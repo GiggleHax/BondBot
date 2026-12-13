@@ -37,6 +37,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["botModels", "starred"],
     ["models", "credentials"],
     ["models", "list"],
+    ["usage", "session"],
     ["voice", "catalog"],
     ["voice", "credentials"],
     ["voice", "status"],
@@ -47,6 +48,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["runs", "list"],
     ["routines", "history"],
     ["usage", "breakdown"],
+    ["usage", "session"],
     ["mail", "threads"],
   ],
   routines: [

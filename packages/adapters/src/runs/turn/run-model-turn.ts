@@ -217,6 +217,20 @@ function modelTurnRequest(
         parentRunId: runId,
         operationId: runId,
       });
+      if (deps.events?.append) {
+        await bestEffort(
+          "publish usage update",
+          deps.events.append({
+            spaceId: run.spaceId,
+            threadId: thread.id,
+            botId: bot.id,
+            type: "usage.recorded",
+            runId,
+            ephemeral: true,
+            payload: {},
+          }),
+        );
+      }
     },
     prompt: turnData ? `${prompt}\n\n${turnData}` : prompt,
     ...(speakers &&

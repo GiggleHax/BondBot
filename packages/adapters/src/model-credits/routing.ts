@@ -2,17 +2,15 @@ import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { ThinkingLevel } from "@rakazo/contracts";
-import { ClientError, readBoundedJsonResponse } from "@rakazo/core";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import type { ListedModelPricing } from "../models/endpoints/listed-model-details.js";
-import { listedModelPricing } from "../models/endpoints/listed-model-details.js";
+import { compatibleModelPricing } from "../models/endpoints/compatible-model-pricing.js";
 import {
   assertAllowedOpenAiCompatibleUrl,
   assertHttpsForKeyedOpenAiCompatibleUrl,
   compatibleEndpointPreset,
-  normalizeOpenAiCompatibleBaseUrl,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "../models/endpoints/openai-compatible-url.js";
 import { modelProviderDefinition } from "../models/model-provider-registry.js";
@@ -30,64 +28,6 @@ import { approvedModelCreditOffering, modelCreditOfferings } from "./offerings.j
 export class ModelCreditConnectionUnavailableError extends ClientError {
   constructor(message = "Approved model connection is unavailable") {
     super("BAD_REQUEST", message, "MODEL_CREDIT_CONNECTION_UNAVAILABLE");
-  }
-}
-
-const COMPATIBLE_PRICING_TTL_MS = 15 * 60_000;
-const COMPATIBLE_PRICING_MAX_BYTES = 8 * 1024 * 1024;
-const compatiblePricingCache = new Map<
-  string,
-  { expiresAt: number; prices: Map<string, ListedModelPricing> }
->();
-
-/** Read and cache per-1M-token pricing from a compatible provider's `/models` catalog. */
-async function compatibleModelPricing(
-  baseUrl: string,
-  modelId: string,
-  apiKey?: string,
-  headers?: Record<string, string>,
-): Promise<ListedModelPricing | undefined> {
-  const normalized = normalizeOpenAiCompatibleBaseUrl(baseUrl).replace(/\/+$/, "");
-  const cached = compatiblePricingCache.get(normalized);
-  const now = Date.now();
-  if (cached && cached.expiresAt > now) return cached.prices.get(modelId);
-  try {
-    const requestHeaders: Record<string, string> = { ...headers };
-    if (apiKey?.trim()) requestHeaders.Authorization = `Bearer ${apiKey.trim()}`;
-    const response = await fetch(`${normalized}/models`, {
-      headers: requestHeaders,
-      redirect: "error",
-      signal: AbortSignal.timeout(8_000),
-    });
-    if (!response.ok) return cached?.prices.get(modelId);
-    const payload = (await readBoundedJsonResponse(response, COMPATIBLE_PRICING_MAX_BYTES)) as {
-      data?: unknown[];
-    };
-    const prices = new Map<string, ListedModelPricing>();
-    for (const item of Array.isArray(payload?.data) ? payload.data : []) {
-      if (!item || typeof item !== "object") continue;
-      const entry = item as { id?: unknown; slug?: unknown };
-      const id =
-        typeof entry.id === "string"
-          ? entry.id.trim()
-          : typeof entry.slug === "string"
-            ? entry.slug.trim()
-            : "";
-      if (!id) continue;
-      const pricing = listedModelPricing(item);
-      if (pricing) prices.set(id, pricing);
-      const providers = (item as { providers?: unknown }).providers;
-      if (providers && typeof providers === "object" && !Array.isArray(providers)) {
-        for (const slug of Object.keys(providers)) {
-          const providerPricing = listedModelPricing(item, slug);
-          if (providerPricing) prices.set(`${slug}/${id}`, providerPricing);
-        }
-      }
-    }
-    compatiblePricingCache.set(normalized, { expiresAt: now + COMPATIBLE_PRICING_TTL_MS, prices });
-    return prices.get(modelId);
-  } catch {
-    return cached?.prices.get(modelId);
   }
 }
 

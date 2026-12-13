@@ -231,6 +231,20 @@ export async function consumeRunEvents(
           parentRunId: runId,
           operationId: runId,
         });
+        if (deps.events?.append) {
+          await bestEffort(
+            "publish usage update",
+            deps.events.append({
+              spaceId: run.spaceId,
+              threadId: run.threadId,
+              botId: bot.id,
+              type: "usage.recorded",
+              runId,
+              ephemeral: true,
+              payload: {},
+            }),
+          );
+        }
       } else if (event.type === "done") {
         settleHeldTurn(ctx, heldTurn, false);
         recordExplicitNoResponse(reply, event.text ?? "");
