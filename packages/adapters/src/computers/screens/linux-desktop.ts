@@ -614,6 +614,16 @@ export const BROWSER_POLICY = JSON.stringify({
   AutofillCreditCardEnabled: false,
   DefaultPopupsSetting: 1,
   WebRtcIpHandlingPolicy: "disable_non_proxied_udp",
+  ExtensionSettings: {
+    edibdbjcniadpccecjdfdjjppcpchdlm: {
+      installation_mode: "normal_installed",
+      update_url: "https://clients2.google.com/service/update2/crx",
+    },
+    djflhoibgkdhkhhcedjiklpkjnoahfmg: {
+      installation_mode: "normal_installed",
+      update_url: "https://clients2.google.com/service/update2/crx",
+    },
+  },
 });
 
 /** Managed policy directories for Chromium, Ubuntu's Chromium, Google Chrome, and Brave. */
