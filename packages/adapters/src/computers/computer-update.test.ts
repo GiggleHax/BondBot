@@ -556,7 +556,7 @@ describe("background computer maintenance", () => {
         state: { notIn: ["booting", "suspending"] },
         controlLeaseId: expect.any(String),
       },
-      data: { state: "stopped", runningSince: null, providerRef: null },
+      data: { state: "stopped", runningSince: null, providerStartedAt: null, providerRef: null },
     });
     expect(harness.jobs.enqueue).toHaveBeenCalledOnce();
   });

@@ -22,7 +22,7 @@ import { automated } from "../messaging/automated-messages.prompt.js";
 import { notificationIdentity } from "../notifications/notification-identity.js";
 import { publishChatAlert } from "../runs/lifecycle/run-notifications.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
-import { probeBackgroundWork } from "./computer-idle.js";
+import type { probeBackgroundWork } from "./computer-idle.js";
 import { postComputerNote } from "./computer-notes.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import { isSandboxGoneError } from "./sandbox/sandbox-errors.js";
@@ -67,6 +67,11 @@ interface ComputerRestartDeps {
   notifications?: NotificationProvider;
   now?: () => Date;
 }
+
+/** The probe comes from the caller: the module that owns it imports this one. */
+type ComputerReconcileDeps = ComputerRestartDeps & {
+  probeBackgroundWork: typeof probeBackgroundWork;
+};
 
 export function describeComputerRestartReason(detail?: SandboxStopDetail | null): string {
   if (detail?.oomKilled) {
@@ -567,7 +572,7 @@ async function recordInPlaceRestart(
 }
 
 async function refreshTrackedBackgroundWork(
-  deps: ComputerRestartDeps & { sandbox: SandboxProvider },
+  deps: ComputerReconcileDeps & { sandbox: SandboxProvider },
   computer: RestartComputerRecord,
   ref: ComputerRef,
   context: AdapterContext,
@@ -591,7 +596,7 @@ async function refreshTrackedBackgroundWork(
   if (idleItems.length === 0) return;
 
   const [liveFds, detachedIds, codingAgent] = await Promise.all([
-    probeBackgroundWork(deps.sandbox, ref, computer.id, context),
+    deps.probeBackgroundWork(deps.sandbox, ref, computer.id, context),
     probeDetachedRunWork(
       deps.sandbox,
       ref,
@@ -636,7 +641,7 @@ async function refreshTrackedBackgroundWork(
  * waiting for the idle sweeper or the next user message.
  */
 export async function reconcileRunningComputers(
-  deps: ComputerRestartDeps & { sandbox?: SandboxProvider },
+  deps: ComputerReconcileDeps & { sandbox?: SandboxProvider },
   options: { batchSize?: number } = {},
 ): Promise<number> {
   if (!deps.sandbox || REMOTE_SANDBOX_KINDS.length === 0) return 0;

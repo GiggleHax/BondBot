@@ -128,6 +128,7 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
   });
 
   it("starts chat while routine and maintenance capacity are occupied", async () => {
+    vi.stubEnv("GRAPHILE_BACKGROUND_CONCURRENCY", "1");
     const prisma = {
       run: {
         findUnique: async ({ where }: { where: { id: string } }) => ({

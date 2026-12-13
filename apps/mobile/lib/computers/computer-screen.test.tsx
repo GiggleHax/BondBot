@@ -36,6 +36,8 @@ const picker = vi.hoisted(() => ({
 }));
 
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+// useSave only reads the session generation; the real session module needs a native runtime.
+vi.mock("../api/session", () => ({ currentSessionGeneration: () => 0 }));
 vi.mock("react-native", () => {
   function MockView(props: {
     children?: ReactNode;
@@ -218,7 +220,11 @@ vi.mock("../../components/computers/computer-mode-picker", () => {
 });
 
 const apiBase = vi.hoisted(() => ({ current: "https://api.example.test" }));
-vi.mock("../api/api", () => ({ currentApiBase: () => apiBase.current, rpc }));
+vi.mock("../api/api", () => ({
+  currentApiBase: () => apiBase.current,
+  rpc,
+  selectedSpaceId: () => "space-1",
+}));
 
 vi.mock("../native/native", () => ({
   useMobileTokens: () => ({

@@ -1581,6 +1581,7 @@ describe("computer provisioning", () => {
           ownConnection: false,
           restorePending: false,
           runningSince: expect.any(Date),
+          providerStartedAt: null,
           ...(next.kind === "boat" && {
             runningSize: "standard",
             runningSizeSince: expect.any(Date),
@@ -1588,7 +1589,7 @@ describe("computer provisioning", () => {
         };
         expect(prepare).toHaveBeenCalledWith(ref, bootContext);
         expect(await sandbox.readFile(ref, "notes/keep.txt", context)).toEqual(saved);
-        expect(prisma.computer.updateMany).toHaveBeenLastCalledWith({
+        expect(prisma.computer.updateMany).toHaveBeenCalledWith({
           where: {
             maintenanceId: null,
             id: "computer-1",
@@ -2163,8 +2164,10 @@ describe("computer provisioning", () => {
         ),
       ).resolves.toEqual({ ...ref, startSize: "standard" });
       expect(importWorkspace).toHaveBeenCalledTimes(1);
-      expect(updateMany).toHaveBeenCalledTimes(2);
-      expect(updateMany).toHaveBeenLastCalledWith(
+      // The claim, the activation, and the record that the computer restarted.
+      expect(updateMany).toHaveBeenCalledTimes(3);
+      expect(updateMany).toHaveBeenNthCalledWith(
+        2,
         expect.objectContaining({
           data: expect.objectContaining({
             state: "running",

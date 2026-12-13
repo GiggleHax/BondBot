@@ -416,7 +416,9 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
       };
     };
     const everyStep = {
-      steps: [{ label: "List files", count: 3, outcomes: { succeeded: 3 } }],
+      steps: [
+        { label: "List files", count: 3, outcomes: { succeeded: 3 }, callTimes: expect.any(Array) },
+      ],
       replayed: ["step-0", "step-1", "step-2"].map((path) => JSON.stringify({ path })),
     };
 

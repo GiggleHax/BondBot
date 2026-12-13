@@ -372,7 +372,7 @@ describe("vault values under the envelope keys", () => {
     });
     expect(execute).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ env: undefined, unsetEnv: ["GH_TOKEN"] }),
+      expect.objectContaining({ env: { RAKAZO_JOB_RUN: "run-1" }, unsetEnv: ["GH_TOKEN"] }),
       context,
     );
   });
