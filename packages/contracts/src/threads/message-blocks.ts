@@ -15,6 +15,9 @@ import { ToolQuestionSchema } from "../integrations/tool-question.js";
 import { PhoneCallEndReason, PhoneCallStatus } from "../phone-calls/phone-calls.js";
 import { MAX_CHART_DATA_ROWS } from "./chart-limits.js";
 
+export const ToolStepNameSchema = z.union([z.string(), z.object({ label: z.string() })]);
+export type ToolStepName = z.infer<typeof ToolStepNameSchema>;
+
 export const MessageRole = z.enum(["user", "bot", "system"]);
 export const BotMessageIntent = z.enum(["request", "result", "question", "status", "fyi"]);
 export type BotMessageIntent = z.infer<typeof BotMessageIntent>;
@@ -330,7 +333,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     activity: z.literal(true).optional(),
     /** The person sees this text as the reply while it is written, so a call can say it then. */
     shown: z.literal(true).optional(),
-    pendingToolNames: z.array(z.string()).optional(),
+    pendingToolNames: z.array(ToolStepNameSchema).optional(),
     /** Each pending tool's call times, aligned with `pendingToolNames`, when the server sent them. */
     pendingToolCalls: z.array(StepCallTimes).optional(),
   }),

@@ -1,4 +1,9 @@
-import { MessageBlock, storedImageMimeType, ToolStepCallSchema } from "@rakazo/contracts";
+import {
+  MessageBlock,
+  storedImageMimeType,
+  ToolStepCallSchema,
+  ToolStepNameSchema,
+} from "@rakazo/contracts";
 import { reportJsonColumnOnce, runTurnCheckpointRow } from "@rakazo/db";
 import { z } from "zod";
 import type { ReplyState } from "./run-context.js";
@@ -8,7 +13,7 @@ const ReplySnapshotSchema = z.object({
   assembled: z.string(),
   currentTextSegment: z.string(),
   messageSegments: z.array(MessageBlock),
-  pendingToolNames: z.array(z.string()),
+  pendingToolNames: z.array(ToolStepNameSchema),
   toolCalls: z.array(
     z.object({
       label: z.string(),

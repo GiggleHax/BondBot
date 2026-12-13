@@ -90,6 +90,26 @@ describe("thread event reduction", () => {
     expect(projectMessages(events).at(-1)?.blocks).toEqual(expected);
   });
 
+  it("keeps the selected computer in live and rebuilt shell steps", () => {
+    const initial = snapshot([]);
+    const event = {
+      id: "tool-1",
+      seq: 4,
+      spaceId: "space-1",
+      botId: "bot-1",
+      threadId: initial.threadId,
+      runId: "run-1",
+      createdAt: "2026-12-11T05:30:00.000Z",
+      type: "agent.tool.called" as const,
+      payload: { name: "user_computer_shell", stepLabel: "Shell cmd on Workstation_A" },
+    };
+    const expected = [
+      { kind: "steps", steps: [{ label: "Shell cmd on Workstation_A", count: 1 }] },
+    ];
+    expect(reduceThreadSnapshot(initial, event)?.messages.at(-1)?.blocks).toEqual(expected);
+    expect(projectMessages([event]).at(-1)?.blocks).toEqual(expected);
+  });
+
   it("keeps a helper approval answerable and clears its wait when answered", () => {
     const initial = snapshot([]);
     const created = reduceThreadSnapshot(initial, {
