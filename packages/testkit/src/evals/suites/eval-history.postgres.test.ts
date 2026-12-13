@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { startModelEmulator } from "../../model-emulator.js";
 import { runTrial } from "../runner.js";
 
@@ -11,6 +11,8 @@ describe.skipIf(!databaseAvailable)("eval history accounting", () => {
   it.each([2, 1])(
     "retains cleared-run tool calls with a budget of %s",
     async (maxToolCalls) => {
+      // Counts the run's model calls exactly; the finish check would add one.
+      vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
       const fixtureKey = "offline-eval-history-key";
       const model = await startModelEmulator({
         apiKey: fixtureKey,

@@ -415,10 +415,14 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
         replayed: history?.steps.flatMap((step) => step?.calls.map((call) => call.arguments)),
       };
     };
+    const listed = (count: number) => ({
+      label: "List files",
+      count,
+      outcomes: { succeeded: count },
+      callTimes: Array(count).fill(expect.any(Object)),
+    });
     const everyStep = {
-      steps: [
-        { label: "List files", count: 3, outcomes: { succeeded: 3 }, callTimes: expect.any(Array) },
-      ],
+      steps: [listed(3)],
       replayed: ["step-0", "step-1", "step-2"].map((path) => JSON.stringify({ path })),
     };
 
@@ -522,7 +526,7 @@ describePostgres("a stopping process and the runs it is executing (PostgreSQL)",
       expect(await repliesOf(run.id)).toBe(1);
       // Without a saved reply the resumed attempt keeps only its own steps, as before.
       expect(await replyOf(run.id)).toEqual({
-        steps: [{ label: "List files", count: 2, outcomes: { succeeded: 2 } }],
+        steps: [listed(2)],
         replayed: everyStep.replayed.slice(1),
       });
     });

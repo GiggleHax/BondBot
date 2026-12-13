@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { runTrial } from "../evals/runner.js";
 import type { ModelEmulatorStep } from "../model-emulator.js";
 import { startModelEmulator } from "../model-emulator.js";
@@ -30,6 +30,8 @@ const TURNS: Array<{ ask: string; steps: Array<ReturnType<typeof write>[] | stri
 
 describe.skipIf(!databaseAvailable)("prompt cache prefix across turns", () => {
   it("starts each turn's request with the previous turn's last request and its reply", async () => {
+    // Compares each turn's first request with the previous turn's last one, not the finish check's.
+    vi.stubEnv("RAKAZO_FINISH_CHECK", "false");
     const fixtureKey = "offline-cache-prefix-key";
     const turnOfRequest: number[] = [];
     const steps: ModelEmulatorStep[] = TURNS.flatMap((turn, turnIndex) =>

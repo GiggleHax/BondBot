@@ -58,6 +58,14 @@ describe.skipIf(!databaseAvailable)("offline Pi product journey", () => {
           },
           response: { type: "text", text: "Saved notes/result.txt." },
         },
+        {
+          // The finish check is on by default: one more request judges the answer.
+          expect(request) {
+            expect(JSON.stringify(request.messages)).toContain("Saved notes/result.txt.");
+            expect(request.tools ?? []).toHaveLength(0);
+          },
+          response: { type: "text", text: JSON.stringify({ verdict: "done" }) },
+        },
       ],
     });
     const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-offline-product-"));
