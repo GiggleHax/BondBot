@@ -3,6 +3,7 @@
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import type { SessionUsage } from "@rakazo/contracts";
+import { flush } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -123,7 +124,7 @@ async function renderUsage(
     );
   });
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await flush();
   });
 }
 
@@ -171,6 +172,12 @@ describe("SessionUsagePopover", () => {
     expect(panel!.textContent).toContain("239");
     expect(panel!.textContent).toContain("78,848 / 0");
     expect(panel!.textContent).toContain("$0.13");
+  });
+
+  it("marks a partial estimate in the compact pill", async () => {
+    await renderUsage(sampleUsage({ costEstimated: true, unpricedCalls: 1 }));
+    const trigger = container.querySelector('[data-testid="session-usage-trigger"]');
+    expect(trigger?.textContent).toContain("~$0.13+");
   });
 
   it("renders token count without a cost separator when the model has no pricing", async () => {

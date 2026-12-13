@@ -115,3 +115,38 @@ describe("compatibleModelMetadata", () => {
     expect(second).toEqual(first);
   });
 });
+
+it("shares one catalog request across models but isolates keys and custom headers", async () => {
+  const fetcher = vi.fn(async () =>
+    Response.json({
+      data: ["first", "second"].map((id) => ({
+        id,
+        context_length: 8192 * fetcher.mock.calls.length,
+      })),
+    }),
+  );
+  const input = {
+    baseUrl: "https://api.venice.ai/api/v1",
+    apiKey: "one",
+    fetcher: fetcher as typeof fetch,
+  };
+  const results = await Promise.all(
+    ["first", "second"].map((modelId) => compatibleModelMetadata({ ...input, modelId })),
+  );
+  expect(results.map((entry) => entry?.details?.contextWindow)).toEqual([8192, 8192]);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  const other = { ...input, modelId: "first", apiKey: "two" };
+  expect((await compatibleModelMetadata(other))?.details?.contextWindow).toBe(16384);
+  expect(
+    (await compatibleModelMetadata({ ...other, headers: { "X-Team": "other" } }))?.details
+      ?.contextWindow,
+  ).toBe(24576);
+});
+
+it("keeps valid output-only rates and rejects blank or overflowing prices", () => {
+  const quote = (completion: string) =>
+    listedModelPricing({ pricing: { prompt: "0", completion } });
+  expect(quote("0.000001")?.output).toBe(1);
+  expect(quote("1e308")).toBeUndefined();
+  expect(listedModelPricing({ pricing: { prompt: "0.000001", completion: " " } })).toBeUndefined();
+});

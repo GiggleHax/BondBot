@@ -125,7 +125,7 @@ export const SessionUsageInputSchema = z.object({
 });
 export type SessionUsageInput = z.infer<typeof SessionUsageInputSchema>;
 
-export const SessionUsagePricingSchema = z.object({
+const SessionUsagePricingSchema = z.object({
   inputPerMillion: z.number().nonnegative(),
   outputPerMillion: z.number().nonnegative(),
   cacheReadPerMillion: z.number().nonnegative(),
@@ -133,7 +133,7 @@ export const SessionUsagePricingSchema = z.object({
 });
 export type SessionUsagePricing = z.infer<typeof SessionUsagePricingSchema>;
 
-export const SessionUsageModelSchema = z.object({
+const SessionUsageModelSchema = z.object({
   provider: z.string(),
   providerName: z.string().nullable(),
   model: z.string(),

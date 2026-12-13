@@ -398,7 +398,8 @@ function MobileHeaderMenu({
                 <ContextRing percent={data.contextPercent} />
                 <span>Session usage</span>
                 <span className="ms-auto text-body-sm text-muted-foreground tabular-nums">
-                  {costText ? `${tokensText} · ${costText}` : tokensText}
+                  {tokensText}
+                  {costText ? <span className="ms-2">{costText}</span> : null}
                 </span>
               </button>
             )}

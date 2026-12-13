@@ -36,7 +36,7 @@ type PromptSendMode = "same" | "fanout";
 
 /** Bulk Send Prompt dialog: sends the same prompt simultaneously, confirming when targeting 5+ bots. */
 export function BulkSendPromptDialog({
-  bots,
+  bots: initialBots,
   rpc,
   voiceTranscribe = true,
   uploadLimits,
@@ -64,7 +64,9 @@ export function BulkSendPromptDialog({
   const [confirming, setConfirming] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [failures, setFailures] = useState<BulkFailure[]>([]);
-  const [remainingBots, setRemainingBots] = useState<BulkBotTarget[]>(bots);
+  // Freeze row order for the lifetime of the dialog, even if the roster refreshes.
+  const [bots] = useState(initialBots);
+  const [remainingBots, setRemainingBots] = useState(bots);
   const [voiceSnap, setVoiceSnap] = useState<DictationSnapshot>(dictation.state);
   const [recordingStartedAt, setRecordingStartedAt] = useState<number | null>(null);
   const [ownsVoice, setOwnsVoice] = useState(false);
@@ -90,13 +92,6 @@ export function BulkSendPromptDialog({
   useEffect(() => dictation.subscribe(setVoiceSnap), []);
 
   useEffect(() => {
-    setFailures([]);
-    setProgress(null);
-    setConfirming(false);
-    setRemainingBots(bots);
-  }, [bots]);
-
-  useEffect(() => {
     return () => {
       autoSubmitOnVoiceRef.current = false;
       if (ownedDictationRef.current) {
@@ -113,11 +108,17 @@ export function BulkSendPromptDialog({
   );
   const fanoutAssignments = useMemo(() => {
     if (parsedFanout.rows.length === 0) return [];
-    return remainingBots.slice(0, parsedFanout.rows.length).map((bot, index) => ({
-      bot,
-      prompt: renderFanoutPrompt(fanoutTemplate, parsedFanout.rows[index]!, bot.name, index),
-    }));
-  }, [fanoutTemplate, parsedFanout.rows, remainingBots]);
+    const targets = new Set(remainingBots);
+    const assignments = [];
+    for (const [index, bot] of bots.entries()) {
+      const row = parsedFanout.rows[index];
+      if (!row) break;
+      if (targets.has(bot)) {
+        assignments.push({ bot, prompt: renderFanoutPrompt(fanoutTemplate, row, bot.name, index) });
+      }
+    }
+    return assignments;
+  }, [bots, fanoutTemplate, parsedFanout.rows, remainingBots]);
   const busy = progress !== null;
   busyRef.current = busy;
   const busyCount = remainingBots.filter((bot) =>
@@ -148,7 +149,10 @@ export function BulkSendPromptDialog({
       setRemainingBots(outcome.failed.map((item) => item.bot));
       return;
     }
-    toast.success(`Dispatched ${outcome.rows.length} personalized task(s).`);
+    const failedCount = outcome.failed.length;
+    const sentCount = outcome.rows.length - failedCount;
+    if (failedCount) toast.error(t`Sent to ${sentCount} bots. Failed to send to ${failedCount}.`);
+    else toast.success(t`Dispatched ${sentCount} personalized task(s).`);
     onClose();
   }, [
     attachments,
@@ -158,6 +162,7 @@ export function BulkSendPromptDialog({
     onOpenBroadcastMatrix,
     rpc,
     staggerMs,
+    t,
     uploadLimits,
   ]);
 
@@ -223,7 +228,7 @@ export function BulkSendPromptDialog({
   };
 
   const startVoiceRecording = () => {
-    if (busy || confirming || voiceActive) return;
+    if (mode !== "same" || busy || confirming || voiceActive) return;
     autoSubmitOnVoiceRef.current = false;
     ownedDictationRef.current = true;
     setOwnsVoice(true);
@@ -310,7 +315,7 @@ export function BulkSendPromptDialog({
                 role="tab"
                 aria-selected={mode === "same"}
                 data-testid="bulk-mode-same"
-                disabled={busy}
+                disabled={busy || voiceActive || failures.length > 0}
                 onClick={() => setMode("same")}
                 className={`rounded-md px-3 py-1 text-label font-medium transition-colors ${
                   mode === "same"
@@ -325,7 +330,7 @@ export function BulkSendPromptDialog({
                 role="tab"
                 aria-selected={mode === "fanout"}
                 data-testid="bulk-mode-fanout"
-                disabled={busy}
+                disabled={busy || voiceActive || failures.length > 0}
                 onClick={() => setMode("fanout")}
                 className={`rounded-md px-3 py-1 text-label font-medium transition-colors ${
                   mode === "fanout"
@@ -433,11 +438,7 @@ export function BulkSendPromptDialog({
           </div>
         ) : null}
 
-        <BulkFailurePanel
-          failures={failures}
-          busy={busy}
-          onRetry={() => void execute(failures.map((item) => item.bot))}
-        />
+        <BulkFailurePanel failures={failures} busy={busy} onRetry={onSubmit} />
 
         <DialogFooter>
           {confirming ? (
@@ -462,7 +463,7 @@ export function BulkSendPromptDialog({
           ) : (
             <div className="flex w-full items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                {isListening ? (
+                {mode === "fanout" ? null : isListening ? (
                   <>
                     <IconTooltip label={t`Discard recording`}>
                       <Button

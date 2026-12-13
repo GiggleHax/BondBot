@@ -189,14 +189,12 @@ export function SessionUsagePopover({
   const count = (value: number) => countFmt.format(value);
 
   const tokensText = `${formatCompactTokens(data.totalTokens)}${data.tokensPartial ? "+" : ""}`;
-  const costText =
-    data.costUsd !== null
-      ? `${data.costEstimated ? "~" : ""}${formatSessionCost(data.costUsd, { compact: true, locale })}`
-      : null;
-  const fullCostText =
-    data.costUsd !== null
-      ? `${data.costEstimated ? "~" : ""}${formatSessionCost(data.costUsd, { locale })}`
-      : "—";
+  const sessionCost = (compact: boolean) =>
+    data.costUsd == null
+      ? null
+      : `${data.costEstimated ? "~" : ""}${formatSessionCost(data.costUsd, { compact, locale })}${data.unpricedCalls > 0 ? "+" : ""}`;
+  const costText = sessionCost(true);
+  const fullCostText = sessionCost(false) ?? "—";
 
   const ariaLabel = costText
     ? t`Session usage: ${tokensText} tokens, ${costText}. Open details.`
@@ -226,14 +224,7 @@ export function SessionUsagePopover({
     >
       <ContextRing percent={data.contextPercent} />
       <span className="font-medium text-foreground">{tokensText}</span>
-      {costText !== null ? (
-        <>
-          <span aria-hidden="true" className="text-muted-foreground">
-            ·
-          </span>
-          <span className="text-muted-foreground">{costText}</span>
-        </>
-      ) : null}
+      {costText !== null ? <span className="text-muted-foreground">{costText}</span> : null}
     </Button>
   );
 
@@ -303,7 +294,7 @@ export function SessionUsagePopover({
           <UsageStat label={t`Model calls`} value={count(data.modelCalls)} />
           <UsageStat
             label={t`Messages`}
-            value={t`${count(data.userMessages)} user · ${count(data.assistantMessages)} bot`}
+            value={t`${count(data.userMessages)} user, ${count(data.assistantMessages)} bot`}
           />
           <UsageStat
             label={t`Context limit`}
@@ -325,7 +316,7 @@ export function SessionUsagePopover({
               <Trans>By model</Trans>
             </div>
             <ul className="space-y-1 text-body-sm tabular-nums">
-              {data.models.map((entry) => (
+              {data.models.map((entry: SessionUsage["models"][number]) => (
                 <li
                   key={`${entry.provider}:${entry.model}`}
                   className="flex items-center justify-between gap-2"
@@ -335,9 +326,11 @@ export function SessionUsagePopover({
                   </span>
                   <span className="shrink-0 text-muted-foreground">
                     {formatCompactTokens(entry.totalTokens)}
-                    {entry.costUsd !== null
-                      ? ` · ${formatSessionCost(entry.costUsd, { compact: true, locale })}`
-                      : ""}
+                    {entry.costUsd !== null ? (
+                      <span className="ms-2">
+                        {formatSessionCost(entry.costUsd, { compact: true, locale })}
+                      </span>
+                    ) : null}
                   </span>
                 </li>
               ))}
@@ -348,12 +341,14 @@ export function SessionUsagePopover({
         {data.pricing || data.costEstimated || data.unpricedCalls > 0 ? (
           <div className="space-y-0.5 border-t border-border pt-2 text-caption text-muted-foreground tabular-nums">
             {data.pricing ? (
-              <div>
-                {formatRatePerMillion(data.pricing.inputPerMillion, locale)}/1M in ·{" "}
-                {formatRatePerMillion(data.pricing.outputPerMillion, locale)}/1M out
-                {data.pricing.cacheReadPerMillion > 0
-                  ? ` · ${formatRatePerMillion(data.pricing.cacheReadPerMillion, locale)}/1M cache`
-                  : ""}
+              <div className="flex flex-wrap gap-x-2">
+                <span>{formatRatePerMillion(data.pricing.inputPerMillion, locale)}/1M in</span>
+                <span>{formatRatePerMillion(data.pricing.outputPerMillion, locale)}/1M out</span>
+                {data.pricing.cacheReadPerMillion > 0 ? (
+                  <span>
+                    {formatRatePerMillion(data.pricing.cacheReadPerMillion, locale)}/1M cache
+                  </span>
+                ) : null}
               </div>
             ) : null}
             {data.costEstimated ? (

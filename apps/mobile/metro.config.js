@@ -9,7 +9,14 @@ process.env.RAKAZO_UPSTREAM_BABEL_TRANSFORMER = config.transformer.babelTransfor
 config.transformer.babelTransformerPath = require.resolve("./metro-transformer");
 config.resolver.sourceExts = [...config.resolver.sourceExts, "po"];
 const defaultResolveRequest = config.resolver.resolveRequest;
-const pinned = new Set(["react", "react/jsx-runtime", "react/jsx-dev-runtime", "react-native"]);
+// Shared packages must read the same active locale as the app.
+const pinned = new Set([
+  "@lingui/core",
+  "react",
+  "react/jsx-runtime",
+  "react/jsx-dev-runtime",
+  "react-native",
+]);
 
 function resolveFromApp(moduleName) {
   return require.resolve(moduleName, { paths: [projectRoot] });

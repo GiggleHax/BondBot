@@ -1,4 +1,5 @@
 import { globSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { lingui } from "@lingui/vite-plugin";
@@ -53,6 +54,13 @@ export default defineConfig({
   plugins: [lingui({ configPath: path.join(root, "lingui.config.ts") })],
   resolve: {
     alias: [
+      // Different peer dependency trees must share the locale activated at app startup.
+      {
+        find: /^@lingui\/core$/,
+        replacement: createRequire(import.meta.url).resolve("@lingui/core", {
+          paths: [path.join(root, "packages/testkit")],
+        }),
+      },
       {
         // The published dist keeps JSX inside .js files, which vite cannot parse;
         // tests load the package's shipped TypeScript source instead.

@@ -95,17 +95,19 @@ function usdPerMillion(value: unknown): number | undefined {
     units <= 0
   )
     return undefined;
-  return (usd / units) * 1_000_000;
+  return perTokenToPerMillion(usd / units);
 }
 
 function perTokenToPerMillion(value: unknown): number | undefined {
-  const num = typeof value === "string" ? Number(value) : value;
-  return typeof num === "number" && Number.isFinite(num) && num >= 0 ? num * 1_000_000 : undefined;
+  const num = typeof value === "string" && value.trim() ? Number(value) : value;
+  if (typeof num !== "number" || num < 0) return undefined;
+  const price = num * 1_000_000;
+  return Number.isFinite(price) ? price : undefined;
 }
 
 function specUsdPerMillion(value: unknown): number | undefined {
   const usd = record(value)?.usd;
-  const num = typeof usd === "string" ? Number(usd) : usd;
+  const num = typeof usd === "string" && usd.trim() ? Number(usd) : usd;
   return typeof num === "number" && Number.isFinite(num) && num >= 0 ? num : undefined;
 }
 
@@ -135,7 +137,7 @@ export function listedModelPricing(
       const tokens = record(tier?.tokens);
       const input = usdPerMillion(tokens?.input);
       const output = usdPerMillion(tokens?.output);
-      if (input !== undefined && input > 0 && output !== undefined) {
+      if (input !== undefined && output !== undefined && (input > 0 || output > 0)) {
         const cache = record(tokens?.cache);
         const write = record(cache?.write);
         return {
@@ -155,7 +157,7 @@ export function listedModelPricing(
   if (pricing) {
     const input = perTokenToPerMillion(pricing.prompt);
     const output = perTokenToPerMillion(pricing.completion);
-    if (input !== undefined && input > 0 && output !== undefined) {
+    if (input !== undefined && output !== undefined && (input > 0 || output > 0)) {
       return {
         input,
         output,

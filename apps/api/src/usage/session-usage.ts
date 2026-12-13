@@ -69,6 +69,37 @@ function compatibleEndpointName(baseUrl: string, fallbackLabel?: string): string
   }
 }
 
+// listPiCatalog returns a stable array until the provider allowlist changes.
+function indexCatalog(catalog: ReturnType<typeof listPiCatalog>) {
+  const providerNames = new Map<string, string>();
+  const modelEntries = new Map<string, (typeof catalog)[number]>();
+  const idsByProvider = new Map<string, string[]>();
+  for (const entry of catalog) {
+    const provider = canonicalPiProviderId(entry.provider);
+    if (!providerNames.has(provider)) providerNames.set(provider, entry.providerName);
+    const key = `${provider}:${entry.id}`;
+    if (!modelEntries.has(key)) modelEntries.set(key, entry);
+    const ids = idsByProvider.get(provider) ?? [];
+    ids.push(entry.id);
+    idsByProvider.set(provider, ids);
+  }
+  return { providerNames, modelEntries, idsByProvider };
+}
+
+const catalogIndexes = new WeakMap<
+  ReturnType<typeof listPiCatalog>,
+  ReturnType<typeof indexCatalog>
+>();
+
+function sessionCatalog() {
+  const catalog = listPiCatalog();
+  const cached = catalogIndexes.get(catalog);
+  if (cached) return cached;
+  const index = indexCatalog(catalog);
+  catalogIndexes.set(catalog, index);
+  return index;
+}
+
 type ActiveModelMeta = {
   provider: string | null;
   providerName: string | null;
@@ -118,13 +149,9 @@ async function resolveActiveBotModelMeta(
     };
   }
 
-  const catalog = listPiCatalog();
-  const catalogEntry = catalog.find(
-    (entry) => canonicalPiProviderId(entry.provider) === provider && entry.id === modelId,
-  );
-  const providerModels = catalog
-    .filter((entry) => canonicalPiProviderId(entry.provider) === provider)
-    .map((entry) => entry.id);
+  const { modelEntries, idsByProvider } = sessionCatalog();
+  const catalogEntry = modelEntries.get(`${provider}:${modelId}`);
+  const providerModels = idsByProvider.get(provider);
 
   let providerName =
     catalogEntry?.providerName ?? modelProviderDefinition(provider)?.displayName ?? provider;
@@ -220,17 +247,11 @@ export async function readSessionUsage(
     ]);
 
   const sessionStartedAt = lastCleared?.createdAt ?? thread.createdAt;
-  const sessionRuns = await deps.prisma.run.findMany({
-    where: {
-      spaceId: actor.spaceId,
-      AND: [
-        conversationRunsWhere(target.threadId),
-        ...(lastCleared ? [{ createdAt: { gte: sessionStartedAt } }] : []),
-      ],
-    },
-    select: { id: true },
-  });
-  const runIds = sessionRuns.map((run) => run.id);
+  const sessionRuns = {
+    spaceId: actor.spaceId,
+    ...conversationRunsWhere(target.threadId),
+    ...(lastCleared ? { createdAt: { gte: sessionStartedAt } } : {}),
+  };
 
   const records = await deps.prisma.usageRecord.findMany({
     where: {
@@ -238,7 +259,7 @@ export async function readSessionUsage(
       fundingSource: "customer",
       createdAt: { gte: sessionStartedAt },
       OR: [
-        ...(runIds.length > 0 ? [{ runId: { in: runIds } }] : []),
+        { run: { is: sessionRuns } },
         { operationId: { startsWith: `compact:${target.threadId}:` } },
       ],
     },
@@ -261,17 +282,7 @@ export async function readSessionUsage(
     },
   });
 
-  const catalog = listPiCatalog();
-  const providerNames = new Map<string, string>();
-  const modelEntries = new Map<string, { label: string; providerName: string }>();
-  for (const entry of catalog) {
-    const canonical = canonicalPiProviderId(entry.provider);
-    if (!providerNames.has(canonical)) providerNames.set(canonical, entry.providerName);
-    const key = `${canonical}:${entry.id}`;
-    if (!modelEntries.has(key)) {
-      modelEntries.set(key, { label: entry.label, providerName: entry.providerName });
-    }
-  }
+  const { providerNames, modelEntries } = sessionCatalog();
 
   let inputTokens = 0;
   let outputTokens = 0;
@@ -353,7 +364,14 @@ export async function readSessionUsage(
     const rateSum = rateInCost + rateOutCost + rateCrCost + rateCwCost;
 
     let callCost: number | null = null;
-    if (row.costUsd != null) {
+    if (
+      (row.costUsd == null || row.costUsd === 0) &&
+      (row.costSource === "free-endpoint" || canonicalProvider === "local")
+    ) {
+      callCost = 0;
+      pricedCalls += 1;
+    } else if (row.costUsd != null) {
+      if (row.costSource?.endsWith("-estimate")) costEstimated = true;
       callCost = row.costUsd;
       totalCostUsd += row.costUsd;
       pricedCalls += 1;
@@ -378,9 +396,6 @@ export async function readSessionUsage(
       outputCostSum += rateOutCost;
       cacheReadCostSum += rateCrCost;
       cacheWriteCostSum += rateCwCost;
-    } else if (row.costSource === "free-endpoint" || canonicalProvider === "local") {
-      callCost = 0;
-      pricedCalls += 1;
     } else {
       unpricedCalls += 1;
       componentsPartial = true;

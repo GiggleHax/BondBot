@@ -257,12 +257,49 @@ describe("readSessionUsage", () => {
     expect(result.totalTokens).toBe(0);
     expect(result.costUsd).toBe(0);
     expect(result.contextPercent).toBe(result.contextWindow ? 0 : null);
-    expect(deps.prisma.run.findMany).toHaveBeenCalledWith(
+    expect(deps.prisma.run.findMany).toHaveBeenCalledTimes(0);
+    expect(deps.prisma.usageRecord.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          AND: expect.arrayContaining([{ createdAt: { gte: clearedAt } }]),
+          OR: expect.arrayContaining([
+            {
+              run: {
+                is: expect.objectContaining({
+                  spaceId: actor.spaceId,
+                  createdAt: { gte: clearedAt },
+                  OR: expect.arrayContaining([{ threadId: "thread-1" }]),
+                }),
+              },
+            },
+          ]),
         }),
       }),
     );
+  });
+});
+
+it("labels stored estimates and does not charge free calls at catalog rates", async () => {
+  const row = {
+    provider: "openai-compatible",
+    model: "sample",
+    inputTokens: 1000,
+    outputTokens: 1000,
+    pricingSnapshot: { input: 1, output: 2 },
+    createdAt: new Date(),
+    operationKind: "answer",
+  };
+  const deps = makeDeps({
+    botModel: { provider: row.provider, modelId: row.model },
+    records: [
+      { ...row, costUsd: 0.003, costSource: "pi-catalog-estimate" },
+      { ...row, costUsd: null, costSource: "free-endpoint" },
+    ],
+  });
+  expect(await readSessionUsage(deps, actor, { botId: "bot-1" })).toMatchObject({
+    costEstimated: true,
+    costUsd: 0.003,
+    unpricedCalls: 0,
+    inputCostUsd: 0.001,
+    outputCostUsd: 0.002,
   });
 });

@@ -23,6 +23,7 @@
       "dependsOn": ["^check", "^generate", "generate"]
     },
     "test": {
+      "env": ["COPY_TEST_DATABASE"],
       "dependsOn": ["^generate"],
       "outputs": ["coverage/**"]
     },

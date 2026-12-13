@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { cancelResponseBody, readBoundedJsonResponse } from "@rakazo/core";
 import type { ListedModelDetails, ListedModelPricing } from "./listed-model-details.js";
 import { listedModelDetails, listedModelPricing } from "./listed-model-details.js";
@@ -13,7 +14,14 @@ export type CompatibleModelCatalogEntry = {
   details?: ListedModelDetails;
 };
 
+type Connection = {
+  baseUrl: string;
+  apiKey?: string;
+  headers?: Record<string, string>;
+};
+
 type CacheBucket = {
+  pending?: Promise<void>;
   expiresAt: number;
   entries: Map<string, CompatibleModelCatalogEntry>;
 };
@@ -32,13 +40,29 @@ function isReservedTestHost(hostname: string): boolean {
   );
 }
 
-/** Populate the in-memory catalog cache from an already-fetched `/models` payload. */
-export function cacheCompatibleModelsPayload(
-  baseUrl: string,
-  payload: unknown,
-  now = Date.now(),
-): Map<string, CompatibleModelCatalogEntry> {
-  const normalized = normalizeOpenAiCompatibleBaseUrl(baseUrl).replace(/\/+$/, "");
+// One catalog per connection. Never keep raw credentials in a cache key.
+function catalogKey(normalized: string, input: Connection): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        normalized,
+        input.apiKey?.trim() ?? "",
+        Object.entries(input.headers ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+      ]),
+    )
+    .digest("hex");
+}
+
+function storeCatalog(key: string, bucket: CacheBucket) {
+  compatibleCatalogCache.delete(key);
+  if (compatibleCatalogCache.size >= 64) {
+    const oldest = compatibleCatalogCache.keys().next();
+    if (!oldest.done) compatibleCatalogCache.delete(oldest.value);
+  }
+  compatibleCatalogCache.set(key, bucket);
+}
+
+function parseCatalog(payload: unknown) {
   const entries = new Map<string, CompatibleModelCatalogEntry>();
   const list =
     payload && typeof payload === "object"
@@ -79,22 +103,28 @@ export function cacheCompatibleModelsPayload(
       }
     }
   }
-  compatibleCatalogCache.set(normalized, {
-    expiresAt: now + COMPATIBLE_PRICING_TTL_MS,
-    entries,
-  });
   return entries;
 }
 
-/** Read and cache per-1M-token pricing and model limits from a compatible provider's `/models` catalog. */
-export async function compatibleModelMetadata(input: {
-  baseUrl: string;
+/** Only publish a completed probe, including every page. */
+export function cacheCompatibleModelsPayload(input: Connection, payload: unknown) {
+  const normalized = normalizeOpenAiCompatibleBaseUrl(input.baseUrl).replace(/\/+$/, "");
+  storeCatalog(catalogKey(normalized, input), {
+    expiresAt: Date.now() + COMPATIBLE_PRICING_TTL_MS,
+    entries: parseCatalog(payload),
+  });
+}
+
+type Lookup = Connection & {
   modelId: string;
-  apiKey?: string;
-  headers?: Record<string, string>;
   fetcher?: typeof fetch;
   allowTestHosts?: boolean;
-}): Promise<CompatibleModelCatalogEntry | undefined> {
+};
+
+/** Concurrent bots share the fetch, then each reads its own model. */
+export async function compatibleModelMetadata(
+  input: Lookup,
+): Promise<CompatibleModelCatalogEntry | undefined> {
   let normalized: string;
   let hostname: string;
   try {
@@ -105,10 +135,26 @@ export async function compatibleModelMetadata(input: {
   }
   const modelId = input.modelId.trim();
   if (!modelId) return undefined;
-  const cached = compatibleCatalogCache.get(normalized);
-  const now = Date.now();
-  if (cached && cached.expiresAt > now) return cached.entries.get(modelId);
+  const key = catalogKey(normalized, input);
+  const cached = compatibleCatalogCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.entries.get(modelId);
   if (!input.allowTestHosts && isReservedTestHost(hostname)) return undefined;
+  const bucket: CacheBucket = cached ?? {
+    expiresAt: 0,
+    entries: new Map<string, CompatibleModelCatalogEntry>(),
+  };
+  if (!bucket.pending) {
+    storeCatalog(key, bucket);
+    bucket.pending = refreshCatalog(normalized, input, bucket).finally(() => {
+      delete bucket.pending;
+    });
+  }
+  await bucket.pending;
+  return bucket.entries.get(modelId);
+}
+
+async function refreshCatalog(normalized: string, input: Lookup, bucket: CacheBucket) {
+  bucket.expiresAt = 0;
   try {
     const requestHeaders: Record<string, string> = { Accept: "application/json", ...input.headers };
     if (input.apiKey?.trim()) requestHeaders.Authorization = `Bearer ${input.apiKey.trim()}`;
@@ -120,22 +166,16 @@ export async function compatibleModelMetadata(input: {
     });
     if (!response.ok) {
       cancelResponseBody(response);
-      compatibleCatalogCache.set(normalized, {
-        expiresAt: now + COMPATIBLE_PRICING_FAILURE_TTL_MS,
-        entries: cached?.entries ?? new Map(),
-      });
-      return cached?.entries.get(modelId);
+    } else {
+      const payload = await readBoundedJsonResponse(response, COMPATIBLE_PRICING_MAX_BYTES);
+      bucket.entries = parseCatalog(payload);
+      bucket.expiresAt = Date.now() + COMPATIBLE_PRICING_TTL_MS;
+      return;
     }
-    const payload = await readBoundedJsonResponse(response, COMPATIBLE_PRICING_MAX_BYTES);
-    const entries = cacheCompatibleModelsPayload(normalized, payload, now);
-    return entries.get(modelId);
   } catch {
-    compatibleCatalogCache.set(normalized, {
-      expiresAt: now + COMPATIBLE_PRICING_FAILURE_TTL_MS,
-      entries: cached?.entries ?? new Map(),
-    });
-    return cached?.entries.get(modelId);
+    // Keep this connection's last known rates during a temporary outage.
   }
+  bucket.expiresAt = Date.now() + COMPATIBLE_PRICING_FAILURE_TTL_MS;
 }
 
 /** Read and cache per-1M-token pricing from a compatible provider's `/models` catalog. */

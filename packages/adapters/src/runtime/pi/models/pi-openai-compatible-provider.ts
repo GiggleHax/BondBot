@@ -742,6 +742,7 @@ async function listOpenAiCompatibleModels(
     });
     const modelsUrl = new URL("models", `${baseUrl.href}/`);
     const ids: string[] = [];
+    const catalog: unknown[] = [];
     const cursors = new Set<string>();
     const { maxModelIds } = modelsProbeLimits(opts?.catalogProbe);
     while (true) {
@@ -762,7 +763,6 @@ async function listOpenAiCompatibleModels(
         );
       }
       const body = await overTransport(readBoundedJson(response, opts));
-      cacheCompatibleModelsPayload(baseUrl.href, body);
       const pageIds = probeModelIds(
         body,
         { ...opts, chatOnly: baseUrl.hostname === "api.deepinfra.com" },
@@ -772,7 +772,12 @@ async function listOpenAiCompatibleModels(
         throw new ConnectionSetupError("Model server returned too many or overly long model ids");
       }
       ids.push(...pageIds);
-      if (input.apiProtocol !== "anthropic-messages" || body.has_more !== true) return ids;
+      for (const entry of Array.isArray(body.data) ? body.data : (body.models ?? []))
+        catalog.push(entry);
+      if (input.apiProtocol !== "anthropic-messages" || body.has_more !== true) {
+        cacheCompatibleModelsPayload(input, { data: catalog });
+        return ids;
+      }
       const cursor = typeof body.last_id === "string" ? body.last_id : "";
       if (
         !cursor.trim() ||

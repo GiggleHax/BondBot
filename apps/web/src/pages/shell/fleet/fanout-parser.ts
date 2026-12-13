@@ -1,3 +1,5 @@
+import type { ThreadMessage } from "@rakazo/contracts";
+
 export type ParsedFanoutTable = {
   headers: string[];
   rows: Array<{ raw: string; cols: string[]; byHeader: Record<string, string> }>;
@@ -105,6 +107,26 @@ export type BroadcastMatrixRow = {
   dispatchedSeq?: number;
   runId?: string;
 };
+
+export function broadcastReply(
+  messages: readonly Pick<ThreadMessage, "role" | "seq" | "runId" | "blocks">[],
+  { runId, dispatchedSeq }: Pick<BroadcastMatrixRow, "runId" | "dispatchedSeq">,
+): string {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    if (msg?.role !== "bot") continue;
+    if (runId && msg.runId !== runId) continue;
+    if (dispatchedSeq !== undefined && msg.seq <= dispatchedSeq) continue;
+    const textParts: string[] = [];
+    for (const block of msg.blocks) {
+      if (block.kind === "text" && typeof block.text === "string" && block.text.trim()) {
+        textParts.push(block.text.trim());
+      }
+    }
+    if (textParts.length > 0) return textParts.join("\n");
+  }
+  return "";
+}
 
 export function broadcastRowsToMarkdown(rows: readonly BroadcastMatrixRow[]): string {
   const escapeCell = (value: string) => value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim();
