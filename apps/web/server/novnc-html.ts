@@ -68,13 +68,23 @@ export function rewrittenNovncHeaders(headers: IncomingHttpHeaders): IncomingHtt
   return { ...rest, "cache-control": "no-store, no-transform" };
 }
 
-let stockClipboardModule: string | undefined;
+let clipboardBridgeSource: string | undefined;
 
-function stockClipboard() {
-  const bridge = readFileSync(
+function clipboardBridge() {
+  clipboardBridgeSource ??= readFileSync(
     new URL("../../../infra/sandboxes/computer/clipboard-bridge.js", import.meta.url),
     "utf8",
   );
+  return clipboardBridgeSource;
+}
+
+/** Rakazo's embed page imports the bridge its computer was built with; give it this one. */
+const EMBED_BRIDGE_IMPORT = /import\s*\{[^}]*\}\s*from\s*["']\.\/clipboard-bridge\.js["'];?/;
+
+let stockClipboardModule: string | undefined;
+
+function stockClipboard() {
+  const bridge = clipboardBridge();
   return `<script type="module">
 import UI from "./app/ui.js";
 ${bridge}
@@ -162,6 +172,21 @@ export function injectNovncStorageShim(
   window.addEventListener("error", (event) => {
     if (/${NOVNC_EXTENSION_ERROR.source}/.test(String(event.filename))) event.stopImmediatePropagation();
   }, true);
+  // This frame has no origin, so it may not write the person's clipboard; the app does it for
+  // what is copied on the computer. Only with control: watching must not change their clipboard.
+  try {
+    const own = window.navigator.clipboard;
+    Object.defineProperty(window.navigator, "clipboard", {
+      configurable: true,
+      value: {
+        readText: own?.readText?.bind(own),
+        writeText(text) {
+          if (!${viewOnly}) window.parent.postMessage({ rakazoClipboard: String(text) }, "*");
+          return Promise.resolve();
+        },
+      },
+    });
+  } catch {}
   // noVNC probes WebCodecs H.264 support while its modules evaluate. On some Android devices
   // VideoDecoder.flush() never returns, so the page never starts. Screens never use H.264.
   try { delete window.VideoDecoder; } catch {}
@@ -355,6 +380,8 @@ export function injectNovncStorageShim(
     stockClipboardModule ??= stockClipboard();
     html = html.replace("</head>", () => stockClipboardModule + "</head>");
   }
+  // Computers keep the bridge their image was built with; give their page this newer one.
+  html = html.replace(EMBED_BRIDGE_IMPORT, () => clipboardBridge());
   return html.includes("<head>")
     ? html.replace("<head>", `<head>${shim}`)
     : html.replace(/<script\b/i, `${shim}<script`);

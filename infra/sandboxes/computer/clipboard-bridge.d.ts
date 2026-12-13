@@ -101,3 +101,7 @@ export function attachHostClipboardPaste(
   },
   options?: { target?: EventTargetLike; accepts?: (event: Event) => boolean },
 ): () => void;
+
+export declare const PASTE_SETTLE_MS: number;
+export declare function toCutText(text: string): string;
+export declare function fromCutText(text: string): string;

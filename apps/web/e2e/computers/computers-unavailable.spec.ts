@@ -73,7 +73,7 @@ test("unavailable computers say so plainly and link setup help", async ({ page }
     "href",
     "https://github.com/elie222/rakazo/blob/main/docs/self-host-sandbox-providers.md",
   );
-  await expect(preview.getByTestId("computer-preview-open")).toHaveCount(0);
+  await expect(page.getByTestId("computer-preview-open")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "computers-unavailable-preview");
 
   await hint.getByRole("button", { name: "Check again" }).click();

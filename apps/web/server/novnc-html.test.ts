@@ -77,6 +77,43 @@ describe("noVNC storage shim gate", () => {
     expect(control).toContain("rakazoScreenFps");
   });
 
+  it("relays what a computer copies to the app only while the person has control", async () => {
+    for (const viewOnly of [false, true]) {
+      const script =
+        injectNovncStorageShim("<head>", { viewOnly }).match(/<script>([\s\S]*)<\/script>/)?.[1] ??
+        "";
+      const posted: unknown[] = [];
+      const window = {
+        navigator: {} as { clipboard?: { writeText(text: string): Promise<void> } },
+        addEventListener() {},
+        parent: { postMessage: (message: unknown) => posted.push(message) },
+      };
+      const document = {
+        documentElement: { classList: { contains: () => false }, getAttribute: () => null },
+        readyState: "loading",
+        addEventListener() {},
+      };
+      new Function("window", "document", script)(window, document);
+      await window.navigator.clipboard?.writeText("copied");
+      expect(posted.filter((message) => "rakazoClipboard" in (message as object))).toEqual(
+        viewOnly ? [] : [{ rakazoClipboard: "copied" }],
+      );
+    }
+  });
+
+  it("gives an embed page the app's clipboard bridge in place of its computer's", () => {
+    const embed = `<head><script type="module">
+      import {
+        attachRemoteClipboardCopy,
+      } from "./clipboard-bridge.js";
+      import RFB from "./core/rfb.js";
+    </script></head>`;
+    const html = injectNovncStorageShim(embed, { viewOnly: true });
+    expect(html).not.toContain('"./clipboard-bridge.js"');
+    expect(html).toContain("export function attachRemoteClipboardCopy");
+    expect(html).toContain('import RFB from "./core/rfb.js";');
+  });
+
   it("adds the clipboard bridge only to the interactive stock viewer", () => {
     const stock = '<head><script type="module" src="app/ui.js"></script></head>';
     const bridge = 'import UI from "./app/ui.js"';

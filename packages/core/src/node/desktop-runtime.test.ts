@@ -349,6 +349,14 @@ describe("shared Linux desktop lifecycle", () => {
       /x11vnc -display [^\n]* -wait 5 -defer 5 /,
     );
     expect(ensureScreenCommand(0, "bot", "view")).not.toMatch(/-wait 5|-defer 5/);
+    // The person in control also gets the clipboard link, and watching does not.
+    expect(interactiveScreenCommand(true, "control")).toContain(
+      "nohup python3 -I /tmp/rakazo/rakazo-clipboard.py :1",
+    );
+    expect(interactiveScreenCommand(false)).toContain("/tmp/rakazo/rakazo-clipboard.py :1( |$)");
+    expect(ensureScreenCommand(0, "bot", "view")).not.toContain(
+      "nohup python3 -I /tmp/rakazo/rakazo-clipboard",
+    );
   });
 
   it("leaves key autorepeat to the process a person types into", () => {

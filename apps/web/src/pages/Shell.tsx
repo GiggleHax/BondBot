@@ -10,6 +10,7 @@ import { useParams } from "react-router-dom";
 import { BondbotUpdateProvider } from "../components/bondbot-update/BondbotUpdateProvider";
 import { PageLoading } from "../components/PageLoading";
 import { authClient } from "../lib/auth/auth";
+import { useScreenClipboard } from "../lib/computers/use-screen-clipboard";
 import { playBotCreateSounds } from "../lib/fx/bot-create-sounds";
 import { PagesProvider, usePagesForChat } from "../lib/pages/pages";
 import { desktopBridge } from "../lib/platform/desktop";
@@ -300,6 +301,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   useBackLayer(Boolean(panel), () => setPanel(null), isMobileSidebar);
   useBackLayer(computerOpen, () => setComputerOpen(false), isMobileSidebar);
   useReportedUiLocale(rpc, bootstrapMe?.locale);
+  useScreenClipboard();
   const dialogs = useShellDialogs();
   const rosterSignals = useSpaceBootstrap({
     roster,
