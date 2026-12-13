@@ -9,6 +9,7 @@ import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { Maximize2, MessageSquare, RefreshCw, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ScreenFpsBadge, useScreenFps } from "../../components/computers/ScreenFpsBadge";
 import { ScreenBackdrop } from "../../components/screen-backdrop/ScreenBackdrop";
 import { screenFrames, screenIframeSandbox } from "../../lib/computers/computer-screen";
 import {
@@ -34,9 +35,6 @@ function useViewportHeight(): number {
   useEventListener(window.visualViewport, "resize", update);
   return height;
 }
-
-const roundButton =
-  "grid size-8 place-items-center rounded-full bg-black/60 text-white ring-1 ring-white/20 active:bg-black/80";
 
 export function DockedScreen({
   bot,
@@ -348,281 +346,327 @@ export function DockedScreen({
     if (event.key === "Escape") setFull(false);
   });
 
+  const { fps, ref: trackedFrameRef } = useScreenFps({
+    active: Boolean(showing),
+    screenUrl: owned.embeddedScreenUrl,
+    externalRef: screenFrameRef,
+  });
+
+  const screenContent = (
+    <>
+      {showing ? (
+        <ScreenBackdrop botColor={bot.color} computer={owned.computer} working={working} />
+      ) : null}
+      {showing ? (
+        <div
+          ref={zoomLayer}
+          data-testid="docked-screen-zoom"
+          data-zoom="1"
+          className="absolute inset-0 origin-top-left"
+        >
+          {screenFrames(screenFrameKey, owned.embeddedScreenUrl as string, owned.heldScreen).map(
+            (frame) => (
+              <iframe
+                key={frame.key}
+                title={frame.held ? undefined : "Bot screen"}
+                aria-hidden={frame.held || undefined}
+                tabIndex={frame.held ? -1 : undefined}
+                ref={frame.held ? undefined : trackedFrameRef}
+                src={frame.url}
+                sandbox={screenIframeSandbox(frame.url)}
+                className={`h-full w-full border-0 [color-scheme:normal] ${frame.held ? "absolute inset-0 z-[2] bg-black" : "relative z-[1] bg-transparent"}`}
+                allow="clipboard-read; clipboard-write"
+                style={{ pointerEvents: frame.held || !controlling ? "none" : "auto" }}
+              />
+            ),
+          )}
+        </div>
+      ) : (
+        <div className="grid h-full place-items-center px-6 text-center text-body text-white/70">
+          <div className="flex flex-col items-center gap-3">
+            <span>
+              {computerScreenError ??
+                computerBooting ??
+                computerPreviewPlaceholder(owned.computer?.state, booting)}
+            </span>
+            {asleep ? (
+              <Button size="sm" variant="secondary" onClick={onWake}>
+                Wake
+              </Button>
+            ) : null}
+            {!asleep && !computerScreenError && !booting && !computerBooting && onRefresh ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                data-testid="docked-screen-refresh-button"
+                disabled={refreshing}
+                onClick={() => void refresh()}
+              >
+                Refresh
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      )}
+      {confirmTakeover ? (
+        <div className="absolute inset-0 z-10 grid place-items-center bg-black/55 px-4">
+          <div
+            role="dialog"
+            aria-label="Take over from the bot"
+            data-testid="docked-screen-takeover"
+            className="w-full max-w-[300px] rounded-2xl border border-white/15 bg-neutral-900 p-4 text-white shadow-xl"
+          >
+            <div className="text-body font-semibold">Bot is working on this screen</div>
+            <div className="mt-1 text-body-sm text-white/70">
+              Taking over pauses it. It can continue when you release.
+            </div>
+            <div className="mt-3 flex gap-2">
+              <Button size="sm" onClick={() => void takeControl()}>
+                Take over
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => setConfirmTakeover(false)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+
+  const statusControls = (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {controlling ? (
+        <div
+          data-testid="docked-screen-control-tag"
+          className="inline-flex items-center gap-2 text-caption font-medium text-foreground"
+        >
+          <span
+            aria-hidden="true"
+            className="size-[7px] rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)]"
+          />
+          <span>You&apos;re in control</span>
+          {onRelease ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              data-testid="docked-screen-release"
+              onClick={() => void onRelease()}
+            >
+              Release
+            </Button>
+          ) : null}
+        </div>
+      ) : taking ? (
+        <span className="text-caption font-medium text-muted-foreground">Taking control…</span>
+      ) : showing && !confirmTakeover && onTakeControl ? (
+        <div data-testid="docked-screen-control-hint">
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            data-testid="docked-screen-take-control"
+            onClick={() => requestControlRef.current()}
+          >
+            {phone ? "Tap" : "Click"} the screen to control
+          </Button>
+        </div>
+      ) : null}
+      {showing ? <ScreenFpsBadge fps={fps} /> : null}
+    </div>
+  );
+
+  if (full) {
+    return (
+      <div
+        data-testid="docked-screen"
+        className="fixed inset-0 z-[80] flex flex-col bg-background"
+        style={{
+          paddingTop: "env(safe-area-inset-top)",
+          paddingBottom: "env(safe-area-inset-bottom)",
+        }}
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              data-testid="docked-screen-chat"
+              onClick={() => setFull(false)}
+            >
+              <MessageSquare className="size-4" aria-hidden="true" />
+              Chat
+            </Button>
+            {statusControls}
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {zoomed ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                aria-label="Reset zoom"
+                data-testid="docked-screen-zoom-reset"
+                onClick={() => applyZoom(1, 0, 0)}
+              >
+                1×
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Close screen"
+              data-testid="docked-screen-close"
+              onClick={onClose}
+            >
+              <X className="size-4" aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+        <div
+          ref={attachView}
+          data-testid="docked-screen-view"
+          data-full=""
+          data-control-ring={controlling ? "" : undefined}
+          onPointerDown={onZoomDown}
+          onPointerMove={onZoomMove}
+          onPointerUp={onZoomUp}
+          onPointerCancel={onZoomUp}
+          className={`relative min-h-0 flex-1 overflow-hidden bg-black ${
+            controlling ? "border-2 border-emerald-400/80" : ""
+          }`}
+          style={{ touchAction: "none" }}
+        >
+          {screenContent}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       data-testid="docked-screen"
-      className={`relative shrink-0 bg-background ${full ? "z-[80]" : "z-[5]"}`}
-      style={{ marginTop: HEADER_OFFSET, height: height + DIVIDER_HEIGHT }}
+      className="relative z-[5] flex shrink-0 flex-col bg-background"
+      style={{ marginTop: HEADER_OFFSET }}
     >
-      <div
-        ref={attachView}
-        data-testid="docked-screen-view"
-        data-full={full ? "" : undefined}
-        onPointerDown={onZoomDown}
-        onPointerMove={onZoomMove}
-        onPointerUp={onZoomUp}
-        onPointerCancel={onZoomUp}
-        className={
-          full
-            ? "fixed inset-0 z-[70] bg-black"
-            : "absolute inset-x-2 top-0 overflow-hidden rounded-xl bg-black"
-        }
-        style={{
-          touchAction: "none",
-          ...(full ? { paddingTop: "env(safe-area-inset-top)" } : { height }),
-        }}
-      >
-        {showing ? (
-          <ScreenBackdrop botColor={bot.color} computer={owned.computer} working={working} />
-        ) : null}
-        {showing ? (
-          <div
-            ref={zoomLayer}
-            data-testid="docked-screen-zoom"
-            data-zoom="1"
-            className="absolute inset-0 origin-top-left"
-          >
-            {screenFrames(screenFrameKey, owned.embeddedScreenUrl as string, owned.heldScreen).map(
-              (frame) => (
-                <iframe
-                  key={frame.key}
-                  title={frame.held ? undefined : "Bot screen"}
-                  aria-hidden={frame.held || undefined}
-                  tabIndex={frame.held ? -1 : undefined}
-                  ref={frame.held ? undefined : screenFrameRef}
-                  src={frame.url}
-                  sandbox={screenIframeSandbox(frame.url)}
-                  className={`h-full w-full border-0 [color-scheme:normal] ${frame.held ? "absolute inset-0 z-[2] bg-black" : "relative z-[1] bg-transparent"}`}
-                  allow="clipboard-read; clipboard-write"
-                  style={{ pointerEvents: frame.held || !controlling ? "none" : "auto" }}
-                />
-              ),
-            )}
-          </div>
-        ) : (
-          <div className="grid h-full place-items-center px-6 text-center text-body text-white/70">
-            <div className="flex flex-col items-center gap-3">
-              <span>
-                {computerScreenError ??
-                  computerBooting ??
-                  computerPreviewPlaceholder(owned.computer?.state, booting)}
-              </span>
-              {asleep ? (
-                <Button size="sm" variant="secondary" onClick={onWake}>
-                  Wake
-                </Button>
-              ) : null}
-              {!asleep && !computerScreenError && !booting && !computerBooting && onRefresh ? (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  data-testid="docked-screen-refresh-button"
-                  disabled={refreshing}
-                  onClick={() => void refresh()}
-                >
-                  Refresh
-                </Button>
-              ) : null}
-            </div>
-          </div>
-        )}
+      <div className="relative mx-2">
+        <div
+          ref={attachView}
+          data-testid="docked-screen-view"
+          onPointerDown={onZoomDown}
+          onPointerMove={onZoomMove}
+          onPointerUp={onZoomUp}
+          onPointerCancel={onZoomUp}
+          className="relative overflow-hidden rounded-xl bg-black"
+          style={{ touchAction: "none", height }}
+        >
+          {screenContent}
+        </div>
         {controlling ? (
           <div
             aria-hidden="true"
             data-testid="docked-screen-control-ring"
-            className="pointer-events-none absolute inset-0 z-[5] rounded-[inherit] ring-2 ring-inset ring-emerald-400/80"
+            className="pointer-events-none absolute -inset-[2px] rounded-[14px] ring-2 ring-emerald-400/80"
           />
         ) : null}
-        {showing && !controlling && !taking && !confirmTakeover && onTakeControl ? (
-          <div
-            data-testid="docked-screen-control-hint"
-            className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center"
-            style={full ? { bottom: 88 } : undefined}
-          >
-            {/* off-scale: overlay caption on the computer screen. */}
-            <button
-              type="button"
-              data-testid="docked-screen-take-control"
-              onClick={() => requestControlRef.current()}
-              className="pointer-events-auto rounded-full bg-black/60 px-3 py-1 text-caption text-white ring-1 ring-white/20 hover:bg-black/75 active:bg-black/85"
-            >
-              {phone ? "Tap" : "Click"} the screen to control
-            </button>
-          </div>
-        ) : null}
-        {taking ? (
-          <div
-            className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center"
-            style={full ? { bottom: 88 } : undefined}
-          >
-            {/* off-scale: overlay caption on the computer screen. */}
-            <span className="rounded-full bg-black/60 px-3 py-1 text-caption text-white ring-1 ring-white/20">
-              Taking control…
-            </span>
-          </div>
-        ) : null}
-        {controlling ? (
-          <div
-            data-testid="docked-screen-control-tag"
-            // off-scale: overlay tag on the computer screen.
-            className={`absolute flex items-center gap-2 rounded-full bg-black/65 py-1 pe-1 ps-3 text-caption text-white ring-1 ring-white/20 ${full ? "start-1/2 -translate-x-1/2" : "start-2"}`}
-            style={full ? { top: "calc(env(safe-area-inset-top) + 12px)" } : { bottom: 8 }}
-          >
-            <span
-              aria-hidden="true"
-              className="size-[7px] rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)]"
-            />
-            You're in control
-            <button
-              type="button"
-              data-testid="docked-screen-release"
-              onClick={() => void onRelease?.()}
-              className="rounded-full bg-white/20 px-2.5 py-0.5 font-semibold active:bg-white/30"
-            >
-              Release
-            </button>
-          </div>
-        ) : null}
-        {confirmTakeover ? (
-          <div className="absolute inset-0 z-10 grid place-items-center bg-black/55 px-4">
-            <div
-              role="dialog"
-              aria-label="Take over from the bot"
-              data-testid="docked-screen-takeover"
-              className="w-full max-w-[300px] rounded-2xl border border-white/15 bg-neutral-900 p-4 text-white shadow-xl"
-            >
-              <div className="text-body font-semibold">Bot is working on this screen</div>
-              <div className="mt-1 text-body-sm text-white/70">
-                Taking over pauses it. It can continue when you release.
-              </div>
-              <div className="mt-3 flex gap-2">
-                <Button size="sm" onClick={() => void takeControl()}>
-                  Take over
-                </Button>
-                <Button size="sm" variant="secondary" onClick={() => setConfirmTakeover(false)}>
-                  Cancel
-                </Button>
-              </div>
-            </div>
-          </div>
-        ) : null}
-        {zoomed ? (
-          <button
-            type="button"
-            aria-label="Reset zoom"
-            data-testid="docked-screen-zoom-reset"
-            onClick={() => applyZoom(1, 0, 0)}
-            // off-scale: overlay control on the computer screen.
-            className={`${roundButton} absolute start-3 top-3 text-caption font-semibold`}
-            style={full ? { marginTop: "env(safe-area-inset-top)" } : undefined}
-          >
-            1×
-          </button>
-        ) : null}
-        {full ? (
-          <>
-            <button
-              type="button"
-              aria-label="Close screen"
-              data-testid="docked-screen-close"
-              onClick={onClose}
-              className={`${roundButton} absolute end-3 top-3`}
-              style={{ marginTop: "env(safe-area-inset-top)" }}
-            >
-              <X className="size-4" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              data-testid="docked-screen-chat"
-              onClick={() => setFull(false)}
-              className="absolute bottom-6 start-4 flex h-10 items-center gap-2 rounded-full bg-white/15 px-4 text-body font-semibold text-white ring-1 ring-white/20 active:bg-white/25"
-            >
-              <MessageSquare className="size-[18px]" aria-hidden="true" />
-              Chat
-            </button>
-          </>
-        ) : (
-          // Below the chat's find bar while it is open, which would cover them.
-          <div className="absolute end-2 top-2 flex gap-2 in-data-finding:top-11">
-            {onRefresh ? (
-              <button
-                type="button"
-                aria-label="Refresh screen"
-                data-testid="docked-screen-refresh"
-                disabled={refreshing}
-                onClick={() => void refresh()}
-                className={roundButton}
-              >
-                <RefreshCw
-                  className={`size-4${refreshing ? " animate-spin motion-reduce:animate-none" : ""}`}
-                  aria-hidden="true"
-                />
-              </button>
-            ) : null}
-            <button
-              type="button"
-              aria-label="Full screen"
-              data-testid="docked-screen-full"
-              onClick={() => {
-                if (!phone && onOpenFullWindow) return onOpenFullWindow();
-                setFull(true);
-                requestControl();
-              }}
-              className={roundButton}
-            >
-              <Maximize2 className="size-4" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="Close screen"
-              data-testid="docked-screen-close"
-              onClick={onClose}
-              className={roundButton}
-            >
-              <X className="size-4" aria-hidden="true" />
-            </button>
-          </div>
-        )}
       </div>
-      {full ? null : (
-        // biome-ignore lint/a11y/useSemanticElements: a draggable divider is a custom separator.
-        <div
-          role="separator"
-          aria-orientation="horizontal"
-          aria-label="Resize screen"
-          aria-valuemin={0}
-          aria-valuenow={height}
-          tabIndex={0}
-          data-testid="docked-screen-divider"
-          className="absolute inset-x-0 flex cursor-row-resize items-center justify-center [touch-action:none]"
-          style={{ top: height, height: DIVIDER_HEIGHT }}
-          onPointerDown={(event) => {
-            event.currentTarget.setPointerCapture(event.pointerId);
-            drag.current = { startY: event.clientY, startHeight: height };
-          }}
-          onPointerMove={(event) => {
-            if (!drag.current) return;
-            setHeight(drag.current.startHeight + (event.clientY - drag.current.startY));
-          }}
-          onPointerUp={() => {
-            drag.current = null;
-            saveHeight();
-          }}
-          onPointerCancel={() => {
-            drag.current = null;
-            saveHeight();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowUp") setHeight(height - 20);
-            else if (event.key === "ArrowDown") setHeight(height + 20);
-            else return;
-            event.preventDefault();
-          }}
-          onKeyUp={saveHeight}
-        >
-          <span aria-hidden="true" className="h-1.5 w-12 rounded-full bg-foreground/25" />
+      <div className="mx-2 mt-1.5 flex flex-wrap items-center justify-between gap-2">
+        {statusControls}
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {zoomed ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              aria-label="Reset zoom"
+              data-testid="docked-screen-zoom-reset"
+              onClick={() => applyZoom(1, 0, 0)}
+            >
+              1×
+            </Button>
+          ) : null}
+          {onRefresh ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Refresh screen"
+              data-testid="docked-screen-refresh"
+              disabled={refreshing}
+              onClick={() => void refresh()}
+            >
+              <RefreshCw
+                className={`size-3.5${refreshing ? " animate-spin motion-reduce:animate-none" : ""}`}
+                aria-hidden="true"
+              />
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Full screen"
+            data-testid="docked-screen-full"
+            onClick={() => {
+              if (!phone && onOpenFullWindow) return onOpenFullWindow();
+              setFull(true);
+              requestControl();
+            }}
+          >
+            <Maximize2 className="size-3.5" aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Close screen"
+            data-testid="docked-screen-close"
+            onClick={onClose}
+          >
+            <X className="size-3.5" aria-hidden="true" />
+          </Button>
         </div>
-      )}
+      </div>
+      {/* biome-ignore lint/a11y/useSemanticElements: a draggable divider is a custom separator. */}
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize screen"
+        aria-valuemin={0}
+        aria-valuenow={height}
+        tabIndex={0}
+        data-testid="docked-screen-divider"
+        className="flex cursor-row-resize items-center justify-center [touch-action:none]"
+        style={{ height: DIVIDER_HEIGHT }}
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = { startY: event.clientY, startHeight: height };
+        }}
+        onPointerMove={(event) => {
+          if (!drag.current) return;
+          setHeight(drag.current.startHeight + (event.clientY - drag.current.startY));
+        }}
+        onPointerUp={() => {
+          drag.current = null;
+          saveHeight();
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+          saveHeight();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowUp") setHeight(height - 20);
+          else if (event.key === "ArrowDown") setHeight(height + 20);
+          else return;
+          event.preventDefault();
+        }}
+        onKeyUp={saveHeight}
+      >
+        <span aria-hidden="true" className="h-1.5 w-12 rounded-full bg-foreground/25" />
+      </div>
     </div>
   );
 }

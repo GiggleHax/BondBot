@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { listedModelDetails } from "./listed-model-details.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  clearCompatibleModelPricingCache,
+  compatibleModelMetadata,
+} from "./compatible-model-pricing.js";
+import { listedModelDetails, listedModelPricing } from "./listed-model-details.js";
+
+afterEach(() => {
+  clearCompatibleModelPricingCache();
+});
 
 describe("listedModelDetails", () => {
   it("reads capabilities and token limits from an Anthropic-style list", () => {
@@ -33,5 +41,77 @@ describe("listedModelDetails", () => {
         capabilities: { image_input: { supported: true } },
       }),
     ).toEqual({ contextWindow: 8_000, images: true });
+  });
+
+  it("reads context limit and capabilities from a Venice-style model_spec", () => {
+    expect(
+      listedModelDetails({
+        id: "deepseek-v4.1-flash",
+        model_spec: {
+          availableContextTokens: 1_000_000,
+          capabilities: { supportsVision: true, supportsReasoning: true },
+        },
+      }),
+    ).toEqual({ contextWindow: 1_000_000, images: true, reasoning: true });
+  });
+});
+
+describe("listedModelPricing", () => {
+  it("reads USD per-1M-token rates from Venice-style model_spec.pricing", () => {
+    expect(
+      listedModelPricing({
+        id: "llama-3.2-3b",
+        model_spec: {
+          pricing: {
+            input: { usd: 0.15 },
+            output: { usd: 0.6 },
+            cache_input: { usd: 0.015 },
+            cache_write: { usd: 0.18 },
+          },
+        },
+      }),
+    ).toEqual({ input: 0.15, output: 0.6, cacheRead: 0.015, cacheWrite: 0.18 });
+  });
+});
+
+describe("compatibleModelMetadata", () => {
+  it("fetches and caches compatible pricing and context window from /models", async () => {
+    const fetcher = vi.fn(async () =>
+      Response.json({
+        data: [
+          {
+            id: "venice-uncensored",
+            model_spec: {
+              availableContextTokens: 131_072,
+              pricing: {
+                input: { usd: 0.2 },
+                output: { usd: 0.9 },
+                cache_input: { usd: 0.05 },
+              },
+            },
+          },
+        ],
+      }),
+    );
+
+    const first = await compatibleModelMetadata({
+      baseUrl: "https://api.venice.ai/api/v1",
+      modelId: "venice-uncensored",
+      apiKey: "fake-key",
+      fetcher: fetcher as unknown as typeof fetch,
+    });
+    const second = await compatibleModelMetadata({
+      baseUrl: "https://api.venice.ai/api/v1",
+      modelId: "venice-uncensored",
+      apiKey: "fake-key",
+      fetcher: fetcher as unknown as typeof fetch,
+    });
+
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(first).toEqual({
+      details: { contextWindow: 131_072 },
+      pricing: { input: 0.2, output: 0.9, cacheRead: 0.05, cacheWrite: 0 },
+    });
+    expect(second).toEqual(first);
   });
 });

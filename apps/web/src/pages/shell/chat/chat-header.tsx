@@ -25,6 +25,7 @@ import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control
 import { ShowSidebarButton } from "../sidebar/show-sidebar-button";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { MessagePinsMenu } from "./message-pins";
+import { ContextRing, SessionUsagePopover } from "./session-usage-control";
 
 const MeetingsDialog = lazy(() => import("../meetings/meetings-dialog"));
 
@@ -74,6 +75,10 @@ export function ChatHeader({
   const [inviteOpen, setInviteOpen] = useState(false);
   const macChrome = windowChromeKind(desktopBridge()) === "darwin";
   const connectionBarsEnabled = bondbotFeatures.connectionBars.use();
+  const sessionUsageEnabled = bondbotFeatures.sessionUsage.use();
+  const modelSignature = active
+    ? `${active.modelProvider ?? ""}:${active.modelId ?? ""}:${active.modelCredentialId ?? ""}`
+    : "";
   const asleepId = useId();
   const asleep =
     !inGroup &&
@@ -166,6 +171,9 @@ export function ChatHeader({
             {asleep ? <AsleepMoon /> : null}
           </Button>
         ) : null}
+        {sessionUsageEnabled && !inGroup && active ? (
+          <SessionUsagePopover botId={active.id} modelSignature={modelSignature} />
+        ) : null}
       </div>
       <div className="flex items-center justify-self-end gap-2">
         {connectionBarsEnabled ? <ConnectionBars /> : null}
@@ -173,6 +181,8 @@ export function ChatHeader({
           inGroup={inGroup}
           active={active}
           vpn={vpn}
+          sessionUsageEnabled={sessionUsageEnabled}
+          modelSignature={modelSignature}
           onToggleMultiview={onToggleMultiview}
           screenDocked={screenDocked}
           onToggleScreenDock={onToggleScreenDock}
@@ -312,6 +322,8 @@ function MobileHeaderMenu({
   inGroup,
   active,
   vpn,
+  sessionUsageEnabled,
+  modelSignature,
   onToggleMultiview,
   screenDocked,
   onToggleScreenDock,
@@ -325,6 +337,8 @@ function MobileHeaderMenu({
   inGroup: boolean;
   active: Bot | undefined;
   vpn?: ComputerVpnController;
+  sessionUsageEnabled: boolean;
+  modelSignature: string;
   onToggleMultiview?: () => void;
   screenDocked: boolean;
   onToggleScreenDock?: () => void;
@@ -371,6 +385,23 @@ function MobileHeaderMenu({
                 VPN
               </button>
             }
+          />
+        ) : null}
+        {sessionUsageEnabled && !inGroup && active ? (
+          <SessionUsagePopover
+            botId={active.id}
+            modelSignature={modelSignature}
+            side="left"
+            align="start"
+            trigger={({ data, tokensText, costText }) => (
+              <button type="button" className={row}>
+                <ContextRing percent={data.contextPercent} />
+                <span>Session usage</span>
+                <span className="ms-auto text-body-sm text-muted-foreground tabular-nums">
+                  {costText ? `${tokensText} · ${costText}` : tokensText}
+                </span>
+              </button>
+            )}
           />
         ) : null}
         {onToggleMultiview ? (

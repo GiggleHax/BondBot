@@ -90,6 +90,11 @@ const FEATURE_GROUPS: readonly { title: string; switches: readonly FeatureSwitch
         "Connection bars",
         "Signal bars and latency in the chat header.",
       ),
+      flagSwitch(
+        "sessionUsage",
+        "Session usage",
+        "Token count and estimated cost beside the bot's name.",
+      ),
       flagSwitch("hostStats", "Server stats", "CPU, RAM and ping at the bottom of the sidebar."),
       flagSwitch(
         "connectAppsButton",

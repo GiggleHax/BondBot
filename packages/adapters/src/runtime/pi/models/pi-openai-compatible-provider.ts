@@ -29,6 +29,7 @@ import { isAbortError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { Agent } from "undici";
+import { cacheCompatibleModelsPayload } from "../../../models/endpoints/compatible-model-pricing.js";
 import type { ListedModelDetails } from "../../../models/endpoints/listed-model-details.js";
 import { listedModelDetails } from "../../../models/endpoints/listed-model-details.js";
 import type { OpenAiCompatibleUrlPolicy } from "../../../models/endpoints/openai-compatible-url.js";
@@ -761,6 +762,7 @@ async function listOpenAiCompatibleModels(
         );
       }
       const body = await overTransport(readBoundedJson(response, opts));
+      cacheCompatibleModelsPayload(baseUrl.href, body);
       const pageIds = probeModelIds(
         body,
         { ...opts, chatOnly: baseUrl.hostname === "api.deepinfra.com" },

@@ -28,17 +28,29 @@ function listed(values: unknown, name: string): boolean | undefined {
   return Array.isArray(values) ? values.includes(name) : undefined;
 }
 
+function booleanFlag(value: unknown): boolean | undefined {
+  return typeof value === "boolean" ? value : undefined;
+}
+
 /**
  * Reads the fields model lists commonly carry: the capabilities and token limits of the
- * Anthropic-style list, and the modalities and parameters of the OpenRouter-style one. Limits
- * out of range are left out, so the model falls back to its defaults for them.
+ * Anthropic-style list, the modalities and parameters of the OpenRouter-style one, and
+ * Venice-style `model_spec` limits and capabilities. Limits out of range are left out, so
+ * the model falls back to its defaults for them.
  */
 export function listedModelDetails(entry: unknown): ListedModelDetails {
   const model = record(entry);
   if (!model) return {};
   const capabilities = record(model.capabilities);
+  const modelSpec = record(model.model_spec);
+  const specCapabilities = record(modelSpec?.capabilities);
   const details: ListedModelDetails = {
-    contextWindow: tokens(model.max_input_tokens, model.context_length, model.context_window),
+    contextWindow: tokens(
+      model.max_input_tokens,
+      model.context_length,
+      model.context_window,
+      modelSpec?.availableContextTokens,
+    ),
     maxTokens: tokens(
       model.max_tokens,
       model.max_output_tokens,
@@ -46,8 +58,12 @@ export function listedModelDetails(entry: unknown): ListedModelDetails {
     ),
     images:
       supported(capabilities?.image_input) ??
-      listed(record(model.architecture)?.input_modalities, "image"),
-    reasoning: supported(capabilities?.thinking) ?? listed(model.supported_parameters, "reasoning"),
+      listed(record(model.architecture)?.input_modalities, "image") ??
+      booleanFlag(specCapabilities?.supportsVision),
+    reasoning:
+      supported(capabilities?.thinking) ??
+      listed(model.supported_parameters, "reasoning") ??
+      booleanFlag(specCapabilities?.supportsReasoning),
   };
   // An output limit that leaves no room for input says nothing reliable; the window still does.
   if (!modelOutputLeavesInputRoom(details.maxTokens, details.contextWindow))
@@ -87,10 +103,17 @@ function perTokenToPerMillion(value: unknown): number | undefined {
   return typeof num === "number" && Number.isFinite(num) && num >= 0 ? num * 1_000_000 : undefined;
 }
 
+function specUsdPerMillion(value: unknown): number | undefined {
+  const usd = record(value)?.usd;
+  const num = typeof usd === "string" ? Number(usd) : usd;
+  return typeof num === "number" && Number.isFinite(num) && num >= 0 ? num : undefined;
+}
+
 /**
  * Reads per-1M-token USD pricing from standard `/v1/models` entries:
  * - Concentrate-style `providers.<slug>.pricing[].tokens.{input,output,cache}`
  * - OpenRouter-style `pricing.{prompt,completion,input_cache_read,input_cache_write}`
+ * - Venice-style `model_spec.pricing.{input,output,cache_input,cache_write}.usd`
  */
 export function listedModelPricing(
   entry: unknown,
@@ -138,6 +161,22 @@ export function listedModelPricing(
         output,
         cacheRead: perTokenToPerMillion(pricing.input_cache_read) ?? 0,
         cacheWrite: perTokenToPerMillion(pricing.input_cache_write) ?? 0,
+      };
+    }
+  }
+  const specPricing = record(record(model.model_spec)?.pricing);
+  if (specPricing) {
+    const input = specUsdPerMillion(specPricing.input);
+    const output = specUsdPerMillion(specPricing.output);
+    if (input !== undefined && output !== undefined && (input > 0 || output > 0)) {
+      return {
+        input,
+        output,
+        cacheRead: specUsdPerMillion(specPricing.cache_input) ?? 0,
+        cacheWrite:
+          specUsdPerMillion(specPricing.cache_write) ??
+          specUsdPerMillion(specPricing.cache_output) ??
+          0,
       };
     }
   }

@@ -37,6 +37,7 @@ import {
   cloudflareModelConfigMessage,
   cloudflareProviderEnv,
 } from "../../models/endpoints/cloudflare-ai-gateway.js";
+import { compatibleModelPricing } from "../../models/endpoints/compatible-model-pricing.js";
 import { assertAllowedOpenAiCompatibleUrl } from "../../models/endpoints/openai-compatible-url.js";
 import {
   kickModelCredentialRefresh,
@@ -79,6 +80,7 @@ import {
   isRetiredModelCredentialError,
   RetiredModelCredentialError,
 } from "../../runtime/pi/models/pi-oauth.js";
+import { createOpenAiCompatibleFetch } from "../../runtime/pi/models/pi-openai-compatible-provider.js";
 import type { FleetPrepareDeps } from "../../tools/fleet-tools.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 
@@ -495,10 +497,25 @@ async function resolveModelKeyMaterial(
       assertCompatibleModelEnabled(credential, resolved.secret, modelId);
       const oauth = resolved.secret.kind === "oauth" ? resolved.secret.credential : undefined;
       const fields = storedModelRunFields(deps, resolved.secret, provider, modelId, credential);
+      const compatibleCost =
+        resolved.secret.kind === "openai_compatible" && fields.baseUrl
+          ? await compatibleModelPricing(
+              fields.baseUrl,
+              modelId,
+              resolved.apiKey,
+              fields.headers,
+              createOpenAiCompatibleFetch(undefined, undefined, {
+                allowPrivate: fields.allowPrivateEndpoint,
+                allowPublic: true,
+                headers: fields.headers,
+              }),
+            )
+          : undefined;
       // The live catalog can describe models absent from the bundled catalog.
       return {
         ...fields,
         apiKey: resolved.apiKey,
+        ...(compatibleCost ? { cost: compatibleCost } : {}),
         contextWindow: fields.contextWindow ?? liveCodex?.contextWindow,
         reasoning: liveCodex?.reasoningEfforts.length ? true : fields.reasoning,
         thinkingLevel: savedThinkingLevel(
