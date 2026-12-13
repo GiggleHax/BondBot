@@ -405,8 +405,8 @@ class AgentBrowser:
             if not isinstance(item, dict):
                 raise AbError("agent-browser gave no answer", index)
             data = item.get("result") if isinstance(item.get("result"), dict) else {}
-            # Only ever the browser on the screen: a page agent-browser opened itself is not the bot's.
-            if (data.get("lifecycle") or {}).get("launched") is True:
+            # v0.45 also reports a fresh CDP attachment as a launch. Check that it reached this screen.
+            if (data.get("lifecycle") or {}).get("launched") is True and not self.attached_to_screen():
                 raise RuntimeError("Page browser is not attached to this computer's Chrome.")
             if not item.get("success"):
                 if bail:
@@ -417,6 +417,17 @@ class AgentBrowser:
         if len(results) < len(commands):
             raise AbError("agent-browser stopped early", len(results))
         return results
+
+    def attached_to_screen(self) -> bool:
+        try:
+            proc = subprocess.run(
+                [AGENT_BROWSER, "get", "cdp-url", "--json"], capture_output=True, text=True,
+                env=self.env, cwd=self.home, timeout=left(self.deadline, 1.0))
+            result = json.loads(proc.stdout)
+            return (result.get("success") is True
+                    and (result.get("data") or {}).get("cdpUrl") == discover_ws_url(self.port))
+        except (AttributeError, OSError, RuntimeError, subprocess.SubprocessError, ValueError):
+            return False
 
     def session_tab(self) -> str | None:
         """The tab the session reads now; it also follows tabs opened while it was attached."""
