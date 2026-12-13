@@ -3,6 +3,10 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.33.1 / 1.35.1 (2026-12-13)  Copy and Paste on Bot Computers
+
+- **Copy and paste on a bot's computer**: while you have control, text copied there lands on your clipboard, and pasting works, including text in other scripts.
+
 ## v0.33.0 / 1.35.0 (2026-12-13)  Session Usage, Computer Restart Recovery & Safer Updates
 
 - **Session usage**: the chat header shows the tokens and cost of the current session, with a breakdown by model. `~` marks an estimate and `+` means some calls had no price.

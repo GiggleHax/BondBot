@@ -412,7 +412,8 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   page.on("requestfailed", (request) => {
     // Leaving a page closes its live streams and can cancel a voice status read the shell starts again.
     // Refetching can replace in-flight account and skill reads, and the message box's model
-    // picker (on by default in BondBot) re-reads models the same way.
+    // picker (on by default in BondBot) re-reads models the same way, and a new usage record
+    // replaces an in-flight read of the chat header's session usage.
     const pathname = new URL(request.url()).pathname;
     if (
       (pathname === "/rpc/notifications/subscribe" ||
@@ -421,7 +422,8 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
         pathname === "/rpc/agentSkills/list" ||
         pathname === "/rpc/voice/status" ||
         pathname === "/rpc/models/list" ||
-        pathname === "/rpc/models/credentials") &&
+        pathname === "/rpc/models/credentials" ||
+        pathname === "/rpc/usage/session") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
     )
       return;

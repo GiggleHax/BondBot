@@ -7,6 +7,7 @@ import {
   attachMobilePaste,
   attachRemoteClipboardCopy,
   clipboardTextFromPaste,
+  fromCutText,
   isPasteChord,
   pasteHostText,
   readHostClipboardText,
@@ -106,8 +107,13 @@ describe("host clipboard paste bridge", () => {
         keys.push([keysym, code, down]);
       },
     };
+    vi.useFakeTimers();
     expect(pasteHostText(rfb, "agent-password")).toBe(true);
     expect(rfb.clipboardPasteFrom).toHaveBeenCalledWith("agent-password");
+    // The paste chord waits for the computer to take the text.
+    expect(keys.at(-1)?.[2]).toBe(false);
+    vi.runAllTimers();
+    vi.useRealTimers();
     expect(keys[0]).toEqual([0xffe3, "ControlLeft", false]);
     expect(keys).toContainEqual([0xffe9, "AltLeft", false]);
     expect(keys.at(-4)).toEqual([0xffe3, "ControlLeft", true]);
@@ -197,6 +203,16 @@ describe("host clipboard paste bridge", () => {
     expect(pasteStop).toHaveBeenCalledOnce();
     expect(rfb.clipboardPasteFrom).toHaveBeenCalledWith("from-host");
     expect(rfb.sendKey).toHaveBeenCalled();
+    // Text outside Latin-1 crosses the byte-per-character clipboard as UTF-8, and comes back.
+    paste?.({
+      clipboardData: { getData: () => "สวัสดี café" },
+      preventDefault,
+      stopPropagation: pasteStop,
+    });
+    const sent = rfb.clipboardPasteFrom.mock.calls.at(-1)?.[0] as string;
+    expect([...sent].every((character) => character.charCodeAt(0) <= 0xff)).toBe(true);
+    expect(fromCutText(sent)).toBe("สวัสดี café");
+    expect(fromCutText("caf\u00e9")).toBe("caf\u00e9");
 
     detach();
     expect(listeners.size).toBe(0);

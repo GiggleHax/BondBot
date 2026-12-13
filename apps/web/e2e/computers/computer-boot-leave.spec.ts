@@ -51,7 +51,7 @@ test("a retrying computer can be closed and keeps booting without a stale error 
   await preview.getByRole("button", { name: "Restart computer" }).click();
   await expect(preview).toContainText("Booting live desktop…");
   await preview.hover();
-  await preview.getByTestId("computer-preview-open").click();
+  await page.getByTestId("computer-preview-open").click();
   await expect.poll(() => held.length).toBe(1);
 
   const close = page.getByRole("button", { name: "Close computer" });
@@ -68,7 +68,7 @@ test("a retrying computer can be closed and keeps booting without a stale error 
 
   // Reopening shows the same boot without starting another one.
   await preview.hover();
-  await preview.getByTestId("computer-preview-open").click();
+  await page.getByTestId("computer-preview-open").click();
   await expect(close).toBeVisible();
   await close.click();
   await expect(close).toHaveCount(0);
@@ -130,7 +130,7 @@ test("opening a computer refreshes a stale booting snapshot", async ({ page }, t
   await expect(preview).toContainText("Booting live desktop…");
   stale = false;
   await preview.hover();
-  await preview.getByTestId("computer-preview-open").click();
+  await page.getByTestId("computer-preview-open").click();
   await expect(
     page.getByTestId("computer-chrome").getByRole("button", { name: "Take control", exact: true }),
   ).toBeVisible();
@@ -162,7 +162,7 @@ test("opening a computer the server reports as booting does not start a second b
   await expect(preview).toContainText("Booting live desktop…");
   const bootsBefore = boots.length;
   await preview.hover();
-  await preview.getByTestId("computer-preview-open").click();
+  await page.getByTestId("computer-preview-open").click();
   await expect(page.getByRole("button", { name: "Close computer" })).toBeVisible();
   await expect(page.getByText("Booting live desktop…").first()).toBeVisible();
   expect(boots).toHaveLength(bootsBefore);
@@ -198,7 +198,7 @@ test("Reconnect clears a failed takeover on a running computer", async ({ page }
   const preview = page.getByTestId("computer-preview");
   await expect(preview.locator("iframe")).toHaveAttribute("src", screenUrl);
   await preview.hover();
-  await preview.getByTestId("computer-preview-open").click();
+  await page.getByTestId("computer-preview-open").click();
   const screen = page.locator('iframe[title="Bot screen"]');
   await expect(screen).toHaveAttribute("src", screenUrl);
   await page

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { isIPv4 } from "node:net";
 import path from "node:path";
 import { browserReadyCommand } from "./browser-ready.js";
+import { CLIPBOARD_SYNC_PROGRAM } from "./clipboard-sync.js";
 import { TERMINAL_SERVER_PROGRAM } from "./terminal-server.js";
 // Each live Chrome needs a private debugger port. This is the TCP address-space
 // boundary, not a product limit on bots or saved browser profiles.
@@ -684,7 +685,17 @@ function stopVncCommand(kind: "view" | "control", layout: DesktopLayout) {
     `for i in $(seq 1 10); do pgrep -f ${pattern} >/dev/null || break; sleep 0.1; done`,
     `if pgrep -f ${pattern} >/dev/null; then echo 'computer screen transport failed to stop' >&2; exit 1; fi`,
     `rm -f ${socketPrefix}*`,
+    // The clipboard link only serves the person in control.
+    ...(kind === "control"
+      ? [`pkill -f ${quoteLayout(clipboardSyncPattern(layout))} || true`]
+      : []),
   ].join("\n");
+}
+
+const CLIPBOARD_SYNC = "/tmp/rakazo/rakazo-clipboard.py";
+
+function clipboardSyncPattern(layout: DesktopLayout) {
+  return `^([^ ]*/)?python[0-9.]* -I ${CLIPBOARD_SYNC} ${layout.display}( |$)`;
 }
 
 const TERMINAL_SERVER = "/tmp/rakazo/rakazo-terminal.py";
@@ -938,6 +949,11 @@ export function interactiveScreenCommand(
     `for i in $(seq 1 50); do [ -S ${socket} ] && pgrep -f ${process} >/dev/null && break; sleep 0.1; done`,
     `[ -S ${socket} ] && pgrep -f ${process} >/dev/null || exit 1`,
     `printf %s ${shellQuote(controlToken)} >${tokenFile}`,
+    "fi",
+    `if ! pgrep -f ${quoteLayout(clipboardSyncPattern(layout))} >/dev/null; then`,
+    `  printf %s ${shellQuote(CLIPBOARD_SYNC_PROGRAM)} >${CLIPBOARD_SYNC}.$$`,
+    `  mv ${CLIPBOARD_SYNC}.$$ ${CLIPBOARD_SYNC}`,
+    `  nohup python3 -I ${CLIPBOARD_SYNC} ${layout.display} 8>&- 9>&- </dev/null >/tmp/rakazo/clipboard-${layout.displayNumber}.log 2>&1 &`,
     "fi",
     // Repair missing/empty routes even when the input-capable process is already alive.
     `desired=$(printf '%s: unix_socket:%s\\n' ${shellQuote(controlToken)} ${socket})`,

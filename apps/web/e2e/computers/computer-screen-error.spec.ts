@@ -53,7 +53,7 @@ test(
     await openBotPanel(page);
     const preview = page.getByTestId("computer-preview");
     await expect(preview.getByRole("alert")).toContainText("temporarily busy");
-    await expect(preview.getByTestId("computer-preview-open")).toHaveCount(0);
+    await expect(page.getByTestId("computer-preview-open")).toHaveCount(0);
     await captureScreenshot(page, testInfo, "computer-screen-connection-error");
 
     await expect(preview.getByRole("alert")).toContainText("Screen not connected");
@@ -69,7 +69,7 @@ test(
     await captureScreenshot(page, testInfo, "computer-screen-healthy");
     failScreen = true;
     await preview.hover();
-    await preview.getByTestId("computer-preview-open").click();
+    await page.getByTestId("computer-preview-open").click();
     await expect(page.getByRole("button", { name: "Close computer" })).toBeVisible();
     await expect(page.getByRole("alert")).toContainText("temporarily busy");
     await captureScreenshot(page, testInfo, "computer-full-screen-connection-error");
@@ -197,7 +197,7 @@ test("a takeover failure does not diagnose a screen connection failure", async (
   const preview = page.getByTestId("computer-preview");
   await expect(preview.locator("iframe")).toBeVisible();
   await preview.hover();
-  await preview.getByTestId("computer-preview-open").click();
+  await page.getByTestId("computer-preview-open").click();
   await page.getByRole("button", { name: "Take control", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Could not take control");
   await expect(page.getByText("Screen not connected", { exact: true })).toHaveCount(0);

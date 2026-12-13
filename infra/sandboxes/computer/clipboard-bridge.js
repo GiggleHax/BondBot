@@ -5,6 +5,8 @@
  * vnc.html panel. Without this bridge, Ctrl/Cmd+V only forwarded keys: on
  * macOS Cmd+V became Super+V (no paste on Linux), and the remote CLIPBOARD
  * stayed empty.
+ * The plain VNC clipboard carries bytes, one per character, so text travels as
+ * UTF-8 in both directions.
  * Sandbox → host: noVNC reports remote CLIPBOARD changes as a "clipboard"
  * event, but nothing writes them to the host clipboard without a listener.
  */
@@ -20,6 +22,25 @@ export const KEYSYM = {
   ISO_Level3_Shift: 0xfe03,
   v: 0x76,
 };
+
+/** How long the computer gets to put pasted text on its clipboard before it is asked for. */
+export const PASTE_SETTLE_MS = 150;
+
+/** @param {string} text */
+export function toCutText(text) {
+  return Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join("");
+}
+
+/** @param {string} text */
+export function fromCutText(text) {
+  const bytes = Uint8Array.from(text, (character) => character.charCodeAt(0));
+  if (Array.from(text).some((character) => character.charCodeAt(0) > 0xff)) return text;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return text;
+  }
+}
 
 /** @param {{ ctrlKey?: boolean, metaKey?: boolean, altKey?: boolean, code?: string, key?: string }} event */
 export function isPasteChord(event) {
@@ -76,8 +97,8 @@ export function pasteHostText(rfb, text) {
   const sendKey = rfb.sendKey?.bind(rfb);
   if (!sendKey || typeof rfb.clipboardPasteFrom !== "function") return false;
   releaseModifierKeys(sendKey);
-  rfb.clipboardPasteFrom(text);
-  sendRemotePaste(sendKey);
+  rfb.clipboardPasteFrom(toCutText(text));
+  setTimeout(() => sendRemotePaste(sendKey), PASTE_SETTLE_MS);
   return true;
 }
 
@@ -158,7 +179,7 @@ export function attachRemoteClipboardCopy(rfb, options = {}) {
     const text = event?.detail?.text;
     if (typeof text !== "string" || options.accepts?.() === false) return;
     try {
-      await clipboard.writeText(text);
+      await clipboard.writeText(fromCutText(text));
     } catch {
       // Clipboard writes can be denied without a gesture; stay silent.
     }
