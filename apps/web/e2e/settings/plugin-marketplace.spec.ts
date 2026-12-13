@@ -382,7 +382,9 @@ test("shows directly registered MCP servers in Integrations without catalog conn
   await expect(page.getByRole("option", { name: "Just me", exact: true })).toBeVisible();
   await expect(page.getByRole("option", { name: "Example Team", exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "integrations-organization-mcp-availability");
-  await page.unrouteAll({ behavior: "wait" });
+  // Not "wait": the first mock to finish would turn interception off under the others, whose
+  // fulfill then throws "Route is already handled!". Nothing is asserted after this point.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("integration fallback icons preserve non-BMP initials", async ({ page }, testInfo) => {
