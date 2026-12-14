@@ -125,6 +125,7 @@ export function DockedScreen({
   const takeoverRequested = Boolean(owned.computer?.takeoverRequested);
   const controlling = Boolean(hasControl && showing);
   const [taking, setTaking] = useState(false);
+  const [releasing, setReleasing] = useState(false);
   const [confirmTakeover, setConfirmTakeover] = useState(false);
   // When the last single tap landed; it takes control once no second tap (zoom) follows.
   const [pendingTap, setPendingTap] = useState<number | null>(null);
@@ -132,10 +133,13 @@ export function DockedScreen({
     async (expandOnPhone = false) => {
       if (!onTakeControl) return;
       setConfirmTakeover(false);
-      if (expandOnPhone && phone) setFull(true);
       setTaking(true);
       try {
-        await onTakeControl();
+        const granted = await bestEffort(
+          "dockedScreen.takeControl",
+          Promise.resolve(onTakeControl()).then((ok) => ok !== false),
+        );
+        if (granted && expandOnPhone && phone) setFull(true);
       } finally {
         setTaking(false);
       }
@@ -159,9 +163,17 @@ export function DockedScreen({
     takeControl,
   ]);
   const releaseControl = async (reason?: ComputerReleaseReason) => {
-    if (!onRelease) return;
-    await onRelease(reason);
-    if (reason !== undefined) setFull(false);
+    if (!onRelease || releasing) return;
+    setReleasing(true);
+    try {
+      const ok = await bestEffort(
+        "dockedScreen.release",
+        Promise.resolve(onRelease(reason)).then(() => true),
+      );
+      if (ok && reason !== undefined) setFull(false);
+    } finally {
+      setReleasing(false);
+    }
   };
   const requestControlRef = useRef(requestControl);
   requestControlRef.current = requestControl;
@@ -471,6 +483,7 @@ export function DockedScreen({
                 variant="outline"
                 size="xs"
                 data-testid="docked-screen-skip"
+                disabled={releasing}
                 onClick={() => void releaseControl("skipped")}
               >
                 Skip
@@ -479,6 +492,7 @@ export function DockedScreen({
                 type="button"
                 size="xs"
                 data-testid="docked-screen-done"
+                disabled={releasing}
                 onClick={() => void releaseControl("done")}
               >
                 I’m done
@@ -490,6 +504,7 @@ export function DockedScreen({
               variant="outline"
               size="xs"
               data-testid="docked-screen-release"
+              disabled={releasing}
               onClick={() => void releaseControl()}
             >
               Release

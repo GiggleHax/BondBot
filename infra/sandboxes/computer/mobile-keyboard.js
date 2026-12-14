@@ -97,14 +97,15 @@ function createViewZoom(surface, { onZoomChange } = {}) {
   };
   return {
     getZoom: () => zoom,
+    bounds: box,
     refresh: apply,
     // Set continuous zoom around a client anchor point, optionally panning by (dx, dy).
     setZoom(nextZoom, x, y, dx = 0, dy = 0) {
       const clamped = Math.min(MAX_ZOOM, Math.max(1, nextZoom));
       const { left, top } = box();
       const ratio = clamped / zoom;
-      panX = x - left - (x - left - panX) * ratio + dx;
-      panY = y - top - (y - top - panY) * ratio + dy;
+      panX = x - left - (x - dx - left - panX) * ratio;
+      panY = y - top - (y - dy - top - panY) * ratio;
       zoom = clamped;
       apply();
     },
@@ -204,6 +205,8 @@ export function attachMobileTrackpad(
   let dragLocked = false;
   let doubleTapArmed = false;
   let lastTapAt = 0;
+  let lastTapX = 0;
+  let lastTapY = 0;
   let holdTimer = null;
   let clickFlashTimer = null;
   let twoFinger = false;
@@ -223,6 +226,30 @@ export function attachMobileTrackpad(
       x: Math.max(bounds.left, Math.min(bounds.right - 1, x)),
       y: Math.max(bounds.top, Math.min(bounds.bottom - 1, y)),
     };
+  };
+  const clampToVisibleCanvas = (x, y) => {
+    const bounds = canvas()?.getBoundingClientRect();
+    if (!bounds) return null;
+    const viewRect = surface.clientWidth > 0 && surface.clientHeight > 0 ? view.bounds() : null;
+    const minX = viewRect ? Math.max(bounds.left, viewRect.left) : bounds.left;
+    const maxX = viewRect
+      ? Math.min(bounds.right - 1, viewRect.left + viewRect.width - 1)
+      : bounds.right - 1;
+    const minY = viewRect ? Math.max(bounds.top, viewRect.top) : bounds.top;
+    const maxY = viewRect
+      ? Math.min(bounds.bottom - 1, viewRect.top + viewRect.height - 1)
+      : bounds.bottom - 1;
+    if (minX > maxX || minY > maxY) return clampToCanvas(x, y);
+    return {
+      x: Math.max(minX, Math.min(maxX, x)),
+      y: Math.max(minY, Math.min(maxY, y)),
+    };
+  };
+  const cursorOffset = () => {
+    const bounds = canvas()?.getBoundingClientRect();
+    if (!bounds || cursorX == null || cursorY == null) return null;
+    const z = view.getZoom();
+    return { x: (cursorX - bounds.left) / z, y: (cursorY - bounds.top) / z };
   };
   // While a button is down, noVNC covers the page with a capture overlay and only releases it
   // when a mouseup reaches that overlay (the canvas handler stops propagation). A synthetic
@@ -289,7 +316,7 @@ export function attachMobileTrackpad(
     }
   };
   const beginDrag = () => {
-    if (!enabled || isButtonHeld()) return;
+    if (!enabled || isButtonHeld() || !canvasPoint()) return;
     dragging = true;
     syncDragUi();
     mouse("mousedown", 0);
@@ -305,6 +332,7 @@ export function attachMobileTrackpad(
   const setDragLocked = (next) => {
     if (!enabled && next) return;
     if (next === dragLocked) return;
+    if (next && !canvasPoint()) return;
     clearHoldTimer();
     if (next) {
       const alreadyHeld = dragging;
@@ -394,11 +422,11 @@ export function attachMobileTrackpad(
   const onDragLockClick = () => setDragLocked(!dragLocked);
   const onZoomResetClick = () => {
     if (!enabled) return;
-    const point = canvasPoint();
+    const offset = cursorOffset();
     view.reset();
     const bounds = canvas()?.getBoundingClientRect();
-    if (point && bounds) {
-      const next = clampToCanvas(point.x, point.y);
+    if (offset && bounds) {
+      const next = clampToCanvas(bounds.left + offset.x, bounds.top + offset.y);
       if (next) {
         cursorX = next.x;
         cursorY = next.y;
@@ -459,6 +487,11 @@ export function attachMobileTrackpad(
         twoFingerStartDist = touchDistance(touches);
         twoFingerStartZoom = view.getZoom();
         twoFingerStartMid = averagePoint(touches);
+      } else if (touches.length === 2) {
+        // Re-baseline pinch when a lifted second finger returns so zoom never snaps.
+        twoFingerStartDist = touchDistance(touches);
+        twoFingerStartZoom = view.getZoom();
+        twoFingerStartMid = averagePoint(touches);
       }
       if (touches.length > 2) scrolled = true;
       twoFinger = true;
@@ -469,8 +502,8 @@ export function attachMobileTrackpad(
     }
     const touch = event.changedTouches?.[0];
     if (!touch) return;
-    // A touch whose end was lost never blocks the next one.
-    clearHoldTimer();
+    // A touch whose end was lost never blocks the next one or leaves a drag held.
+    endDrag();
     twoFinger = false;
     twoFingerMode = null;
     touchId = touch.identifier;
@@ -480,7 +513,11 @@ export function attachMobileTrackpad(
     startY = lastY;
     lastMoveAt = Date.now();
     moved = false;
-    doubleTapArmed = !dragLocked && lastTapAt > 0 && lastMoveAt - lastTapAt <= doubleTapDragMs;
+    doubleTapArmed =
+      !dragLocked &&
+      lastTapAt > 0 &&
+      lastMoveAt - lastTapAt <= doubleTapDragMs &&
+      Math.hypot(startX - lastTapX, startY - lastTapY) <= 48;
     if (!dragLocked) {
       const armedId = touch.identifier;
       holdTimer = setTimeout(() => {
@@ -527,21 +564,21 @@ export function attachMobileTrackpad(
         }
       }
       if (twoFingerMode === "pinch" && twoFingerStartDist > 0) {
-        const anchor = canvasPoint();
+        const offset = cursorOffset();
         const nextZoom = twoFingerStartZoom * (dist / Math.max(20, twoFingerStartDist));
         view.setZoom(nextZoom, mid.x, mid.y, mid.x - twoFingerMid.x, mid.y - twoFingerMid.y);
         const bounds = canvas()?.getBoundingClientRect();
-        if (anchor && bounds) {
+        if (offset && bounds) {
           const z = view.getZoom();
-          const next = clampToCanvas(
-            bounds.left + (anchor.x - bounds.left) * z,
-            bounds.top + (anchor.y - bounds.top) * z,
-          );
+          const projectedX = bounds.left + offset.x * z;
+          const projectedY = bounds.top + offset.y * z;
+          const next = clampToVisibleCanvas(projectedX, projectedY);
           if (next) {
             cursorX = next.x;
             cursorY = next.y;
             previousBounds = bounds;
             showPointer();
+            if (next.x !== projectedX || next.y !== projectedY) mouse("mousemove");
           }
         }
       } else if (scrolled) {
@@ -601,6 +638,8 @@ export function attachMobileTrackpad(
       flashClick();
       click(0);
       lastTapAt = Date.now();
+      lastTapX = startX;
+      lastTapY = startY;
     } else if (!clicks || moved) {
       lastTapAt = 0;
     }

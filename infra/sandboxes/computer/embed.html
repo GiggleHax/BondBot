@@ -20,7 +20,11 @@
         extra key bar appears only while the soft keyboard is open.
       */
       #mobile-chrome {
-        --chrome-clearance: var(--pill-bottom, calc(16px + env(safe-area-inset-bottom)));
+        --chrome-clearance: clamp(
+          12px,
+          var(--pill-bottom, calc(16px + env(safe-area-inset-bottom))),
+          max(16px, calc(100dvh - 56px))
+        );
         position: fixed;
         z-index: 2;
         left: max(8px, env(safe-area-inset-left));
@@ -327,6 +331,7 @@
               startX: touch.clientX,
               startY: touch.clientY,
               startBottom: window.innerHeight - rect.bottom,
+              draggable: !root.classList.contains("mobile-keyboard-open"),
               moved: false,
             };
           },
@@ -335,7 +340,7 @@
         extrasToggle.addEventListener(
           "touchmove",
           (event) => {
-            if (!pillDrag) return;
+            if (!pillDrag || !pillDrag.draggable) return;
             const touch = Array.from(event.changedTouches ?? []).find((t) => t.identifier === pillDrag.id);
             if (!touch) return;
             const dy = touch.clientY - pillDrag.startY;
@@ -353,16 +358,21 @@
         extrasToggle.addEventListener(
           "touchend",
           (event) => {
+            if (!pillDrag) return;
+            const ended = Array.from(event.changedTouches ?? []).some((t) => t.identifier === pillDrag.id);
+            if (!ended) return;
             const drag = pillDrag;
             pillDrag = null;
             extrasTouchAt = Date.now();
             if (event.cancelable) event.preventDefault();
-            if (!drag?.moved) toggleExtras();
+            if (!drag.moved) toggleExtras();
           },
           { passive: false },
         );
-        extrasToggle.addEventListener("touchcancel", () => {
-          pillDrag = null;
+        extrasToggle.addEventListener("touchcancel", (event) => {
+          if (!pillDrag) return;
+          const ended = Array.from(event.changedTouches ?? []).some((t) => t.identifier === pillDrag.id);
+          if (ended) pillDrag = null;
         });
         extrasToggle.addEventListener("click", () => {
           if (Date.now() - extrasTouchAt < 700) return;
