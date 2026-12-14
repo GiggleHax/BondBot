@@ -1,7 +1,7 @@
 // Local addition (BondBot, 2026-11-21): the live screen docked above the chat, with a draggable
 // divider, a full screen view and a way to close it. Phone only until 2026-11-28, now every width.
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { Bot, ComputerStatus } from "@rakazo/contracts";
+import type { Bot, ComputerReleaseReason, ComputerStatus } from "@rakazo/contracts";
 import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button } from "@rakazo/ui-web";
@@ -76,8 +76,8 @@ export function DockedScreen({
   hasControl?: boolean;
   /** Takes control; resolves true when it is granted. */
   onTakeControl?: () => Promise<boolean> | boolean;
-  /** Hands control back. */
-  onRelease?: () => Promise<void> | void;
+  /** Hands control back (optionally answering a bot's takeover request). */
+  onRelease?: (reason?: ComputerReleaseReason) => Promise<void> | void;
   /** On a wide window Full screen opens the full window, which has the screen's other controls. */
   onOpenFullWindow?: () => void;
   onClose: () => void;
@@ -122,29 +122,59 @@ export function DockedScreen({
 
   // Local change (BondBot, 2026-11-23): no Take control button. A tap on the screen, or opening it full
   // screen, takes control; a bot that is working on it is asked about first.
+  const takeoverRequested = Boolean(owned.computer?.takeoverRequested);
   const controlling = Boolean(hasControl && showing);
   const [taking, setTaking] = useState(false);
+  const [releasing, setReleasing] = useState(false);
   const [confirmTakeover, setConfirmTakeover] = useState(false);
   // When the last single tap landed; it takes control once no second tap (zoom) follows.
   const [pendingTap, setPendingTap] = useState<number | null>(null);
-  const takeControl = useCallback(async () => {
-    if (!onTakeControl) return;
-    setConfirmTakeover(false);
-    setTaking(true);
-    try {
-      await onTakeControl();
-    } finally {
-      setTaking(false);
-    }
-  }, [onTakeControl]);
+  const takeControl = useCallback(
+    async (expandOnPhone = false) => {
+      if (!onTakeControl) return;
+      setConfirmTakeover(false);
+      setTaking(true);
+      try {
+        const granted = await bestEffort(
+          "dockedScreen.takeControl",
+          Promise.resolve(onTakeControl()).then((ok) => ok !== false),
+        );
+        if (granted && expandOnPhone && phone) setFull(true);
+      } finally {
+        setTaking(false);
+      }
+    },
+    [onTakeControl, phone],
+  );
   const requestControl = useCallback(() => {
     if (!onTakeControl || !showing || controlling || taking) return;
     if (owned.computer?.controlHolder === "bot") {
       setConfirmTakeover(true);
       return;
     }
-    void takeControl();
-  }, [onTakeControl, showing, controlling, taking, owned.computer?.controlHolder, takeControl]);
+    void takeControl(takeoverRequested);
+  }, [
+    onTakeControl,
+    showing,
+    controlling,
+    taking,
+    owned.computer?.controlHolder,
+    takeoverRequested,
+    takeControl,
+  ]);
+  const releaseControl = async (reason?: ComputerReleaseReason) => {
+    if (!onRelease || releasing) return;
+    setReleasing(true);
+    try {
+      const ok = await bestEffort(
+        "dockedScreen.release",
+        Promise.resolve(onRelease(reason)).then(() => true),
+      );
+      if (ok && reason !== undefined) setFull(false);
+    } finally {
+      setReleasing(false);
+    }
+  };
   const requestControlRef = useRef(requestControl);
   requestControlRef.current = requestControl;
   useTimeout(
@@ -439,20 +469,43 @@ export function DockedScreen({
       {controlling ? (
         <div
           data-testid="docked-screen-control-tag"
-          className="inline-flex items-center gap-2 text-caption font-medium text-foreground"
+          className="inline-flex flex-wrap items-center gap-2 text-caption font-medium text-foreground"
         >
           <span
             aria-hidden="true"
             className="size-[7px] rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)]"
           />
           <span>You&apos;re in control</span>
-          {onRelease ? (
+          {onRelease && takeoverRequested ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                data-testid="docked-screen-skip"
+                disabled={releasing}
+                onClick={() => void releaseControl("skipped")}
+              >
+                Skip
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                data-testid="docked-screen-done"
+                disabled={releasing}
+                onClick={() => void releaseControl("done")}
+              >
+                I’m done
+              </Button>
+            </>
+          ) : onRelease ? (
             <Button
               type="button"
               variant="outline"
               size="xs"
               data-testid="docked-screen-release"
-              onClick={() => void onRelease()}
+              disabled={releasing}
+              onClick={() => void releaseControl()}
             >
               Release
             </Button>
@@ -462,15 +515,26 @@ export function DockedScreen({
         <span className="text-caption font-medium text-muted-foreground">Taking control…</span>
       ) : showing && !confirmTakeover && onTakeControl ? (
         <div data-testid="docked-screen-control-hint">
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            data-testid="docked-screen-take-control"
-            onClick={() => requestControlRef.current()}
-          >
-            {phone ? "Tap" : "Click"} the screen to control
-          </Button>
+          {takeoverRequested ? (
+            <Button
+              type="button"
+              size="xs"
+              data-testid="docked-screen-takeover-cta"
+              onClick={() => void takeControl(true)}
+            >
+              {phone ? "Solve in fullscreen" : "Take control"}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              data-testid="docked-screen-take-control"
+              onClick={() => requestControlRef.current()}
+            >
+              {phone ? "Tap" : "Click"} the screen to control
+            </Button>
+          )}
         </div>
       ) : null}
       {showing ? <ScreenFpsBadge fps={fps} /> : null}

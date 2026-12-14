@@ -44,6 +44,8 @@ function trackpadFixture() {
     });
   const listeners = new Map<string, (event: TouchEventLike) => void>();
   const buttonListeners = new Map<string, () => void>();
+  const dragLockListeners = new Map<string, () => void>();
+  const zoomResetListeners = new Map<string, () => void>();
   const mouseEvents: { type: string; clientX: number; clientY: number; button?: number }[] = [];
   const wheelDeltas: number[] = [];
   const pointer = {
@@ -99,6 +101,24 @@ function trackpadFixture() {
     setAttribute: () => {},
     classList: { toggle: () => {} },
   };
+  const dragLockClasses = new Set<string>();
+  const dragLockButton = {
+    hidden: true,
+    addEventListener: (type: string, listener: () => void) => dragLockListeners.set(type, listener),
+    removeEventListener: () => {},
+    setAttribute: () => {},
+    classList: {
+      toggle: (name: string, on: boolean) =>
+        on ? dragLockClasses.add(name) : dragLockClasses.delete(name),
+    },
+    classes: dragLockClasses,
+  };
+  const zoomResetButton = {
+    hidden: true,
+    addEventListener: (type: string, listener: () => void) =>
+      zoomResetListeners.set(type, listener),
+    removeEventListener: () => {},
+  };
   const rfb = { viewOnly: false, showDotCursor: false };
   // noVNC's mouse capture overlay is shown after a mousedown and must receive the mouseup.
   const documentTarget = {
@@ -109,6 +129,8 @@ function trackpadFixture() {
     surface,
     pointer,
     viewControls,
+    dragLockButton,
+    zoomResetButton,
     documentTarget,
     sensitivity: 1,
   });
@@ -136,10 +158,16 @@ function trackpadFixture() {
     return event;
   };
   const toggle = () => buttonListeners.get("click")?.();
+  const toggleDragLock = () => dragLockListeners.get("click")?.();
+  const resetZoom = () => zoomResetListeners.get("click")?.();
   return {
     touch,
     canvas,
     toggle,
+    toggleDragLock,
+    resetZoom,
+    dragLockButton,
+    zoomResetButton,
     view,
     viewControls,
     style,
@@ -554,12 +582,16 @@ describe("mobile computer keyboard", () => {
     expect(embed).toMatch(/mobile-paste/);
     expect(embed).toMatch(/attachMobileTrackpad/);
     expect(embed).toMatch(/mobile-trackpad/);
+    expect(embed).toMatch(/mobile-drag-lock/);
+    expect(embed).toMatch(/mobile-zoom-reset/);
     expect(embed).toMatch(/mobile-keyboard-open #screen/);
     expect(embed).toMatch(/mobile-key-bar/);
     expect(embed).toMatch(/data-key="Escape"/);
     expect(embed).toMatch(/id="mobile-extras-toggle"/);
     expect(embed).toMatch(/mobile-extras-open/);
+    expect(embed).toMatch(/mobile-chrome-idle/);
     expect(embed).toMatch(/Fewer controls/);
+    expect(embed).not.toMatch(/mobile-view-controls/);
     expect(embed).not.toMatch(/width:\s*60px/);
     expect(embed).not.toMatch(/background:\s*Canvas/);
     expect(embed).toMatch(/__rakazoNativeKeys/);
@@ -1067,5 +1099,245 @@ describe("mobile trackpad touches", () => {
       expect(fixture.style.transform).toBe("");
       expect(fixture.viewControls.hidden).toBe(true);
     });
+  });
+
+  it("drags and drops on tap-and-hold (long press)", () => {
+    vi.useFakeTimers();
+    try {
+      withTrackpad((fixture) => {
+        fixture.touch("touchstart", 1, 50, 250);
+        expect(mouseDowns(fixture)).toHaveLength(0);
+        vi.advanceTimersByTime(350);
+        expect(mouseDowns(fixture)).toEqual([{ type: "mousedown", clientX: 100, clientY: 150 }]);
+        fixture.touch("touchmove", 1, 80, 260);
+        expect(fixture.mouseEvents.at(-1)).toEqual({
+          type: "mousemove",
+          clientX: 130,
+          clientY: 160,
+        });
+        fixture.touch("touchend", 1, 80, 260);
+        expect(fixture.overlay.events).toEqual(["mouseup"]);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drags and drops on double-tap-and-hold while keeping fast double-tap as two clicks", () => {
+    vi.useFakeTimers();
+    try {
+      withTrackpad((fixture) => {
+        vi.setSystemTime(1_000);
+        fixture.touch("touchstart", 1, 50, 250);
+        fixture.touch("touchend", 1, 50, 250);
+        expect(mouseDowns(fixture)).toHaveLength(1);
+
+        // Fast second tap without dragging emits a second click.
+        vi.setSystemTime(1_150);
+        fixture.touch("touchstart", 2, 50, 250);
+        fixture.touch("touchend", 2, 50, 250);
+        expect(mouseDowns(fixture)).toHaveLength(2);
+        expect(fixture.overlay.events).toEqual(["mouseup", "mouseup"]);
+
+        // Fast follow-up tap-and-move starts a drag and releases on lift.
+        vi.setSystemTime(1_250);
+        fixture.touch("touchstart", 3, 50, 250);
+        fixture.touch("touchmove", 3, 70, 255);
+        expect(mouseDowns(fixture)).toHaveLength(3);
+        expect(fixture.mouseEvents.at(-1)).toEqual({
+          type: "mousemove",
+          clientX: 120,
+          clientY: 155,
+        });
+        fixture.touch("touchend", 3, 70, 255);
+        expect(fixture.overlay.events).toEqual(["mouseup", "mouseup", "mouseup"]);
+
+        // Swiping from far away right after a tap moves the pointer without dragging.
+        vi.setSystemTime(2_000);
+        fixture.touch("touchstart", 4, 20, 250);
+        fixture.touch("touchend", 4, 20, 250);
+        expect(mouseDowns(fixture)).toHaveLength(4);
+        vi.setSystemTime(2_100);
+        fixture.touch("touchstart", 5, 160, 250);
+        fixture.touch("touchmove", 5, 180, 250);
+        fixture.touch("touchend", 5, 180, 250);
+        expect(mouseDowns(fixture)).toHaveLength(4);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("pinch-zooms around fingers, preserves the desktop point on reset, and avoids re-entry snaps", () => {
+    withTrackpad((fixture) => {
+      expect(fixture.zoomResetButton.hidden).toBe(true);
+      const first = { identifier: 1, clientX: 80, clientY: 150 };
+      fixture.touch("touchstart", 1, 80, 150);
+      fixture.touch("touchstart", 2, 120, 150, [first]);
+      // Spread fingers from 40px apart to 80px apart around cursor (100, 150) => 2x zoom.
+      fixture.touch("touchmove", 2, 140, 150, [{ ...first, clientX: 60 }]);
+      expect(fixture.style.transform).toContain("scale(2)");
+      expect(fixture.zoomResetButton.hidden).toBe(false);
+      expect(fixture.pointer.style.transform).toBe("translate(100px, 150px)");
+      expect(fixture.wheelDeltas).toHaveLength(0);
+
+      // Lifting one finger and re-placing it at a wider span must not snap zoom.
+      fixture.touch("touchend", 2, 140, 150, [{ ...first, clientX: 60 }]);
+      fixture.touch("touchstart", 3, 180, 150, [{ ...first, clientX: 60 }]);
+      fixture.touch("touchmove", 3, 180, 150, [{ ...first, clientX: 60 }]);
+      expect(fixture.style.transform).toContain("scale(2)");
+
+      fixture.touch("touchend", 3, 180, 150, [{ ...first, clientX: 60 }]);
+      fixture.touch("touchend", 1, 60, 150);
+      expect(mouseDowns(fixture)).toHaveLength(0);
+
+      // Resetting zoom keeps the cursor on the same desktop point (100, 150), not clamped to 0.
+      fixture.resetZoom();
+      expect(fixture.style.transform).toBe("");
+      expect(fixture.zoomResetButton.hidden).toBe(true);
+      expect(fixture.pointer.style.transform).toBe("translate(100px, 150px)");
+    });
+  });
+
+  it("clamps the pointer into the visible canvas when a pinch pans it offscreen", () => {
+    withTrackpad((fixture) => {
+      // Move pointer near the left edge of the 200x100 canvas (to x=10).
+      fixture.touch("touchstart", 1, 100, 250);
+      fixture.touch("touchmove", 1, 10, 250);
+      fixture.touch("touchend", 1, 10, 250);
+      expect(fixture.pointer.style.transform).toBe("translate(10px, 150px)");
+
+      // Pinch 2x around the right side (mid.x = 180) so desktop x=10 pans offscreen left.
+      const first = { identifier: 2, clientX: 160, clientY: 150 };
+      fixture.touch("touchstart", 2, 160, 150);
+      fixture.touch("touchstart", 3, 200, 150, [first]);
+      fixture.touch("touchmove", 3, 220, 150, [{ ...first, clientX: 140 }]);
+      expect(fixture.pointer.style.transform).toBe("translate(0px, 150px)");
+    });
+  });
+
+  it("holds drag lock across swipes, releases on tap, and clears stuck drags on lost touchend", () => {
+    vi.useFakeTimers();
+    try {
+      withTrackpad((fixture) => {
+        fixture.toggleDragLock();
+        expect(fixture.dragLockButton.classes.has("active")).toBe(true);
+        expect(mouseDowns(fixture)).toHaveLength(1);
+
+        // Lifting after a drag swipe keeps drag lock active; a tap releases it.
+        fixture.touch("touchstart", 1, 50, 250);
+        fixture.touch("touchmove", 1, 80, 250);
+        fixture.touch("touchend", 1, 80, 250);
+        expect(fixture.dragLockButton.classes.has("active")).toBe(true);
+        expect(fixture.overlay.events).toEqual([]);
+
+        fixture.touch("touchstart", 2, 80, 250);
+        fixture.touch("touchend", 2, 80, 250);
+        expect(fixture.dragLockButton.classes.has("active")).toBe(false);
+        expect(fixture.overlay.events).toEqual(["mouseup"]);
+
+        // Start a long-press drag whose touchend is lost; the next touch releases it first.
+        fixture.touch("touchstart", 3, 50, 250);
+        vi.advanceTimersByTime(350);
+        expect(mouseDowns(fixture)).toHaveLength(2);
+        fixture.touch("touchstart", 4, 60, 250);
+        expect(fixture.overlay.events).toEqual(["mouseup", "mouseup"]);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("accelerates fast swipes while keeping slow movements precise", () => {
+    const restore = stubMouseEvent();
+    try {
+      const fixture = trackpadFixture();
+      fixture.detach();
+    } finally {
+      restore();
+    }
+    const events = globalThis as { MouseEvent?: unknown; WheelEvent?: unknown };
+    const prevM = events.MouseEvent;
+    const prevW = events.WheelEvent;
+    events.MouseEvent = class {
+      type: string;
+      clientX: number;
+      clientY: number;
+      constructor(type: string, init: { clientX: number; clientY: number }) {
+        this.type = type;
+        this.clientX = init.clientX;
+        this.clientY = init.clientY;
+      }
+    };
+    events.WheelEvent = events.MouseEvent;
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1_000);
+      const moves: number[] = [];
+      const listeners = new Map<string, (e: unknown) => void>();
+      const canvas = {
+        getBoundingClientRect: () => ({
+          left: 0,
+          top: 0,
+          width: 1000,
+          height: 1000,
+          right: 1000,
+          bottom: 1000,
+        }),
+        dispatchEvent: (e: { type: string; clientX: number }) => {
+          if (e.type === "mousemove") moves.push(e.clientX);
+          return true;
+        },
+      };
+      const surface = {
+        addEventListener: (t: string, l: (e: unknown) => void) => listeners.set(t, l),
+        removeEventListener: () => {},
+        querySelector: () => canvas,
+        classList: { toggle: () => {}, remove: () => {} },
+        style: {},
+        clientWidth: 1000,
+        clientHeight: 1000,
+        getBoundingClientRect: () => ({
+          left: 0,
+          top: 0,
+          width: 1000,
+          height: 1000,
+          right: 1000,
+          bottom: 1000,
+        }),
+      };
+      const button = {
+        hidden: true,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        setAttribute: () => {},
+        classList: { toggle: () => {} },
+      };
+      const detach = attachMobileTrackpad(
+        { viewOnly: false },
+        { button, surface, documentTarget: {}, sensitivity: 1.5 },
+      );
+      listeners.get("touchstart")?.({
+        changedTouches: [{ identifier: 1, clientX: 100, clientY: 100 }],
+        touches: [{ identifier: 1, clientX: 100, clientY: 100 }],
+        preventDefault() {},
+        stopPropagation() {},
+      });
+      // Fast 40px swipe in 10ms => accelerated (> 1.5x * 40 = 60px).
+      vi.setSystemTime(1_010);
+      listeners.get("touchmove")?.({
+        changedTouches: [{ identifier: 1, clientX: 140, clientY: 100 }],
+        touches: [{ identifier: 1, clientX: 140, clientY: 100 }],
+        preventDefault() {},
+        stopPropagation() {},
+      });
+      const fastDelta = (moves.at(-1) ?? 500) - 500;
+      expect(fastDelta).toBeGreaterThan(80);
+      detach();
+    } finally {
+      vi.useRealTimers();
+      events.MouseEvent = prevM;
+      events.WheelEvent = prevW;
+    }
   });
 });

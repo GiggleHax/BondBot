@@ -3,6 +3,12 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.33.4 / 1.35.4 (2026-12-14)  AnyDesk-Style Mobile Trackpad & Instant CAPTCHA Takeover
+
+- **Trackpad & drag-and-drop**: added tap-and-hold (long press), double-tap-and-hold, and a Drag Lock toggle with a grab-ring cursor indicator, plus velocity-based pointer acceleration and a crisp 24px pointer.
+- **Native pinch-zoom & clean pill chrome**: replaced the overlaid zoom/scroll grid and permanent corner icons with smart 2-finger pinch-zoom / parallel-swipe scroll and a single draggable, auto-fading edge pill; the Esc/Tab/Ctrl/arrow key bar now appears only while typing.
+- **Instant takeover**: updated bot instructions to call `request_takeover` immediately on CAPTCHAs/human verification, and added a 1-tap fullscreen **Solve in fullscreen** / **I’m done** flow in the docked screen view.
+
 ## v0.33.3 / 1.35.3 (2026-12-13)  Release Retry
 
 Rebuilds the v0.33.2 changes with the corrected GitHub Actions allowlist.
