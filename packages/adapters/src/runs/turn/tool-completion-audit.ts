@@ -76,7 +76,7 @@ export function toolCompletionAuditPayload(
     durationMs,
     outcome: outcome === "failed" ? "error" : (outcome ?? "paused"),
   };
-  if (error !== undefined) {
+  if (error !== undefined && !SECRET_TOOL.test(completion.name)) {
     payload.error = sanitizeConnectorError(error, secrets);
   }
   if (!isAuditableToolResult(completion.result)) return payload;
@@ -106,6 +106,14 @@ export function toolCompletionAuditPayload(
   return payload;
 }
 
+/** A call turned away with `refusal(...)`, either directly or inside a runtime result's details. */
+function isRefusedResult(result: unknown): boolean {
+  return (
+    refusalCode(result) !== undefined ||
+    refusalCode((result as { details?: unknown } | null)?.details) !== undefined
+  );
+}
+
 export async function appendToolCompletionAudit(
   deps: { events: Pick<ThreadEvents, "append"> },
   target: { spaceId: string; threadId: string; botId: string; runId: string },
@@ -113,12 +121,17 @@ export async function appendToolCompletionAudit(
   secrets: string[] = [],
   /** When the call ended, as saved on its reply step, so live views show the same time. */
   finishedAt?: string,
+  /** The call was turned away with a tagged refusal, already logged by its code alone. */
+  { refused = false }: { refused?: boolean } = {},
 ): Promise<void> {
   const payload = toolCompletionAuditPayload(completion, secrets);
   if (finishedAt) payload.finishedAt = finishedAt;
   const code = exitCode(completion.result);
   const toolError =
-    payload.outcome === "error" && !SECRET_TOOL.test(completion.name)
+    payload.outcome === "error" &&
+    !refused &&
+    !isRefusedResult(completion.result) &&
+    !SECRET_TOOL.test(completion.name)
       ? typeof payload.error === "string"
         ? payload.error
         : code !== undefined && code !== 0

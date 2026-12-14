@@ -43,6 +43,7 @@ import {
   toolResultFingerprint,
 } from "./tool-loop.js";
 import type { ToolRefusal } from "./tool-refusal.js";
+import { refusalCode } from "./tool-refusal.js";
 import {
   keepToolStepResult,
   keptToolArguments,
@@ -180,7 +181,9 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
     if (outcome) reply.toolOutcomes.set(event.executionId, outcome);
     if (finishedAt) reply.toolFinishedAt.set(event.executionId, finishedAt);
     keepToolStepResult(reply, completion, ctx.secrets);
-    await appendToolCompletionAudit(deps, audit, completion, ctx.secrets, finishedAt);
+    await appendToolCompletionAudit(deps, audit, completion, ctx.secrets, finishedAt, {
+      refused: refusalCode(result) !== undefined,
+    });
     return isToolPauseResult(result);
   } catch (error) {
     const finishedAt = new Date().toISOString();
