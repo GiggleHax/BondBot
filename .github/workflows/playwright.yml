@@ -47,7 +47,7 @@ jobs:
   # which is the remaining floor. Postgres boots beside checkout and install instead of inside the
   # Playwright step via Testcontainers.
   shard:
-    name: Web E2E (${{ matrix.shard }}/12)
+    name: Web E2E (${{ matrix.shard }}/${{ strategy.job-total }})
     if: inputs.e2e != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -123,7 +123,7 @@ jobs:
       - name: Run Playwright tests
         id: playwright_tests
         env:
-          SHARD: ${{ matrix.shard }}/12
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           E2E_SKIP_NIGHTLY: ${{ !inputs.nightly && '1' || '' }}
           E2E_SKIP_HEAVY: "1"
         run: bash .github/scripts/with-e2e-ports.sh pnpm test:e2e -- --shard="$SHARD"
