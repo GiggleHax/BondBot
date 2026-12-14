@@ -391,7 +391,7 @@ function toolUsageLine(parts: {
     scratchpadClause(disabled),
     parts.followUpsOffered ? FOLLOW_UP_INSTRUCTION : undefined,
     builtinOffered(disabled, "request_takeover")
-      ? "Use request_takeover when the user must provide protected input or human judgment, or operate the screen."
+      ? "Use request_takeover immediately when a site shows a CAPTCHA or human verification, or when the user must provide protected input, human judgment, or operate the screen."
       : undefined,
     "Use destination_write only for connected destination records.",
   ].filter((clause): clause is string => Boolean(clause));

@@ -49,19 +49,24 @@ export function isTouchBrowser(navigatorLike = globalThis.navigator, windowLike 
   return Boolean(navigatorLike?.maxTouchPoints > 0 || "ontouchstart" in windowLike);
 }
 
-const ZOOM_STEPS = [1, 1.5, 2, 3];
+const ZOOM_STEPS = [1, 1.5, 2, 3, 4];
+const MAX_ZOOM = 4;
 // One button press scrolls three noVNC wheel steps (50px each).
 const SCROLL_STEP = 150;
 const VIEW_MARGIN = 32;
+const TAP_SLOP_PX = 5;
+const HOLD_DRAG_MS = 340;
+const DOUBLE_TAP_DRAG_MS = 320;
 
 /**
  * Local zoom of the desktop view: a CSS transform on the surface that noVNC does not know
  * about, so callers convert pointer coordinates with toCanvas() before handing them to noVNC.
  */
-function createViewZoom(surface) {
+function createViewZoom(surface, { onZoomChange } = {}) {
   let zoom = 1;
   let panX = 0;
   let panY = 0;
+  let lastZoomed = false;
   // The surface's untransformed box, in client coordinates.
   const box = () => {
     const rect = surface.getBoundingClientRect();
@@ -74,16 +79,40 @@ function createViewZoom(surface) {
   };
   const apply = () => {
     const { width, height } = box();
-    panX = Math.min(0, Math.max(width * (1 - zoom), panX));
-    panY = Math.min(0, Math.max(height * (1 - zoom), panY));
+    if (zoom <= 1.02) {
+      zoom = 1;
+      panX = 0;
+      panY = 0;
+    } else {
+      panX = Math.min(0, Math.max(width * (1 - zoom), panX));
+      panY = Math.min(0, Math.max(height * (1 - zoom), panY));
+    }
     surface.style.transformOrigin = "0 0";
     surface.style.transform = zoom === 1 ? "" : `translate(${panX}px, ${panY}px) scale(${zoom})`;
+    const zoomed = zoom > 1.02;
+    if (zoomed !== lastZoomed) {
+      lastZoomed = zoomed;
+      onZoomChange?.(zoomed, zoom);
+    }
   };
   return {
+    getZoom: () => zoom,
     refresh: apply,
+    // Set continuous zoom around a client anchor point, optionally panning by (dx, dy).
+    setZoom(nextZoom, x, y, dx = 0, dy = 0) {
+      const clamped = Math.min(MAX_ZOOM, Math.max(1, nextZoom));
+      const { left, top } = box();
+      const ratio = clamped / zoom;
+      panX = x - left - (x - left - panX) * ratio + dx;
+      panY = y - top - (y - top - panY) * ratio + dy;
+      zoom = clamped;
+      apply();
+    },
     // Zoom around a client point so what is under it stays put.
     step(direction, x, y) {
-      const index = ZOOM_STEPS.indexOf(zoom) + direction;
+      let currentIndex = ZOOM_STEPS.findIndex((step) => step >= zoom - 0.01);
+      if (currentIndex === -1) currentIndex = ZOOM_STEPS.length - 1;
+      const index = currentIndex + direction;
       const next = ZOOM_STEPS[Math.max(0, Math.min(ZOOM_STEPS.length - 1, index))];
       if (next === zoom) return;
       const { left, top } = box();
@@ -117,6 +146,10 @@ function createViewZoom(surface) {
       panX = 0;
       panY = 0;
       surface.style.transform = "";
+      if (lastZoomed) {
+        lastZoomed = false;
+        onZoomChange?.(false, 1);
+      }
     },
   };
 }
@@ -125,13 +158,11 @@ function createViewZoom(surface) {
  * Add a relative touch trackpad that drives noVNC's mouse canvas. It starts on.
  *
  * While it is on, every touch belongs to the trackpad, on the desktop or around it: one finger
- * drags the pointer relative to where it is, a tap clicks where it is, two fingers scroll, and a
- * two-finger tap right-clicks. The finger never covers the target. The pointer is drawn here as
- * a large arrow moved on every touchmove, so it stays smooth whatever the network latency.
- * Touches are consumed at the touch level (not pointer capture) so iOS never turns them into
- * compatibility mouse events that noVNC would handle as direct touches. Optional view controls
- * (buttons with data-view="zoom-in|zoom-out|scroll-up|scroll-down") zoom
- * around the pointer, scroll at it; a zoomed view follows the pointer.
+ * moves the pointer relative to where it is (with pointer acceleration), a tap clicks where it is,
+ * tap-and-hold or double-tap-and-hold drags and drops, two-finger parallel swipe scrolls, two-finger
+ * pinch zooms around the pinch midpoint, and a two-finger tap right-clicks. The finger never covers
+ * the target. Touches are consumed at the touch level (not pointer capture) so iOS never turns them
+ * into compatibility mouse events that noVNC would handle as direct touches.
  */
 export function attachMobileTrackpad(
   rfb,
@@ -140,8 +171,14 @@ export function attachMobileTrackpad(
     surface,
     pointer,
     viewControls,
+    dragLockButton,
+    zoomResetButton,
     documentTarget = globalThis.document,
     sensitivity = 1.5,
+    accelerate = sensitivity !== 1,
+    holdDragMs = HOLD_DRAG_MS,
+    doubleTapDragMs = DOUBLE_TAP_DRAG_MS,
+    onActivity,
   },
 ) {
   if (!button || !surface || !documentTarget || rfb.viewOnly) return () => {};
@@ -152,16 +189,31 @@ export function attachMobileTrackpad(
   let lastY = 0;
   let startX = 0;
   let startY = 0;
+  let lastMoveAt = 0;
   let scrollStartY = 0;
   let twoFingerStart = [];
+  let twoFingerMode = null;
+  let twoFingerStartDist = 0;
+  let twoFingerStartZoom = 1;
+  let twoFingerMid = { x: 0, y: 0 };
+  let twoFingerStartMid = { x: 0, y: 0 };
   let cursorX = null;
   let cursorY = null;
   let moved = false;
+  let dragging = false;
+  let dragLocked = false;
+  let doubleTapArmed = false;
+  let lastTapAt = 0;
+  let holdTimer = null;
+  let clickFlashTimer = null;
   let twoFinger = false;
   let scrollY = 0;
   let scrolled = false;
   let previousBounds = null;
-  const view = createViewZoom(surface);
+  const updateZoomReset = (zoomed) => {
+    if (zoomResetButton) zoomResetButton.hidden = !enabled || !zoomed;
+  };
+  const view = createViewZoom(surface, { onZoomChange: updateZoomReset });
 
   const canvas = () => surface.querySelector("canvas");
   const clampToCanvas = (x, y) => {
@@ -184,10 +236,19 @@ export function attachMobileTrackpad(
     if (!bounds || cursorX == null || cursorY == null) return null;
     return view.toCanvas(cursorX, cursorY, bounds);
   };
+  const isButtonHeld = () => dragging || dragLocked;
   const mouse = (type, buttonNumber = 0) => {
     const target = (type === "mouseup" && captureOverlay()) || canvas();
     const point = canvasPoint();
     if (!target || !point) return;
+    const buttons =
+      type === "mousedown"
+        ? buttonNumber === 2
+          ? 2
+          : 1
+        : type === "mousemove" && isButtonHeld()
+          ? 1
+          : 0;
     target.dispatchEvent(
       new MouseEvent(type, {
         bubbles: true,
@@ -195,13 +256,68 @@ export function attachMobileTrackpad(
         clientX: point.x,
         clientY: point.y,
         button: buttonNumber,
-        buttons: type === "mousedown" ? (buttonNumber === 2 ? 2 : 1) : 0,
+        buttons,
       }),
     );
   };
   const click = (buttonNumber) => {
     mouse("mousedown", buttonNumber);
     mouse("mouseup", buttonNumber);
+  };
+  const flashClick = () => {
+    if (!pointer?.classList) return;
+    pointer.classList.remove("clicking");
+    if (clickFlashTimer) clearTimeout(clickFlashTimer);
+    pointer.classList.add("clicking");
+    clickFlashTimer = setTimeout(() => {
+      clickFlashTimer = null;
+      pointer.classList?.remove("clicking");
+    }, 160);
+  };
+  const syncDragUi = () => {
+    const held = isButtonHeld();
+    pointer?.classList?.toggle("dragging", held);
+    if (dragLockButton) {
+      dragLockButton.setAttribute("aria-pressed", String(dragLocked));
+      dragLockButton.classList?.toggle("active", dragLocked);
+    }
+  };
+  const clearHoldTimer = () => {
+    if (holdTimer !== null) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+    }
+  };
+  const beginDrag = () => {
+    if (!enabled || isButtonHeld()) return;
+    dragging = true;
+    syncDragUi();
+    mouse("mousedown", 0);
+    globalThis.navigator?.vibrate?.(12);
+  };
+  const endDrag = () => {
+    clearHoldTimer();
+    if (!dragging) return;
+    dragging = false;
+    syncDragUi();
+    if (!dragLocked) mouse("mouseup", 0);
+  };
+  const setDragLocked = (next) => {
+    if (!enabled && next) return;
+    if (next === dragLocked) return;
+    clearHoldTimer();
+    if (next) {
+      const alreadyHeld = dragging;
+      dragging = false;
+      dragLocked = true;
+      syncDragUi();
+      if (!alreadyHeld) mouse("mousedown", 0);
+    } else {
+      dragging = false;
+      dragLocked = false;
+      syncDragUi();
+      mouse("mouseup", 0);
+    }
   };
   // noVNC turns every 50px of wheel delta into one scroll step at the pointer.
   const wheel = (deltaY) => {
@@ -225,18 +341,24 @@ export function attachMobileTrackpad(
     pointer.toggleAttribute("hidden", hidden);
     if (!hidden) pointer.style.transform = `translate(${cursorX}px, ${cursorY}px)`;
   };
-  const positionCursor = (deltaX = 0, deltaY = 0) => {
+  const scaleDelta = (deltaX, deltaY, dtMs) => {
+    if (!accelerate) return { x: deltaX * sensitivity, y: deltaY * sensitivity };
+    const dist = Math.hypot(deltaX, deltaY);
+    if (dist === 0) return { x: 0, y: 0 };
+    const speed = dist / Math.max(8, Math.min(80, dtMs));
+    // Slow finger movement stays ultra-precise (~0.75x); fast swipes accelerate up to ~2.4x.
+    const gain = sensitivity * (0.75 + 1.65 * Math.min(1, Math.max(0, (speed - 0.2) / 1.3)));
+    return { x: deltaX * gain, y: deltaY * gain };
+  };
+  const positionCursor = (deltaX = 0, deltaY = 0, dtMs = 16) => {
     const target = canvas();
     if (!target) return;
     const bounds = target.getBoundingClientRect();
     if (bounds.width <= 0 || bounds.height <= 0) return;
     cursorX ??= bounds.left + bounds.width / 2;
     cursorY ??= bounds.top + bounds.height / 2;
-    const shown = view.follow(
-      cursorX + deltaX * sensitivity,
-      cursorY + deltaY * sensitivity,
-      bounds,
-    );
+    const scaled = scaleDelta(deltaX, deltaY, dtMs);
+    const shown = view.follow(cursorX + scaled.x, cursorY + scaled.y, bounds);
     const next = clampToCanvas(shown.x, shown.y);
     if (!next) return;
     cursorX = next.x;
@@ -246,9 +368,14 @@ export function attachMobileTrackpad(
     mouse("mousemove");
   };
   const setEnabled = (next) => {
+    if (!next) {
+      endDrag();
+      setDragLocked(false);
+    }
     enabled = next;
     touchId = null;
     twoFinger = false;
+    twoFingerMode = null;
     const label = enabled ? "Use direct touch" : "Use trackpad";
     button.setAttribute("aria-pressed", String(enabled));
     button.setAttribute("aria-label", label);
@@ -256,12 +383,30 @@ export function attachMobileTrackpad(
     button.classList.toggle("active", enabled);
     surface.classList.toggle("trackpad-active", enabled);
     if (viewControls) viewControls.hidden = !enabled;
+    if (dragLockButton) dragLockButton.hidden = !enabled;
     // noVNC's own touch handling does not know about the zoom.
     if (!enabled) view.reset();
+    updateZoomReset(view.getZoom() > 1.02);
     if (enabled) positionCursor();
     showPointer();
   };
   const onButtonClick = () => setEnabled(!enabled);
+  const onDragLockClick = () => setDragLocked(!dragLocked);
+  const onZoomResetClick = () => {
+    if (!enabled) return;
+    const point = canvasPoint();
+    view.reset();
+    const bounds = canvas()?.getBoundingClientRect();
+    if (point && bounds) {
+      const next = clampToCanvas(point.x, point.y);
+      if (next) {
+        cursorX = next.x;
+        cursorY = next.y;
+        previousBounds = bounds;
+        showPointer();
+      }
+    }
+  };
   const onViewClick = (event) => {
     const action = event.target?.closest?.("[data-view]")?.dataset.view;
     if (!enabled || cursorX == null || cursorY == null) return;
@@ -288,13 +433,21 @@ export function attachMobileTrackpad(
     typeof surface.contains === "function"
       ? Array.from(event.touches ?? []).filter((touch) => surface.contains(touch.target))
       : Array.from(event.targetTouches ?? event.touches ?? []);
-  const averageY = (touches) => (touches[0].clientY + touches[1].clientY) / 2;
+  const averagePoint = (touches) => ({
+    x: (touches[0].clientX + touches[1].clientX) / 2,
+    y: (touches[0].clientY + touches[1].clientY) / 2,
+  });
+  const touchDistance = (touches) =>
+    Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
   const onTouchStart = (event) => {
     if (!enabled) return;
+    onActivity?.();
     consume(event);
     const touches = surfaceTouches(event);
     if (touches.length >= 2) {
-      // A second finger turns the gesture into a scroll; it never moves or clicks.
+      clearHoldTimer();
+      endDrag();
+      // A second finger turns the gesture into a scroll or pinch; it never moves or clicks.
       if (!twoFinger) {
         scrolled = moved && touches.some((touch) => touch.identifier === touchId);
         twoFingerStart = touches.map(({ identifier, clientX, clientY }) => ({
@@ -302,26 +455,45 @@ export function attachMobileTrackpad(
           clientX,
           clientY,
         }));
+        twoFingerMode = null;
+        twoFingerStartDist = touchDistance(touches);
+        twoFingerStartZoom = view.getZoom();
+        twoFingerStartMid = averagePoint(touches);
       }
       if (touches.length > 2) scrolled = true;
       twoFinger = true;
-      scrollY = averageY(touches);
+      twoFingerMid = averagePoint(touches);
+      scrollY = twoFingerMid.y;
       scrollStartY = scrollY;
       return;
     }
     const touch = event.changedTouches?.[0];
     if (!touch) return;
     // A touch whose end was lost never blocks the next one.
+    clearHoldTimer();
     twoFinger = false;
+    twoFingerMode = null;
     touchId = touch.identifier;
     lastX = touch.clientX;
     lastY = touch.clientY;
     startX = lastX;
     startY = lastY;
+    lastMoveAt = Date.now();
     moved = false;
+    doubleTapArmed = !dragLocked && lastTapAt > 0 && lastMoveAt - lastTapAt <= doubleTapDragMs;
+    if (!dragLocked) {
+      const armedId = touch.identifier;
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        if (enabled && !twoFinger && !moved && touchId === armedId) {
+          beginDrag();
+        }
+      }, holdDragMs);
+    }
   };
   const onTouchMove = (event) => {
     if (!enabled) return;
+    onActivity?.();
     consume(event);
     if (twoFinger) {
       const touches = surfaceTouches(event);
@@ -329,45 +501,109 @@ export function attachMobileTrackpad(
         scrolled = true;
         return;
       }
-      const y = averageY(touches);
+      const mid = averagePoint(touches);
+      const dist = touchDistance(touches);
       if (
-        Math.abs(scrollStartY - y) > 5 ||
+        Math.abs(scrollStartY - mid.y) > TAP_SLOP_PX ||
         touches.some((touch) => {
           const start = twoFingerStart.find((item) => item.identifier === touch.identifier);
           return (
-            !start || Math.hypot(touch.clientX - start.clientX, touch.clientY - start.clientY) > 5
+            !start ||
+            Math.hypot(touch.clientX - start.clientX, touch.clientY - start.clientY) > TAP_SLOP_PX
           );
         })
-      )
+      ) {
         scrolled = true;
-      if (scrolled) wheel(scrollY - y);
-      scrollY = y;
+      }
+      if (twoFingerMode === null) {
+        const distDelta = Math.abs(dist - twoFingerStartDist);
+        const midDelta = Math.hypot(mid.x - twoFingerStartMid.x, mid.y - twoFingerStartMid.y);
+        if (distDelta > 10 && distDelta > midDelta * 0.75) {
+          twoFingerMode = "pinch";
+          scrolled = true;
+        } else if (midDelta > TAP_SLOP_PX || Math.abs(scrollStartY - mid.y) > TAP_SLOP_PX) {
+          twoFingerMode = "scroll";
+          scrolled = true;
+        }
+      }
+      if (twoFingerMode === "pinch" && twoFingerStartDist > 0) {
+        const anchor = canvasPoint();
+        const nextZoom = twoFingerStartZoom * (dist / Math.max(20, twoFingerStartDist));
+        view.setZoom(nextZoom, mid.x, mid.y, mid.x - twoFingerMid.x, mid.y - twoFingerMid.y);
+        const bounds = canvas()?.getBoundingClientRect();
+        if (anchor && bounds) {
+          const z = view.getZoom();
+          const next = clampToCanvas(
+            bounds.left + (anchor.x - bounds.left) * z,
+            bounds.top + (anchor.y - bounds.top) * z,
+          );
+          if (next) {
+            cursorX = next.x;
+            cursorY = next.y;
+            previousBounds = bounds;
+            showPointer();
+          }
+        }
+      } else if (scrolled) {
+        wheel(scrollY - mid.y);
+      }
+      twoFingerMid = mid;
+      scrollY = mid.y;
       return;
     }
     if (touchId === null) return;
     const touch = changedTouch(event, touchId);
     if (!touch) return;
+    const now = Date.now();
     const deltaX = touch.clientX - lastX;
     const deltaY = touch.clientY - lastY;
-    if (Math.hypot(touch.clientX - startX, touch.clientY - startY) > 5) moved = true;
-    positionCursor(deltaX, deltaY);
+    if (Math.hypot(touch.clientX - startX, touch.clientY - startY) > TAP_SLOP_PX) {
+      moved = true;
+      clearHoldTimer();
+      if (doubleTapArmed && !isButtonHeld()) {
+        doubleTapArmed = false;
+        beginDrag();
+      }
+    }
+    positionCursor(deltaX, deltaY, now - lastMoveAt);
+    lastMoveAt = now;
     lastX = touch.clientX;
     lastY = touch.clientY;
   };
   const finishTouch = (event, clicks) => {
     if (!enabled) return;
+    onActivity?.();
     consume(event);
     if (twoFinger) {
       if (!clicks) scrolled = true;
       if (surfaceTouches(event).length > 0) return;
       twoFinger = false;
+      twoFingerMode = null;
       touchId = null;
       if (clicks && !scrolled) click(2);
       return;
     }
     if (touchId === null || !changedTouch(event, touchId)) return;
+    clearHoldTimer();
     touchId = null;
-    if (clicks && !moved) click(0);
+    doubleTapArmed = false;
+    if (dragging) {
+      endDrag();
+      lastTapAt = 0;
+      return;
+    }
+    if (clicks && !moved) {
+      if (dragLocked) {
+        setDragLocked(false);
+        lastTapAt = 0;
+        return;
+      }
+      flashClick();
+      click(0);
+      lastTapAt = Date.now();
+    } else if (!clicks || moved) {
+      lastTapAt = 0;
+    }
   };
   const onTouchEnd = (event) => finishTouch(event, true);
   const onTouchCancel = (event) => finishTouch(event, false);
@@ -402,6 +638,8 @@ export function attachMobileTrackpad(
 
   button.hidden = false;
   button.addEventListener("click", onButtonClick);
+  dragLockButton?.addEventListener("click", onDragLockClick);
+  zoomResetButton?.addEventListener("click", onZoomResetClick);
   viewControls?.addEventListener("click", onViewClick);
   surface.addEventListener("mousemove", onMouseMove, true);
   surface.addEventListener("touchstart", onTouchStart, listen);
@@ -412,9 +650,15 @@ export function attachMobileTrackpad(
   setEnabled(true);
 
   return () => {
+    clearHoldTimer();
+    if (clickFlashTimer) clearTimeout(clickFlashTimer);
+    endDrag();
+    setDragLocked(false);
     resizeObserver?.disconnect();
     surface.removeEventListener("mousemove", onMouseMove, true);
     button.removeEventListener("click", onButtonClick);
+    dragLockButton?.removeEventListener("click", onDragLockClick);
+    zoomResetButton?.removeEventListener("click", onZoomResetClick);
     viewControls?.removeEventListener("click", onViewClick);
     surface.removeEventListener("touchstart", onTouchStart, listen);
     surface.removeEventListener("touchmove", onTouchMove, listen);
@@ -424,6 +668,8 @@ export function attachMobileTrackpad(
     surface.classList.remove("trackpad-active");
     view.reset();
     if (viewControls) viewControls.hidden = true;
+    if (dragLockButton) dragLockButton.hidden = true;
+    if (zoomResetButton) zoomResetButton.hidden = true;
     pointer?.toggleAttribute("hidden", true);
   };
 }
@@ -708,6 +954,7 @@ export function attachMobileKeyboard(
   };
   const isChromeTarget = (target) => {
     if (target === button || button.contains?.(target)) return true;
+    if (button.closest?.("#mobile-chrome")?.contains?.(target)) return true;
     if (button.parentElement?.contains?.(target)) return true;
     if (keyBar && (target === keyBar || keyBar.contains?.(target))) return true;
     return false;

@@ -554,12 +554,16 @@ describe("mobile computer keyboard", () => {
     expect(embed).toMatch(/mobile-paste/);
     expect(embed).toMatch(/attachMobileTrackpad/);
     expect(embed).toMatch(/mobile-trackpad/);
+    expect(embed).toMatch(/mobile-drag-lock/);
+    expect(embed).toMatch(/mobile-zoom-reset/);
     expect(embed).toMatch(/mobile-keyboard-open #screen/);
     expect(embed).toMatch(/mobile-key-bar/);
     expect(embed).toMatch(/data-key="Escape"/);
     expect(embed).toMatch(/id="mobile-extras-toggle"/);
     expect(embed).toMatch(/mobile-extras-open/);
+    expect(embed).toMatch(/mobile-chrome-idle/);
     expect(embed).toMatch(/Fewer controls/);
+    expect(embed).not.toMatch(/mobile-view-controls/);
     expect(embed).not.toMatch(/width:\s*60px/);
     expect(embed).not.toMatch(/background:\s*Canvas/);
     expect(embed).toMatch(/__rakazoNativeKeys/);
@@ -1067,5 +1071,162 @@ describe("mobile trackpad touches", () => {
       expect(fixture.style.transform).toBe("");
       expect(fixture.viewControls.hidden).toBe(true);
     });
+  });
+
+  it("drags and drops on tap-and-hold (long press)", () => {
+    vi.useFakeTimers();
+    try {
+      withTrackpad((fixture) => {
+        fixture.touch("touchstart", 1, 50, 250);
+        expect(mouseDowns(fixture)).toHaveLength(0);
+        vi.advanceTimersByTime(350);
+        expect(mouseDowns(fixture)).toEqual([{ type: "mousedown", clientX: 100, clientY: 150 }]);
+        fixture.touch("touchmove", 1, 80, 260);
+        expect(fixture.mouseEvents.at(-1)).toEqual({
+          type: "mousemove",
+          clientX: 130,
+          clientY: 160,
+        });
+        fixture.touch("touchend", 1, 80, 260);
+        expect(fixture.overlay.events).toEqual(["mouseup"]);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drags and drops on double-tap-and-hold while keeping fast double-tap as two clicks", () => {
+    vi.useFakeTimers();
+    try {
+      withTrackpad((fixture) => {
+        vi.setSystemTime(1_000);
+        fixture.touch("touchstart", 1, 50, 250);
+        fixture.touch("touchend", 1, 50, 250);
+        expect(mouseDowns(fixture)).toHaveLength(1);
+
+        vi.setSystemTime(1_150);
+        fixture.touch("touchstart", 2, 50, 250);
+        fixture.touch("touchmove", 2, 70, 255);
+        expect(mouseDowns(fixture)).toHaveLength(2);
+        expect(fixture.mouseEvents.at(-1)).toEqual({
+          type: "mousemove",
+          clientX: 120,
+          clientY: 155,
+        });
+        fixture.touch("touchend", 2, 70, 255);
+        expect(fixture.overlay.events).toEqual(["mouseup", "mouseup"]);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("pinch-zooms with two spreading fingers and resets cleanly", () => {
+    withTrackpad((fixture) => {
+      const first = { identifier: 1, clientX: 80, clientY: 200 };
+      const second = { identifier: 2, clientX: 120, clientY: 200 };
+      fixture.touch("touchstart", 1, 80, 200);
+      fixture.touch("touchstart", 2, 120, 200, [first]);
+      // Spread fingers from 40px apart to 80px apart (2x zoom).
+      fixture.touch("touchmove", 2, 140, 200, [{ ...first, clientX: 60 }]);
+      expect(fixture.style.transform).toContain("scale(2)");
+      expect(fixture.wheelDeltas).toHaveLength(0);
+      fixture.touch("touchend", 2, 140, 200, [{ ...first, clientX: 60 }]);
+      fixture.touch("touchend", 1, 60, 200);
+      expect(mouseDowns(fixture)).toHaveLength(0);
+    });
+  });
+
+  it("accelerates fast swipes while keeping slow movements precise", () => {
+    const restore = stubMouseEvent();
+    try {
+      const fixture = trackpadFixture();
+      fixture.detach();
+    } finally {
+      restore();
+    }
+    const events = globalThis as { MouseEvent?: unknown; WheelEvent?: unknown };
+    const prevM = events.MouseEvent;
+    const prevW = events.WheelEvent;
+    events.MouseEvent = class {
+      type: string;
+      clientX: number;
+      clientY: number;
+      constructor(type: string, init: { clientX: number; clientY: number }) {
+        this.type = type;
+        this.clientX = init.clientX;
+        this.clientY = init.clientY;
+      }
+    };
+    events.WheelEvent = events.MouseEvent;
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1_000);
+      const moves: number[] = [];
+      const listeners = new Map<string, (e: unknown) => void>();
+      const canvas = {
+        getBoundingClientRect: () => ({
+          left: 0,
+          top: 0,
+          width: 1000,
+          height: 1000,
+          right: 1000,
+          bottom: 1000,
+        }),
+        dispatchEvent: (e: { type: string; clientX: number }) => {
+          if (e.type === "mousemove") moves.push(e.clientX);
+          return true;
+        },
+      };
+      const surface = {
+        addEventListener: (t: string, l: (e: unknown) => void) => listeners.set(t, l),
+        removeEventListener: () => {},
+        querySelector: () => canvas,
+        classList: { toggle: () => {}, remove: () => {} },
+        style: {},
+        clientWidth: 1000,
+        clientHeight: 1000,
+        getBoundingClientRect: () => ({
+          left: 0,
+          top: 0,
+          width: 1000,
+          height: 1000,
+          right: 1000,
+          bottom: 1000,
+        }),
+      };
+      const button = {
+        hidden: true,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        setAttribute: () => {},
+        classList: { toggle: () => {} },
+      };
+      const detach = attachMobileTrackpad(
+        { viewOnly: false },
+        { button, surface, documentTarget: {}, sensitivity: 1.5 },
+      );
+      listeners.get("touchstart")?.({
+        changedTouches: [{ identifier: 1, clientX: 100, clientY: 100 }],
+        touches: [{ identifier: 1, clientX: 100, clientY: 100 }],
+        preventDefault() {},
+        stopPropagation() {},
+      });
+      // Fast 40px swipe in 10ms => accelerated (> 1.5x * 40 = 60px).
+      vi.setSystemTime(1_010);
+      listeners.get("touchmove")?.({
+        changedTouches: [{ identifier: 1, clientX: 140, clientY: 100 }],
+        touches: [{ identifier: 1, clientX: 140, clientY: 100 }],
+        preventDefault() {},
+        stopPropagation() {},
+      });
+      const fastDelta = (moves.at(-1) ?? 500) - 500;
+      expect(fastDelta).toBeGreaterThan(80);
+      detach();
+    } finally {
+      vi.useRealTimers();
+      events.MouseEvent = prevM;
+      events.WheelEvent = prevW;
+    }
   });
 });

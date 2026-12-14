@@ -306,7 +306,7 @@ export function ShellChatArea({
                   onRefresh={computerControls.refreshDockedComputer}
                   hasControl={computerControls.hasControl}
                   onTakeControl={computerControls.takeDockedControl}
-                  onRelease={() => computerControls.releaseComputer()}
+                  onRelease={(reason) => computerControls.releaseComputer(reason)}
                   onOpenFullWindow={() => void openComputer(active.id)}
                   onClose={() => screenDockPreference.set(false)}
                 />

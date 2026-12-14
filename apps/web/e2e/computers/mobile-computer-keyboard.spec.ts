@@ -88,43 +88,48 @@ test("touch users can open and dismiss the remote computer keyboard", async ({
 }, testInfo) => {
   await openComputerEmbed(page);
   const keyboardButton = page.getByRole("button", { name: "Show keyboard" });
-  // The trackpad starts on, so its toggle offers direct touch.
   const trackpadButton = page.getByRole("button", { name: "Use direct touch" });
   const pasteButton = page.getByRole("button", { name: "Paste" });
+  const dragLockButton = page.getByRole("button", { name: "Drag lock" });
+  const extrasToggle = page.getByRole("button", { name: "More controls" });
   const keyboardInput = page.getByRole("textbox", { name: "Remote computer keyboard input" });
   const keyboardField = page.locator("#mobile-keyboard-input");
+  await expect(extrasToggle).toBeVisible();
+  // Only the single pill toggle sits on screen initially; controls stay tucked away.
+  await expect(keyboardButton).toBeHidden();
+  await expect(trackpadButton).toBeHidden();
+  await expect(pasteButton).toBeHidden();
+  await expect(dragLockButton).toBeHidden();
+  await expect(keyboardInput).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Escape" })).toBeHidden();
+  const toggleBox = await extrasToggle.boundingBox();
+  expect(toggleBox?.width).toBeLessThanOrEqual(36);
+  expect(toggleBox?.height).toBeLessThanOrEqual(36);
+
+  await extrasToggle.click();
+  await expect(page.getByRole("button", { name: "Fewer controls" })).toBeVisible();
   await expect(keyboardButton).toBeVisible();
   await expect(trackpadButton).toBeVisible();
   await expect(pasteButton).toBeVisible();
-  await expect(keyboardInput).toHaveCount(0);
-  // Zoom, scroll and the extra keys stay out of the desktop until asked for.
+  await expect(dragLockButton).toBeVisible();
+  await expect(keyboardButton).toHaveCSS(
+    "background-color",
+    /rgba?\(0,\s*0,\s*0|rgba?\(9,\s*9,\s*11/,
+  );
+  // Extra key bar stays hidden until the keyboard opens.
   await expect(page.getByRole("button", { name: "Escape" })).toBeHidden();
-  await expect(page.getByRole("button", { name: "Zoom in" })).toBeHidden();
-  const keyboardBox = await keyboardButton.boundingBox();
-  expect(keyboardBox?.width).toBeLessThanOrEqual(36);
-  expect(keyboardBox?.height).toBeLessThanOrEqual(36);
-  await expect(keyboardButton).toHaveCSS("background-color", /rgba?\(9,\s*9,\s*11/);
 
-  await page.getByRole("button", { name: "More controls" }).click();
-  await expect(page.getByRole("button", { name: "Fewer controls" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Escape" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Ctrl" })).toBeVisible();
-  const zoom = page.getByRole("button", { name: "Zoom in" });
-  await expect(zoom).toBeVisible();
-  const zoomBox = await zoom.boundingBox();
-  expect(zoomBox?.width).toBeLessThanOrEqual(36);
-  expect(zoomBox?.height).toBeLessThanOrEqual(36);
-  // Along the bottom edge, not floating over the middle of the desktop.
-  expect(zoomBox?.y).toBeGreaterThan(500);
   await trackpadButton.click();
   await expect(page.getByRole("button", { name: "Use trackpad" })).toBeVisible();
-  await expect(zoom).toBeHidden();
+  await expect(dragLockButton).toBeHidden();
   await page.getByRole("button", { name: "Use trackpad" }).click();
   await expect(trackpadButton).toBeVisible();
-  await expect(zoom).toBeVisible();
+  await expect(dragLockButton).toBeVisible();
 
   await keyboardButton.click();
   await expect(page.getByRole("button", { name: "Hide keyboard" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Escape" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ctrl" })).toBeVisible();
   await expect(keyboardInput).toBeFocused();
   await expect(page.locator("html")).toHaveClass(/mobile-keyboard-open/);
   await expect(page.locator("#screen")).toHaveCSS("height", "420px");
@@ -185,6 +190,7 @@ test("touch users can paste clipboard text without a keyboard chord", async ({
   page,
 }, testInfo) => {
   await openComputerEmbed(page, { clipboardText: "from-phone" });
+  await page.getByRole("button", { name: "More controls" }).click();
   const pasteButton = page.getByRole("button", { name: "Paste" });
   await expect(pasteButton).toBeVisible();
   await captureScreenshot(page, testInfo, "mobile-computer-paste");
@@ -197,6 +203,7 @@ test("touch users can paste clipboard text without a keyboard chord", async ({
 
 test("Paste focuses the keyboard when the clipboard API is denied", async ({ page }) => {
   await openComputerEmbed(page, { clipboardText: null });
+  await page.getByRole("button", { name: "More controls" }).click();
   await page.getByRole("button", { name: "Paste" }).click();
   const keyboardInput = page.getByRole("textbox", { name: "Remote computer keyboard input" });
   await expect(keyboardInput).toBeFocused();
