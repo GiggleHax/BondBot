@@ -90,7 +90,11 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+      # The runner is discarded. Removing the builder walks its local layer cache and took
+      # about two minutes after the app image validation.
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        with:
+          cleanup: false
       - id: meta
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
@@ -106,10 +110,16 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: ${{ matrix.name == 'app' && format('GIT_SHA={0}', github.sha) || '' }}
+          # Main publishes linux/amd64 under <name>-amd64. Pull requests build that architecture,
+          # so a first validation can reuse it. The pull-request scope is this PR's own warm cache.
           cache-from: |
             type=gha,scope=pr-${{ github.event.pull_request.number }}-${{ matrix.name }}
+            type=gha,scope=${{ matrix.name }}-amd64
             type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=pr-${{ github.event.pull_request.number }}-${{ matrix.name }}
+          # mode=min stores the final image layers. mode=max also uploaded every intermediate
+          # stage, including both pnpm installs, and that export took about four minutes of a
+          # ten-minute app validation while the install itself took one.
+          cache-to: type=gha,mode=min,scope=pr-${{ github.event.pull_request.number }}-${{ matrix.name }}
           provenance: false
           sbom: false
       - uses: ./.github/actions/setup-trivy
@@ -179,7 +189,10 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+      # The runner is discarded. Removing the builder after the app image took about three minutes.
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        with:
+          cleanup: false
       - name: Log in to GHCR
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
@@ -208,7 +221,10 @@ jobs:
           # GET /health can report the exact source commit without a deployment-supplied override.
           build-args: ${{ matrix.name == 'app' && format('GIT_SHA={0}', github.sha) || '' }}
           cache-from: type=gha,scope=${{ matrix.name }}-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}-${{ matrix.arch }}
+          # mode=min stores the final image layers. mode=max also uploaded every intermediate
+          # stage, and that export took about six minutes of the arm64 app build on main while
+          # the install itself took under a minute.
+          cache-to: type=gha,mode=min,scope=${{ matrix.name }}-${{ matrix.arch }}
           provenance: mode=max
           sbom: true
       # Before any tag points at it: the untagged digest is unreachable without this run's output.
@@ -248,8 +264,13 @@ jobs:
       updater: ${{ steps.depot.outputs.updater }}
       computer: ${{ steps.depot.outputs.computer }}
       vpn: ${{ steps.depot.outputs.vpn }}
+    # GitHub queues a job for its concurrency group before it evaluates `if`. With no Depot
+    # project this job is skipped, but on main it still waited in publish-image-* behind the
+    # previous push (about 40 minutes on a burst) and the GitHub fallback builds wait on it.
+    # A missing project uses a group nothing else holds, so the skip is immediate. A configured
+    # project keeps the per-image lock.
     concurrency:
-      group: publish-image-${{ github.ref }}-${{ matrix.name }}
+      group: ${{ vars.DEPOT_PROJECT_ID != '' && format('publish-image-{0}-{1}', github.ref, matrix.name) || format('build-depot-absent-{0}-{1}', github.run_id, matrix.name) }}
       cancel-in-progress: false
       queue: max
     strategy:

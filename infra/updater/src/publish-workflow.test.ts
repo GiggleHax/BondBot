@@ -104,6 +104,10 @@ describe("server image publish workflow", () => {
     expect(depot.permissions?.["id-token"]).toBe("write");
     // biome-ignore lint/suspicious/noTemplateCurlyInString: this is the literal workflow expression
     expect(workflowText).toContain("project: ${{ vars.DEPOT_PROJECT_ID }}");
+    // A skipped Depot job must not join the publish lock: GitHub queues the group before `if`.
+    expect(depot.concurrency?.group).toContain("vars.DEPOT_PROJECT_ID");
+    expect(depot.concurrency?.group).toContain("github.run_id");
+    expect(depot.concurrency?.group).toContain("publish-image-");
   });
 
   it("rebuilds on GitHub's runners when a Depot build fails", () => {
@@ -217,7 +221,22 @@ describe("server image publish workflow", () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions cache scope
     const cacheScope = "scope=pr-${{ github.event.pull_request.number }}-${{ matrix.name }}";
     expect(build?.with?.["cache-from"]).toContain(cacheScope);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions cache scope
+    expect(build?.with?.["cache-from"]).toContain("scope=${{ matrix.name }}-amd64");
     expect(build?.with?.["cache-to"]).toContain(cacheScope);
+    expect(build?.with?.["cache-to"]).toContain("mode=min");
+    const buildx = validate.steps.filter((step) =>
+      step.uses?.startsWith("docker/setup-buildx-action@"),
+    );
+    expect(buildx).toHaveLength(1);
+    expect(buildx[0]?.with?.cleanup).toBe(false);
+    const nativeBuild = workflow.jobs.build.steps.find((step) => step.id === "build");
+    expect(nativeBuild?.with?.["cache-to"]).toContain("mode=min");
+    expect(
+      workflow.jobs.build.steps.find((step) =>
+        step.uses?.startsWith("docker/setup-buildx-action@"),
+      )?.with?.cleanup,
+    ).toBe(false);
     for (const text of [workflowText, publisherText, scannerText]) {
       for (const match of text.matchAll(/uses:\s+([^\s#]+)/g)) {
         if (match[1] === publicationAction || match[1] === "./.github/actions/setup-trivy")
