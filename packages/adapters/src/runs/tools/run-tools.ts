@@ -10,6 +10,7 @@ import {
   READ_USAGE_ARGS_ERROR,
   readUsageArgs,
 } from "../../billing/read-usage.tool-definition.js";
+import { readSpendRules } from "../../billing/spend-rules.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
 import { isSandboxGoneError } from "../../computers/sandbox/sandbox-errors.js";
 import {
@@ -129,7 +130,15 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
         await ctx.trust.receivedOutsideMessage(),
       );
       if (refused) return call.finish({ error: refused });
-      return call.finish(await readUsage(ctx.deps.prisma, ctx.fleetRun, input.data));
+      const rules = await readSpendRules(
+        {
+          prisma: ctx.deps.prisma,
+          secrets: ctx.deps.secretStore,
+          allowPrivateEndpoint: ctx.deps.mcpAllowPrivateEndpoint,
+        },
+        ctx.fleetRun,
+      );
+      return call.finish(await readUsage(ctx.deps.prisma, ctx.fleetRun, input.data, rules));
     },
   ],
   ...[...PAGE_BROWSER_TOOL_NAMES].map((name) => [name, pageBrowserTool] as const),

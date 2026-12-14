@@ -1,5 +1,5 @@
 import type { UsageBreakdown } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, SpendRules } from "@rakazo/db";
 import { readRoutineRunHealth, readUsageBreakdown, usageWindowStart } from "@rakazo/db";
 import type { RunSource } from "../runs/assembly/run-context.js";
 import type { FleetRun } from "../tools/fleet-tools.js";
@@ -71,7 +71,12 @@ export async function isOwnUsageChat(
  * What the member running this bot used, and how their routines ran, read only through the shared
  * usage breakdown and routine history over one window. It writes nothing.
  */
-export async function readUsage(prisma: PrismaClient, run: FleetRun, args: Args) {
+export async function readUsage(
+  prisma: PrismaClient,
+  run: FleetRun,
+  args: Args,
+  rules?: SpendRules,
+) {
   let bot = { id: run.botId };
   if (args.bot_id && args.bot_id !== run.botId) {
     const target = await resolveBot(prisma, run, { bot_id: args.bot_id });
@@ -82,7 +87,7 @@ export async function readUsage(prisma: PrismaClient, run: FleetRun, args: Args)
     prisma,
     { userId: run.userId },
     { spaceId: run.spaceId, botId: bot.id, range: "30d" },
-    { days: args.days },
+    { days: args.days, rules },
   );
   const health = await readRoutineRunHealth(
     prisma,
@@ -159,6 +164,7 @@ function usageView(
       output_tokens: totals.outputTokens,
       ...(totals.tokensPartial && { tokens_partial: true }),
       cost_usd: totals.costUsd,
+      ...(totals.includedCalls && { subscription_calls: totals.includedCalls }),
       unpriced_calls: totals.unpricedCalls ?? 0,
     },
     daily: usage.overTime.map((point) => ({

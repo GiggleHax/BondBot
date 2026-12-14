@@ -189,10 +189,15 @@ export function SessionUsagePopover({
   const count = (value: number) => countFmt.format(value);
 
   const tokensText = `${formatCompactTokens(data.totalTokens)}${data.tokensPartial ? "+" : ""}`;
+  // Nothing was billed per call, so a price would only mislead.
+  const allIncluded = data.includedCalls > 0 && data.includedCalls === data.modelCalls;
+  const includedCostText = formatSessionCost(data.includedCostUsd, { locale });
   const sessionCost = (compact: boolean) =>
-    data.costUsd == null
-      ? null
-      : `${data.costEstimated ? "~" : ""}${formatSessionCost(data.costUsd, { compact, locale })}${data.unpricedCalls > 0 ? "+" : ""}`;
+    allIncluded
+      ? t`In plan`
+      : data.costUsd == null
+        ? null
+        : `${data.costEstimated ? "~" : ""}${formatSessionCost(data.costUsd, { compact, locale })}${data.unpricedCalls > 0 ? "+" : ""}`;
   const costText = sessionCost(true);
   const fullCostText = sessionCost(false) ?? "—";
 
@@ -205,6 +210,7 @@ export function SessionUsagePopover({
       ? (data.cacheReadCostUsd ?? 0) + (data.cacheWriteCostUsd ?? 0)
       : null;
   const cacheCostMeta =
+    !allIncluded &&
     cacheCostSum !== null &&
     (data.cacheReadTokens > 0 || data.cacheWriteTokens > 0 || cacheCostSum > 0)
       ? formatSessionCost(cacheCostSum, { locale })
@@ -271,14 +277,18 @@ export function SessionUsagePopover({
             label={t`Input tokens`}
             value={count(data.inputTokens)}
             meta={
-              data.inputCostUsd != null ? formatSessionCost(data.inputCostUsd, { locale }) : null
+              !allIncluded && data.inputCostUsd != null
+                ? formatSessionCost(data.inputCostUsd, { locale })
+                : null
             }
           />
           <UsageStat
             label={t`Output tokens`}
             value={count(data.outputTokens)}
             meta={
-              data.outputCostUsd != null ? formatSessionCost(data.outputCostUsd, { locale }) : null
+              !allIncluded && data.outputCostUsd != null
+                ? formatSessionCost(data.outputCostUsd, { locale })
+                : null
             }
           />
           <UsageStat
@@ -330,6 +340,10 @@ export function SessionUsagePopover({
                       <span className="ms-2">
                         {formatSessionCost(entry.costUsd, { compact: true, locale })}
                       </span>
+                    ) : entry.includedCalls > 0 ? (
+                      <span className="ms-2">
+                        <Trans>In plan</Trans>
+                      </span>
                     ) : null}
                   </span>
                 </li>
@@ -338,7 +352,7 @@ export function SessionUsagePopover({
           </div>
         ) : null}
 
-        {data.pricing || data.costEstimated || data.unpricedCalls > 0 ? (
+        {data.pricing || data.costEstimated || data.unpricedCalls > 0 || data.includedCalls > 0 ? (
           <div className="space-y-0.5 border-t border-border pt-2 text-caption text-muted-foreground tabular-nums">
             {data.pricing ? (
               <div className="flex flex-wrap gap-x-2">
@@ -349,6 +363,18 @@ export function SessionUsagePopover({
                     {formatRatePerMillion(data.pricing.cacheReadPerMillion, locale)}/1M cache
                   </span>
                 ) : null}
+              </div>
+            ) : null}
+            {data.includedCalls > 0 ? (
+              <div>
+                {data.includedCostUsd > 0 ? (
+                  <Trans>
+                    Subscription calls are not counted. At list price they would be{" "}
+                    {includedCostText}.
+                  </Trans>
+                ) : (
+                  <Trans>Subscription calls are not counted.</Trans>
+                )}
               </div>
             ) : null}
             {data.costEstimated ? (

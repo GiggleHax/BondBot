@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { UsageBreakdown, UsageBreakdownInput, UsageSummary } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { readSpendGaps, readUsageBreakdown } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
@@ -502,6 +503,86 @@ describeBreakdown("usage.breakdown", () => {
       0.04,
       10,
     );
+  });
+
+  it("counts only money spent, not what a subscription covered", async () => {
+    const cookie = await signup(app, `usage-plan-${stamp}@rakazo.test`, "Plan");
+    const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
+      name: "Subscriber",
+      title: "",
+      description: "",
+      instructions: "",
+      notifyOnFinish: false,
+    });
+    const thread = await prisma.thread.findFirstOrThrow({ where: { botId: bot.id } });
+    const row = (
+      provider: string,
+      model: string,
+      billing: string | null,
+      costUsd: number | null,
+      tokens: number | null = 1_000_000,
+      at = new Date(Date.now() - 60_000),
+    ) => ({
+      spaceId: thread.spaceId,
+      userId: thread.userId,
+      botId: bot.id,
+      provider,
+      model,
+      billing,
+      costUsd,
+      inputTokens: tokens,
+      outputTokens: tokens,
+      totalTokens: tokens === null ? null : tokens * 2,
+      createdAt: at,
+    });
+    const signedIn = new Date(Date.now() - DAY);
+    await prisma.usageRecord.createMany({
+      data: [
+        row("xai", "grok", "subscription", 2),
+        row("openrouter", "paid", "api_key", 0.5),
+        // Untagged: only the one made after the sign-in was the subscription's.
+        row("anthropic", "claude", null, 4),
+        row("anthropic", "claude", null, 0.25, 1_000_000, new Date(Date.now() - 2 * DAY)),
+        // The endpoint reported no price, and an interrupted call reported no tokens either.
+        row("openai-compatible", "venice", "custom_endpoint", null),
+        row("openai-compatible", "venice", "custom_endpoint", null, null),
+      ],
+    });
+
+    const tagged = await rpc<UsageBreakdown>(app, cookie, "usage/breakdown", { range: "all" });
+    const grok = (usage: UsageBreakdown) => usage.models.find((model) => model.model === "grok");
+    expect(grok(tagged)).toMatchObject({ costUsd: 0, includedCalls: 1 });
+    expect(tagged.totals).toMatchObject({ includedCalls: 1, includedCostUsd: 2 });
+    const summary = await rpc<UsageSummary>(app, cookie, "usage/summary");
+    expect(summary.models?.find((model) => model.model === "grok")).toMatchObject({
+      costUsd: 0,
+      includedCalls: 1,
+    });
+
+    const usage = await readUsageBreakdown(
+      prisma,
+      { userId: thread.userId },
+      { range: "all" },
+      {
+        rules: {
+          subscriptionSince: [{ provider: "anthropic", since: signedIn }],
+          endpointRates: [{ model: "venice", input: 1, output: 2, cacheRead: 0, cacheWrite: 0 }],
+        },
+      },
+    );
+    // 0.5 paid by key, 0.25 before the sign-in, and 3 at the endpoint's prices.
+    expect(usage.totals.costUsd).toBeCloseTo(3.75, 9);
+    expect(usage.totals).toMatchObject({ includedCalls: 2, includedCostUsd: 6, unpricedCalls: 1 });
+    expect(usage.models.find((model) => model.model === "venice")?.costUsd).toBeCloseTo(3, 9);
+    expect(usage.models.find((model) => model.model === "claude")).toMatchObject({
+      costUsd: 0.25,
+      includedCalls: 1,
+    });
+
+    expect(await readSpendGaps(prisma, thread.userId)).toEqual({
+      untaggedProviders: ["anthropic"],
+      unpricedModels: ["venice"],
+    });
   });
 
   it("keeps a month's known totals when one of its days had only unpriced media", async () => {

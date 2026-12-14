@@ -301,3 +301,120 @@ it("labels stored estimates and does not charge free calls at catalog rates", as
     outputCostUsd: 0.002,
   });
 });
+
+function usageRow(overrides: Record<string, unknown>) {
+  return {
+    provider: "xai",
+    model: "grok-4.7",
+    inputTokens: 1000,
+    outputTokens: 1000,
+    pricingSnapshot: { input: 2, output: 6 },
+    costUsd: 0.008,
+    costSource: "pi-catalog-estimate",
+    billing: null,
+    operationKind: "answer",
+    createdAt: new Date("2026-12-05T12:00:00Z"),
+    ...overrides,
+  };
+}
+
+/** A subscription sign-in for `xai`, last saved when the thread was created (2026-12-05 10:00Z). */
+function subscriptionDeps(records: Array<Record<string, unknown>>) {
+  return makeDeps({
+    botModel: { provider: "xai", modelId: "grok-4.7" },
+    secretPlaintext: serializeModelSecret({
+      kind: "oauth",
+      credential: {
+        type: "oauth",
+        access: "access-token",
+        refresh: "refresh-token",
+        expires: Date.parse("2027-01-01T00:00:00Z"),
+      },
+    }),
+    records,
+  });
+}
+
+it("keeps subscription calls out of the cost and reports their list price apart", async () => {
+  const result = await readSessionUsage(
+    subscriptionDeps([
+      usageRow({ billing: "subscription" }),
+      usageRow({ billing: "api_key", costUsd: 0.5 }),
+    ]),
+    actor,
+    { botId: "bot-1" },
+  );
+
+  expect(result.costUsd).toBeCloseTo(0.5, 9);
+  expect(result.includedCostUsd).toBeCloseTo(0.008, 9);
+  expect(result.models[0]?.costUsd).toBeCloseTo(0.5, 9);
+  expect(result.models[0]?.includedCalls).toBe(1);
+  expect(result.totalTokens).toBe(4000);
+});
+
+it("costs nothing when every call was covered by a subscription", async () => {
+  const result = await readSessionUsage(
+    subscriptionDeps([usageRow({ billing: "subscription" })]),
+    actor,
+    { botId: "bot-1" },
+  );
+
+  expect(result.costUsd).toBe(0);
+  expect(result.costEstimated).toBe(false);
+  expect(result.unpricedCalls).toBe(0);
+  expect(result.inputCostUsd).toBe(0);
+  expect(result.models[0]?.costUsd).toBeNull();
+});
+
+it("treats untagged calls as subscription only while the sign-in predates them", async () => {
+  const result = await readSessionUsage(
+    subscriptionDeps([
+      usageRow({ createdAt: new Date("2026-12-05T12:00:00Z") }),
+      // Before the sign-in was saved: some other connection paid for this one.
+      usageRow({ createdAt: new Date("2026-12-05T09:00:00Z"), costUsd: 0.25 }),
+    ]),
+    actor,
+    { botId: "bot-1" },
+  );
+
+  expect(result.includedCostUsd).toBeCloseTo(0.008, 9);
+  expect(result.costUsd).toBeCloseTo(0.25, 9);
+});
+
+it("prices every model the endpoint lists, not only the one in use", async () => {
+  const listed = (id: string, input: number) => ({
+    id,
+    model_spec: { pricing: { input: { usd: input }, output: { usd: 0 } } },
+  });
+  const fetchMock = vi.fn(async () =>
+    Response.json({ data: [listed("current-model", 1), listed("earlier-model", 3)] }),
+  );
+  const row = usageRow({
+    provider: "openai-compatible",
+    billing: "custom_endpoint",
+    costUsd: null,
+    costSource: null,
+    pricingSnapshot: null,
+    inputTokens: 1_000_000,
+    outputTokens: 0,
+  });
+  const deps = makeDeps({
+    botModel: { provider: "openai-compatible", modelId: "current-model" },
+    secretPlaintext: serializeModelSecret({
+      kind: "openai_compatible",
+      baseUrl: "https://api.venice.ai/api/v1",
+      apiKey: "venice-key",
+      enabledModelIds: ["current-model"],
+    }),
+    modelConnectionFetch: fetchMock as unknown as typeof fetch,
+    records: [
+      { ...row, model: "current-model" },
+      { ...row, model: "earlier-model" },
+    ],
+  });
+
+  const result = await readSessionUsage(deps, actor, { botId: "bot-1" });
+
+  expect(result.unpricedCalls).toBe(0);
+  expect(result.costUsd).toBeCloseTo(4, 9);
+});

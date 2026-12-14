@@ -1,16 +1,16 @@
-import type { ListedModelPricing, ModelCredential } from "@rakazo/adapters";
+import type { ListedModelPricing, ModelCredential, SpendDeps } from "@rakazo/adapters";
 import {
   catalogModelLabel,
   catalogModelPricing,
   compatibleEndpointPreset,
-  compatibleModelMetadata,
   connectionModelSettings,
-  createOpenAiCompatibleFetch,
+  endpointMetadata,
   findConnectedModelCredential,
   listPiCatalog,
-  loadStoredModelSecret,
   modelProviderDefinition,
-  parseModelSecret,
+  readEndpointPricing,
+  readModelSecret,
+  readSubscriptionSignIns,
 } from "@rakazo/adapters";
 import type {
   Actor,
@@ -25,7 +25,6 @@ import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
 import { conversationRunsWhere, MEDIA_OPERATION_KINDS } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 import { modelSetup } from "../routes/shared.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
@@ -109,6 +108,15 @@ type ActiveModelMeta = {
   pricing: ListedModelPricing | undefined;
 };
 
+function spendDeps(deps: RouterDeps): SpendDeps {
+  return {
+    prisma: deps.prisma,
+    secrets: deps.secrets,
+    modelConnectionFetch: deps.modelConnectionFetch,
+    allowPrivateEndpoint: deps.env.mcpAllowPrivateEndpoint,
+  };
+}
+
 async function resolveActiveBotModelMeta(
   deps: RouterDeps,
   actor: Actor,
@@ -160,40 +168,18 @@ async function resolveActiveBotModelMeta(
   let pricing = catalogModelPricing(provider, modelId);
 
   if (credential) {
-    const loaded = await bestEffort(
-      "load model secret for session usage",
-      loadStoredModelSecret(deps.prisma, deps.secrets, actor.userId, credential.secretId),
-    );
-    if (loaded?.status === "loaded") {
-      try {
-        const secret = parseModelSecret(loaded.plaintext);
-        if (secret.kind === "openai_compatible") {
-          providerName = compatibleEndpointName(secret.baseUrl, credential.label);
-          modelLabel = modelId;
-          const settings = connectionModelSettings(secret, provider, modelId, credential);
-          const allowPrivate = deps.env.mcpAllowPrivateEndpoint === true;
-          const meta = await compatibleModelMetadata({
-            baseUrl: secret.baseUrl,
-            modelId,
-            apiKey: secret.apiKey,
-            headers: secret.headers,
-            fetcher:
-              deps.modelConnectionFetch ??
-              createOpenAiCompatibleFetch(undefined, undefined, {
-                allowPrivate,
-                allowPublic: true,
-                headers: secret.headers,
-              }),
-          });
-          contextWindow =
-            settings.contextWindow ?? meta?.details?.contextWindow ?? DEFAULT_MODEL_CONTEXT_WINDOW;
-          pricing = meta?.pricing ?? pricing;
-        } else if (secret.kind !== "oauth" && secret.contextWindow !== undefined) {
-          contextWindow = secret.contextWindow;
-        }
-      } catch {
-        // An unreadable or malformed secret keeps catalog metadata only.
-      }
+    // An unreadable or malformed secret keeps catalog metadata only.
+    const secret = await readModelSecret(spendDeps(deps), actor.userId, credential.secretId);
+    if (secret?.kind === "openai_compatible") {
+      providerName = compatibleEndpointName(secret.baseUrl, credential.label);
+      modelLabel = modelId;
+      const settings = connectionModelSettings(secret, provider, modelId, credential);
+      const meta = await endpointMetadata(spendDeps(deps), secret, modelId);
+      contextWindow =
+        settings.contextWindow ?? meta?.details?.contextWindow ?? DEFAULT_MODEL_CONTEXT_WINDOW;
+      pricing = meta?.pricing ?? pricing;
+    } else if (secret && secret.kind !== "oauth" && secret.contextWindow !== undefined) {
+      contextWindow = secret.contextWindow;
     }
   } else if (provider === OPENAI_COMPATIBLE_PROVIDER_ID) {
     providerName = "OpenAI-compatible";
@@ -281,12 +267,38 @@ export async function readSessionUsage(
       costUsd: true,
       costSource: true,
       pricingSnapshot: true,
+      billing: true,
       operationKind: true,
       createdAt: true,
     },
   });
 
   const { providerNames, modelEntries } = sessionCatalog();
+
+  const unpricedEndpointModels = new Set<string>();
+  const untaggedProviders = new Set<string>();
+  for (const row of records) {
+    const provider = canonicalPiProviderId(row.provider);
+    if (row.billing == null) untaggedProviders.add(provider);
+    if (
+      provider === OPENAI_COMPATIBLE_PROVIDER_ID &&
+      row.costUsd == null &&
+      !snapshotRates(row.pricingSnapshot) &&
+      !catalogModelPricing(provider, row.model) &&
+      !(activeModel.provider === provider && activeModel.modelId === row.model)
+    ) {
+      unpricedEndpointModels.add(row.model);
+    }
+  }
+  const [endpointPricing, signIns] = await Promise.all([
+    readEndpointPricing(
+      spendDeps(deps),
+      actor,
+      target.bot.modelCredentialId,
+      unpricedEndpointModels,
+    ),
+    readSubscriptionSignIns(spendDeps(deps), actor.userId, untaggedProviders),
+  ]);
 
   let inputTokens = 0;
   let outputTokens = 0;
@@ -300,6 +312,8 @@ export async function readSessionUsage(
   let pricedCalls = 0;
   let unpricedCalls = 0;
   let costEstimated = false;
+  let includedCalls = 0;
+  let includedCostUsd = 0;
   let inputCostSum = 0;
   let outputCostSum = 0;
   let cacheReadCostSum = 0;
@@ -323,6 +337,7 @@ export async function readSessionUsage(
     totalTokens: number;
     costUsd: number;
     pricedCalls: number;
+    includedCalls: number;
   };
   const byModel = new Map<string, ModelAgg>();
 
@@ -359,6 +374,9 @@ export async function readSessionUsage(
     const rates =
       snapshotRates(row.pricingSnapshot) ??
       catalogModelPricing(canonicalProvider, row.model) ??
+      (canonicalProvider === OPENAI_COMPATIBLE_PROVIDER_ID
+        ? endpointPricing.get(row.model)
+        : undefined) ??
       (matchesActiveModel ? activeModel.pricing : undefined);
 
     const rateInCost = rates ? (inTok * rates.input) / 1_000_000 : 0;
@@ -367,8 +385,17 @@ export async function readSessionUsage(
     const rateCwCost = rates ? (cwTok * rates.cacheWrite) / 1_000_000 : 0;
     const rateSum = rateInCost + rateOutCost + rateCrCost + rateCwCost;
 
+    const signedInSince = signIns.get(canonicalProvider);
+    const included =
+      row.billing === "subscription" ||
+      (row.billing == null && signedInSince !== undefined && row.createdAt >= signedInSince);
+
     let callCost: number | null = null;
-    if (
+    if (included) {
+      includedCalls += 1;
+      includedCostUsd +=
+        row.costUsd ?? (row.inputTokens != null && row.outputTokens != null ? rateSum : 0);
+    } else if (
       (row.costUsd == null || row.costUsd === 0) &&
       (row.costSource === "free-endpoint" || canonicalProvider === "local")
     ) {
@@ -428,8 +455,10 @@ export async function readSessionUsage(
       totalTokens: 0,
       costUsd: 0,
       pricedCalls: 0,
+      includedCalls: 0,
     };
     agg.modelCalls += 1;
+    if (included) agg.includedCalls += 1;
     agg.inputTokens += inTok;
     agg.outputTokens += outTok;
     agg.cacheReadTokens += crTok;
@@ -452,9 +481,10 @@ export async function readSessionUsage(
       : (lastMessageAt ?? lastUsageAt);
 
   const modelCalls = records.length;
-  const costUsd = modelCalls === 0 ? 0 : pricedCalls > 0 ? totalCostUsd : null;
+  const paidCalls = modelCalls - includedCalls;
+  const costUsd = paidCalls === 0 ? 0 : pricedCalls > 0 ? totalCostUsd : null;
   const componentsAvailable =
-    modelCalls === 0 || (pricedCalls > 0 && !componentsPartial && unpricedCalls === 0);
+    paidCalls === 0 || (pricedCalls > 0 && !componentsPartial && unpricedCalls === 0);
 
   const models: SessionUsageModel[] = [...byModel.values()]
     .map((entry) => ({
@@ -470,6 +500,7 @@ export async function readSessionUsage(
       reasoningTokens: entry.reasoningTokens,
       totalTokens: entry.totalTokens,
       costUsd: entry.pricedCalls > 0 ? entry.costUsd : null,
+      includedCalls: entry.includedCalls,
     }))
     .sort((a, b) => b.totalTokens - a.totalTokens || b.modelCalls - a.modelCalls);
 
@@ -497,6 +528,8 @@ export async function readSessionUsage(
     totalTokens,
     tokensPartial,
     costUsd,
+    includedCalls,
+    includedCostUsd,
     inputCostUsd: componentsAvailable ? inputCostSum : null,
     outputCostUsd: componentsAvailable ? outputCostSum : null,
     cacheReadCostUsd: componentsAvailable ? cacheReadCostSum : null,

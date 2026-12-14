@@ -57,6 +57,8 @@ function sampleUsage(overrides: Partial<SessionUsage> = {}): SessionUsage {
     totalTokens: 79_133,
     tokensPartial: false,
     costUsd: 0.13,
+    includedCalls: 0,
+    includedCostUsd: 0,
     inputCostUsd: 0.002,
     outputCostUsd: 0.048,
     cacheReadCostUsd: 0.08,
@@ -86,6 +88,7 @@ function sampleUsage(overrides: Partial<SessionUsage> = {}): SessionUsage {
         reasoningTokens: 0,
         totalTokens: 79_133,
         costUsd: 0.13,
+        includedCalls: 0,
       },
     ],
     ...overrides,
@@ -198,5 +201,60 @@ describe("SessionUsagePopover", () => {
     );
     expect(trigger!.textContent).toContain("79k");
     expect(trigger!.textContent).not.toContain("·");
+  });
+
+  it("says a subscription session is in the plan instead of showing a price", async () => {
+    await renderUsage(sampleUsage({ costUsd: 0, includedCalls: 33, includedCostUsd: 94.85 }));
+
+    const trigger = container.querySelector<HTMLButtonElement>(
+      '[data-testid="session-usage-trigger"]',
+    );
+    expect(trigger!.textContent).toContain("In plan");
+    expect(trigger!.textContent).not.toContain("$");
+
+    await act(async () => {
+      trigger!.click();
+    });
+    const panel = document.body.querySelector('[data-testid="session-usage-panel"]');
+    expect(panel!.textContent).toContain(
+      "Subscription calls are not counted. At list price they would be $94.85.",
+    );
+    // No "$0.00" beside the token counts.
+    expect(panel!.textContent).not.toContain("$0.00");
+  });
+
+  it("shows money spent and marks the subscription model as in plan", async () => {
+    const [venice] = sampleUsage().models;
+    await renderUsage(
+      sampleUsage({
+        costUsd: 5.4,
+        includedCalls: 7,
+        includedCostUsd: 94.85,
+        models: [
+          { ...venice!, costUsd: 5.4 },
+          {
+            ...venice!,
+            model: "grok-4.7",
+            modelLabel: "Grok 4.7",
+            costUsd: null,
+            includedCalls: 7,
+          },
+        ],
+      }),
+    );
+
+    const trigger = container.querySelector<HTMLButtonElement>(
+      '[data-testid="session-usage-trigger"]',
+    );
+    expect(trigger!.textContent).toContain("$5.40");
+
+    await act(async () => {
+      trigger!.click();
+    });
+    const rows = [...document.body.querySelectorAll('[data-testid="session-usage-panel"] li')];
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "DeepSeek V4.1 Flash79k$5.40",
+      "Grok 4.779kIn plan",
+    ]);
   });
 });

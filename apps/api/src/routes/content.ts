@@ -1,5 +1,5 @@
-import { planLimitsReader, readMemberPlanLimits } from "@rakazo/adapters";
-import type { UsageRecord } from "@rakazo/contracts";
+import { planLimitsReader, readMemberPlanLimits, readSpendRules } from "@rakazo/adapters";
+import type { Actor, UsageBreakdownInput, UsageRecord } from "@rakazo/contracts";
 import {
   ACCOUNT_EXPORT_PAGE_PATH,
   ACCOUNT_IMPORT_PAGE_PATH,
@@ -32,6 +32,18 @@ import type { RouterContext } from "./context.js";
 
 export function contentRoutes(ctx: RouterContext) {
   const { deps, repos, favicons, groupRepos, authed, refreshExpiredCredential } = ctx;
+  const readSpend = async (actor: Actor, input: UsageBreakdownInput) =>
+    readUsageBreakdown(deps.prisma, actor, input, {
+      rules: await readSpendRules(
+        {
+          prisma: deps.prisma,
+          secrets: deps.secrets,
+          modelConnectionFetch: deps.modelConnectionFetch,
+          allowPrivateEndpoint: deps.env.mcpAllowPrivateEndpoint,
+        },
+        actor,
+      ),
+    });
   return {
     artifacts: {
       list: authed.artifacts.list.handler(async ({ context, input }) => {
@@ -176,10 +188,11 @@ export function contentRoutes(ctx: RouterContext) {
           inputTokens: true,
           outputTokens: true,
           totalTokens: true,
-          costUsd: true,
         } as const;
         const counts = { _all: true, ...sums } as const;
-        const [result, modelGroups, runGroups, mediaGroups] = await Promise.all([
+        // Money comes from the breakdown, so this and Settings cannot disagree about a cost.
+        const [spend, result, modelGroups, runGroups, mediaGroups] = await Promise.all([
+          readSpend(context.actor, { range: "all", spaceId: context.actor.spaceId }),
           deps.prisma.usageRecord.aggregate({ where, _sum: sums, _count: counts }),
           deps.prisma.usageRecord.groupBy({
             by: ["provider", "model"],
@@ -191,22 +204,16 @@ export function contentRoutes(ctx: RouterContext) {
           deps.prisma.usageRecord.groupBy({
             by: ["provider", "model"],
             where: { ...where, operationKind: { in: MEDIA_OPERATION_KINDS } },
-            _count: { _all: true, costUsd: true },
+            _count: { _all: true },
           }),
         ]);
-        // Media counts no tokens, and one without a known cost leaves the cost total to the others.
+        // Media counts no tokens.
         const mediaCalls = (group?: { provider: string; model: string }) =>
           mediaGroups
             .filter(
               (row) => !group || (row.provider === group.provider && row.model === group.model),
             )
-            .reduce(
-              (total, row) => ({
-                all: total.all + row._count._all,
-                unpriced: total.unpriced + row._count._all - row._count.costUsd,
-              }),
-              { all: 0, unpriced: 0 },
-            );
+            .reduce((total, row) => total + row._count._all, 0);
         const runs = new Set(runGroups.map((row) => row.parentRunId ?? row.runId).filter(Boolean))
           .size;
         // A total that skips rows without a count would understate spend, so it reads as unknown.
@@ -215,30 +222,38 @@ export function contentRoutes(ctx: RouterContext) {
             _sum: Record<keyof typeof sums, number | null>;
             _count: Record<keyof typeof counts, number>;
           },
-          media: { all: number; unpriced: number },
+          media: number,
         ) => {
           // A measured field with nothing in it is a group of media only, which has no such figure.
           const complete = (field: keyof typeof sums) =>
-            group._count[field] + (field === "costUsd" ? media.unpriced : media.all) ===
-            group._count._all
+            group._count[field] + media === group._count._all
               ? (group._sum[field] ?? (group._count._all ? null : 0))
               : null;
           return {
             inputTokens: complete("inputTokens"),
             outputTokens: complete("outputTokens"),
             totalTokens: complete("totalTokens"),
-            costUsd: complete("costUsd"),
             modelCalls: group._count._all,
           };
         };
+        const money = (row?: { costUsd?: number | null; includedCalls?: number }) => ({
+          costUsd: row ? (row.costUsd ?? null) : 0,
+          ...(row?.includedCalls && { includedCalls: row.includedCalls }),
+        });
         return {
           ...completeSums(result, mediaCalls()),
+          ...money(spend.totals),
           runs,
           models: modelGroups
             .map((group) => ({
               provider: group.provider,
               model: group.model,
               ...completeSums(group, mediaCalls(group)),
+              ...money(
+                spend.models.find(
+                  (row) => row.provider === group.provider && row.model === group.model,
+                ),
+              ),
             }))
             .sort(
               (a, b) => (b.totalTokens ?? 0) - (a.totalTokens ?? 0) || b.modelCalls - a.modelCalls,
@@ -246,7 +261,7 @@ export function contentRoutes(ctx: RouterContext) {
         };
       }),
       breakdown: authed.usage.breakdown.handler(({ context, input }) =>
-        readUsageBreakdown(deps.prisma, context.actor, input),
+        readSpend(context.actor, input),
       ),
       session: authed.usage.session.handler(({ context, input }) =>
         readSessionUsage(deps, context.actor, input),
