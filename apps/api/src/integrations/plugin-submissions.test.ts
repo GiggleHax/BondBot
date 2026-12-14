@@ -272,6 +272,34 @@ describe("public plugin submissions", () => {
     expect(remoteDetails).not.toHaveBeenCalled();
   });
 
+  it("refuses an MCP server URL with a credential in its query before reading or storing it", async () => {
+    const { rows, prisma } = fakePrisma();
+    const { submit, email } = routes(prisma);
+    const source = "https://mcp.example.test/mcp?api_key=sk-test-123";
+    const message = "Put api_key in a header instead of the server URL";
+    const previewed = await submit({ source }, PLUGIN_SUBMISSION_PREVIEW_PATH);
+    expect(previewed.status).toBe(400);
+    expect(await previewed.json()).toEqual({ error: message });
+    expect(remoteDetails).not.toHaveBeenCalled();
+
+    const submitted = await submit({ ...valid, source });
+    expect(submitted.status).toBe(400);
+    expect(await submitted.json()).toEqual({
+      error: "Invalid submission",
+      issues: [{ field: "source", message }],
+    });
+    expect(rows).toHaveLength(0);
+    expect(email.sent).toHaveLength(0);
+
+    remoteDetails.mockResolvedValue({ name: "Acme Tickets" });
+    const clean = await submit(
+      { source: "https://mcp.example.test/mcp" },
+      PLUGIN_SUBMISSION_PREVIEW_PATH,
+    );
+    expect(clean.status).toBe(200);
+    expect(remoteDetails).toHaveBeenCalledWith("https://mcp.example.test/mcp", expect.anything());
+  });
+
   it("accepts a plugin without reviewer notes, a logo or a testing declaration", async () => {
     const { rows, prisma } = fakePrisma();
     const { testing: _notes, logo: _logo, tested: _tested, ...input } = valid;

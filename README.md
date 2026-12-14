@@ -46,7 +46,7 @@ Turn it on or off in Settings › BondBot › Workspace.
 
 ## Run from source
 
-You need Node.js 24.15+ (24.x) or 26+, pnpm 12 and Docker.
+You need Node.js 24.24+ (24.x) or 26.15+, pnpm 12 and Docker.
 
 ```bash
 pnpm install

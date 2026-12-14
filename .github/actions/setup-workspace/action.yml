@@ -81,6 +81,7 @@ runs:
       with:
         node-version: 24
         package-manager-cache: false
+        check-latest: true
         # The pnpm store is only needed to install.
         cache: ${{ steps.node-modules.outputs.cache-hit != 'true' && 'pnpm' || '' }}
 
