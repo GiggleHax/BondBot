@@ -86,10 +86,12 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
     recovered && status
       ? {
           ...status,
-          updateAvailable: isBondbotVersionNewer({
-            ...status,
-            currentUiVersion: status.serverUiVersion ?? status.currentUiVersion,
-          }),
+          updateAvailable:
+            status.updateAvailable &&
+            isBondbotVersionNewer({
+              ...status,
+              currentUiVersion: status.serverUiVersion ?? status.currentUiVersion,
+            }),
         }
       : status;
   const targetVersion = availability?.latestUiVersion ?? availability?.latestApiVersion ?? null;
@@ -253,7 +255,14 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
   }
 
   function startUpdate() {
-    if (!availability?.canApply || isUpdating || applySave.pending) return;
+    if (
+      !availability?.updateAvailable ||
+      !availability.canApply ||
+      isUpdating ||
+      applySave.pending
+    ) {
+      return;
+    }
     applySave.reset();
     bondbotSkippedVersionPreference.set(null);
     void applySave.run(targetVersion ?? undefined);

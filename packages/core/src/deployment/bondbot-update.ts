@@ -4,6 +4,7 @@ export const BONDBOT_GITHUB_REPO = "BondBot";
 export const BONDBOT_GITHUB_BRANCH = "main";
 export const BONDBOT_REPO_URL = `https://github.com/${BONDBOT_GITHUB_OWNER}/${BONDBOT_GITHUB_REPO}`;
 export const BONDBOT_GIT_URL = `${BONDBOT_REPO_URL}.git`;
+export const BONDBOT_APP_IMAGE_REPOSITORY = `${BONDBOT_GITHUB_OWNER.toLowerCase()}/${BONDBOT_GITHUB_REPO.toLowerCase()}/app`;
 
 /** Upstream Rakazo repository and the base commit/version BondBot is currently synced to. Update both when merging upstream Rakazo. */
 export const RAKAZO_GITHUB_OWNER = "elie222";

@@ -4,6 +4,7 @@ import path from "node:path";
 import type { BondbotUpdateJob } from "@rakazo/contracts";
 import type { ComposeTarget } from "@rakazo/core";
 import {
+  BONDBOT_APP_IMAGE_REPOSITORY,
   BONDBOT_GIT_URL,
   BONDBOT_GITHUB_BRANCH,
   BONDBOT_GITHUB_OWNER,
@@ -26,7 +27,7 @@ import type { UpdaterConfig } from "./updater-logic.js";
 import { readEnvAssignment, readTagState } from "./updater-logic.js";
 
 const SOURCE_DIR_NAME = "src";
-const PUBLISHED_IMAGE = `ghcr.io/${BONDBOT_GITHUB_OWNER.toLowerCase()}/${BONDBOT_GITHUB_REPO.toLowerCase()}/app`;
+const PUBLISHED_IMAGE = `ghcr.io/${BONDBOT_APP_IMAGE_REPOSITORY}`;
 const STABLE_VERSION = /^\d+\.\d+\.\d+$/;
 const FULL_SHA = /^[0-9a-f]{40}$/;
 const MANIFEST_MISSING = /\bmanifest unknown\b|\bmanifest for [^\s]+ not found:/i;

@@ -10,6 +10,7 @@ import type {
 } from "@rakazo/contracts";
 import { BONDBOT_VERSION as BONDBOT_API_VERSION } from "@rakazo/contracts";
 import {
+  BONDBOT_APP_IMAGE_REPOSITORY,
   BONDBOT_GITHUB_BRANCH,
   BONDBOT_GITHUB_OWNER,
   BONDBOT_GITHUB_REPO,
@@ -31,6 +32,7 @@ import {
   rakazoCompareUrl,
 } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { z } from "zod";
 import { isAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
 import type { BondbotCommandResult, BondbotCommandRunner } from "./bondbot-command.js";
@@ -77,6 +79,14 @@ const UPSTREAM_CACHE_TTL_MS = 60 * 60 * 1000;
 const UPSTREAM_FAILURE_RETRY_MS = 15 * 60 * 1000;
 const GITHUB_FETCH_TIMEOUT_MS = 10_000;
 const SIDECAR_FETCH_TIMEOUT_MS = 10_000;
+const REGISTRY_FETCH_TIMEOUT_MS = 5_000;
+const REGISTRY_TOKEN_SCHEMA = z.object({ token: z.string().min(1) });
+const IMAGE_MANIFEST_TYPES = [
+  "application/vnd.oci.image.index.v1+json",
+  "application/vnd.oci.image.manifest.v1+json",
+  "application/vnd.docker.distribution.manifest.list.v2+json",
+  "application/vnd.docker.distribution.manifest.v2+json",
+].join(", ");
 
 interface CachedUpstreamStatus {
   fetchedAtMs: number;
@@ -636,6 +646,39 @@ async function readSourceUiVersion(repoRoot: string | null): Promise<string | un
   }
 }
 
+async function hasPublishedAppImage(fetchImpl: typeof fetch, version: string | null) {
+  if (!version || !/^\d+\.\d+\.\d+$/.test(version)) return false;
+  const tokenUrl = new URL("https://ghcr.io/token");
+  tokenUrl.searchParams.set("service", "ghcr.io");
+  tokenUrl.searchParams.set("scope", `repository:${BONDBOT_APP_IMAGE_REPOSITORY}:pull`);
+  const options = {
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(REGISTRY_FETCH_TIMEOUT_MS),
+  } satisfies RequestInit;
+
+  try {
+    const auth = await fetchImpl(tokenUrl, options);
+    if (!auth.ok) return false;
+    const credentials = REGISTRY_TOKEN_SCHEMA.safeParse(await auth.json());
+    if (!credentials.success) return false;
+    const manifest = await fetchImpl(
+      `https://ghcr.io/v2/${BONDBOT_APP_IMAGE_REPOSITORY}/manifests/v${version}`,
+      {
+        ...options,
+        method: "HEAD",
+        headers: {
+          Accept: IMAGE_MANIFEST_TYPES,
+          Authorization: `Bearer ${credentials.data.token}`,
+        },
+      },
+    );
+    return manifest.status === 200;
+  } catch {
+    return false;
+  }
+}
+
 export async function getBondbotUpdateAvailability(
   deps: RouterDeps,
   actor: Actor,
@@ -684,12 +727,15 @@ export async function getBondbotUpdateAvailability(
     fetchRemoteRelease(fetchImpl, force),
     fetchUpstreamRakazoStatus(fetchImpl, force, currentCommit),
   ]);
-  const updateAvailable = isBondbotVersionNewer({
+  const newerVersion = isBondbotVersionNewer({
     currentUiVersion,
     currentApiVersion,
     latestUiVersion: release.latestUiVersion,
     latestApiVersion: release.latestApiVersion,
   });
+  const updateAvailable =
+    newerVersion &&
+    (mode === "source" || (await hasPublishedAppImage(fetchImpl, release.latestUiVersion)));
 
   return {
     canManage: true,
