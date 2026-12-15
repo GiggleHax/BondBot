@@ -1,6 +1,8 @@
 import { flush } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { attentionSoundPreference } from "../preferences/attention-sound-pref";
 import { setChatSoundMuted } from "../preferences/chat-sound-mutes-pref";
+import { soundStylePreference } from "../preferences/sound-style-pref";
 import { chatSounds } from "./chat-sounds";
 
 const started: number[] = [];
@@ -45,6 +47,8 @@ beforeEach(async () => {
 
 afterEach(() => {
   setChatSoundMuted("keys", false);
+  soundStylePreference.set("retro");
+  attentionSoundPreference.set("style");
   chatSounds.setEnabled(false);
   vi.unstubAllGlobals();
 });
@@ -78,4 +82,20 @@ it("plays space and delete lower than letters", () => {
   const letter = speeds.at(-1)!.value;
   sounds("insertText", " ");
   expect(speeds.at(-1)!.value).toBeLessThan(letter);
+});
+
+it("plays the sound style's needs-attention sound until the person picks another", () => {
+  const fetched: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    fetched.push(url);
+    return new Response(new ArrayBuffer(8));
+  });
+  soundStylePreference.set("retroquake");
+  chatSounds.play("attention", "chat-1");
+  attentionSoundPreference.set("dungeon-message");
+  chatSounds.play("attention", "chat-2");
+  expect(fetched).toEqual([
+    expect.stringContaining("secret-area"),
+    expect.stringContaining("dungeon-message"),
+  ]);
 });

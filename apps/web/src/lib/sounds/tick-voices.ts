@@ -195,19 +195,21 @@ const PLAIN = { ticks: [1], tocks: [0.88] };
 /** Blips that jump between notes, like a machine working something out. */
 const BLIP_NOTES = [0.67, 0.75, 0.84, 1, 1.12];
 
+const RETRO_THINKING: readonly TickVoice[] = [
+  {
+    id: "mainframe-blips",
+    name: "Mainframe blips",
+    url: mainframeBlipsUrl,
+    length: 0.07,
+    level: 1.26,
+    ticks: BLIP_NOTES,
+    tocks: BLIP_NOTES,
+  },
+  { ...PLAIN, id: "tape-data", name: "Tape data", url: tapeDataUrl, length: 0.085, level: 1.2 },
+];
 export const THINKING_VOICES: StyledSounds<TickVoice> = {
-  retro: [
-    {
-      id: "mainframe-blips",
-      name: "Mainframe blips",
-      url: mainframeBlipsUrl,
-      length: 0.07,
-      level: 1.26,
-      ticks: BLIP_NOTES,
-      tocks: BLIP_NOTES,
-    },
-    { ...PLAIN, id: "tape-data", name: "Tape data", url: tapeDataUrl, length: 0.085, level: 1.2 },
-  ],
+  retro: RETRO_THINKING,
+  retroquake: RETRO_THINKING,
   earlier: [
     RADAR_BLIP,
     NUMBERS_STATION,
@@ -218,26 +220,28 @@ export const THINKING_VOICES: StyledSounds<TickVoice> = {
     { ...THEY_ARE_COUNTING, ticks: [430], tocks: [340], level: 0.5 },
   ],
 };
+const RETRO_TYPING: readonly TickVoice[] = [
+  {
+    ...PLAIN,
+    id: "pc-speaker",
+    name: "PC speaker",
+    url: pcSpeakerUrl,
+    length: 0.032,
+    level: 1.79,
+  },
+  {
+    ...PLAIN,
+    id: "adventure-text",
+    name: "Adventure text",
+    url: adventureTextUrl,
+    length: 0.045,
+    level: 0.85,
+  },
+  { ...PLAIN, id: "data-drip", name: "Data drip", url: dataDripUrl, length: 0.045, level: 1.49 },
+];
 export const TYPING_VOICES: StyledSounds<TickVoice> = {
-  retro: [
-    {
-      ...PLAIN,
-      id: "pc-speaker",
-      name: "PC speaker",
-      url: pcSpeakerUrl,
-      length: 0.032,
-      level: 1.79,
-    },
-    {
-      ...PLAIN,
-      id: "adventure-text",
-      name: "Adventure text",
-      url: adventureTextUrl,
-      length: 0.045,
-      level: 0.85,
-    },
-    { ...PLAIN, id: "data-drip", name: "Data drip", url: dataDripUrl, length: 0.045, level: 1.49 },
-  ],
+  retro: RETRO_TYPING,
+  retroquake: RETRO_TYPING,
   earlier: [
     PIN_DROP,
     SOFT_BLIP,
@@ -248,18 +252,20 @@ export const TYPING_VOICES: StyledSounds<TickVoice> = {
     { ...TINY_WHISTLER, ticks: [900], tocks: [800], level: 0.35 },
   ],
 };
+const RETRO_KEY: readonly TickVoice[] = [
+  {
+    ...PLAIN,
+    id: "hacker-deck",
+    name: "Hacker deck",
+    url: hackerDeckUrl,
+    length: 0.09,
+    level: 0.9,
+  },
+];
 /** Your own keys: letters are ticks; space, new line and delete are tocks. */
 export const KEY_VOICES: StyledSounds<TickVoice> = {
-  retro: [
-    {
-      ...PLAIN,
-      id: "hacker-deck",
-      name: "Hacker deck",
-      url: hackerDeckUrl,
-      length: 0.09,
-      level: 0.9,
-    },
-  ],
+  retro: RETRO_KEY,
+  retroquake: RETRO_KEY,
   earlier: [{ ...PULSAR_KEY, ticks: [170], tocks: [135], level: 2.25 }],
 };
 

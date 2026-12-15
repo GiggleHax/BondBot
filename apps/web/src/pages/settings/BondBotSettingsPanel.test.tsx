@@ -245,7 +245,7 @@ it("saves the needs-attention sound a person picks and plays it", async () => {
   const picker = view.container.querySelector<HTMLButtonElement>(
     '[data-testid="attention-sound-picker"]',
   );
-  expect(picker?.textContent).toContain("Dungeon message");
+  expect(picker?.textContent).toContain("Match sound style");
   await choose(picker, "Same as Error");
   expect(localStorage.getItem("bondbot.attentionSound")).toBe("error");
   expect(picker?.textContent).toContain("Same as Error");
