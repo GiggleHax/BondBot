@@ -19,6 +19,11 @@ export function UpdateCard({ mini = false }: { mini?: boolean }) {
   const name = version ? `v${version}` : "the new version";
   const started = Boolean(job && job.phase !== "idle");
   const failed = job?.phase === "failed";
+  const label = isUpdating
+    ? `Updating to ${name}`
+    : availability.updateAvailable
+      ? `Update to ${name}`
+      : "Update not ready";
 
   function startUpdate() {
     setNotesOpen(true);
@@ -45,9 +50,14 @@ export function UpdateCard({ mini = false }: { mini?: boolean }) {
             <Button
               size="icon-lg"
               className="rounded-full text-label tabular-nums"
-              aria-label={isUpdating ? `Updating to ${name}` : `Update to ${name}`}
-              title={isUpdating ? `Updating to ${name}` : `Update to ${name}`}
-              disabled={isUpdating || applyPending || !availability.canApply}
+              aria-label={label}
+              title={label}
+              disabled={
+                isUpdating ||
+                applyPending ||
+                !availability.updateAvailable ||
+                !availability.canApply
+              }
               onClick={startUpdate}
             >
               {isUpdating ? `${job?.progress ?? 0}%` : <ArrowDownToLine aria-hidden="true" />}
@@ -78,27 +88,28 @@ export function UpdateCard({ mini = false }: { mini?: boolean }) {
             ) : null}
             {!started || failed ? (
               <div className="flex items-center gap-1.5">
-                {availability.canApply ? (
-                  <Button
-                    size="sm"
-                    className="min-w-0 flex-1"
-                    data-testid="bondbot-card-update"
-                    disabled={applyPending}
-                    onClick={startUpdate}
-                  >
-                    <ArrowDownToLine aria-hidden="true" />
-                    <span className="truncate">{failed ? "Try again" : `Update to ${name}`}</span>
-                  </Button>
-                ) : (
-                  <a
-                    className={`${buttonVariants({ size: "sm" })} min-w-0 flex-1`}
-                    href={availability.repoUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <span className="truncate">Get {name}</span>
-                  </a>
-                )}
+                {availability.updateAvailable &&
+                  (availability.canApply ? (
+                    <Button
+                      size="sm"
+                      className="min-w-0 flex-1"
+                      data-testid="bondbot-card-update"
+                      disabled={applyPending}
+                      onClick={startUpdate}
+                    >
+                      <ArrowDownToLine aria-hidden="true" />
+                      <span className="truncate">{failed ? "Try again" : `Update to ${name}`}</span>
+                    </Button>
+                  ) : (
+                    <a
+                      className={`${buttonVariants({ size: "sm" })} min-w-0 flex-1`}
+                      href={availability.repoUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <span className="truncate">Get {name}</span>
+                    </a>
+                  ))}
                 <Button size="sm" variant="ghost" onClick={update.skipCurrentUpdate}>
                   Skip
                 </Button>

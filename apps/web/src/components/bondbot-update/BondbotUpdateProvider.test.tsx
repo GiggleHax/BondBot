@@ -7,13 +7,14 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConnectionMonitor, connectionMonitor } from "../../lib/connection-status";
 import { BondbotUpdateProvider, useBondbotUpdate } from "./BondbotUpdateProvider";
 
-const { progress, status } = vi.hoisted(() => ({
+const { apply, progress, status } = vi.hoisted(() => ({
+  apply: vi.fn(),
   progress: vi.fn<() => Promise<BondbotUpdateJob>>(),
   status: vi.fn<() => Promise<Partial<BondbotUpdateAvailability>>>(),
 }));
 vi.mock("../../lib/query/query", () => ({
   useQueryUserId: () => "user-1",
-  useSave: () => ({ run: vi.fn(), reset: vi.fn(), pending: false, error: null }),
+  useSave: () => ({ run: apply, reset: vi.fn(), pending: false, error: null }),
   useSpaceQueries: () => ({
     bondbotUpdate: {
       status: {
@@ -32,6 +33,7 @@ const job = (patch: Partial<BondbotUpdateJob>) =>
   ({ running: true, phase: "restarting", progress: 94, ...patch }) as BondbotUpdateJob;
 
 beforeEach(() => {
+  apply.mockReset();
   progress.mockReset();
   status.mockReset().mockResolvedValue({ canManage: true, canApply: true, updateAvailable: true });
   vi.useFakeTimers();
@@ -81,9 +83,21 @@ it.each([
   { serverUiVersion: "0.28.2", showUpdate: false, reconnectBeforeFailure: false },
   { serverUiVersion: "0.28.10", showUpdate: false, reconnectBeforeFailure: false },
   { serverUiVersion: "0.28.2", showUpdate: false, reconnectBeforeFailure: true },
+  {
+    serverUiVersion: "0.28.1",
+    showUpdate: true,
+    reconnectBeforeFailure: false,
+    unpublished: true,
+  },
+  {
+    serverUiVersion: "0.28.2",
+    showUpdate: false,
+    reconnectBeforeFailure: false,
+    unpublished: true,
+  },
 ])(
   "shows failed update: $showUpdate at $serverUiVersion with an older tab (early reconnect: $reconnectBeforeFailure)",
-  async ({ serverUiVersion, showUpdate, reconnectBeforeFailure }) => {
+  async ({ serverUiVersion, showUpdate, reconnectBeforeFailure, unpublished }) => {
     const oldStatus = {
       canManage: true,
       canApply: true,
@@ -118,7 +132,11 @@ it.each([
       );
       await act(async () => vi.advanceTimersByTimeAsync(10));
       const reconnect = async () => {
-        status.mockResolvedValue({ ...oldStatus, serverUiVersion });
+        status.mockResolvedValue({
+          ...oldStatus,
+          serverUiVersion,
+          ...(unpublished ? { latestUiVersion: "0.29.0", updateAvailable: false } : {}),
+        });
         await act(async () => {
           connectionMonitor.streamClosed();
           connectionMonitor.streamOpened();
@@ -135,6 +153,10 @@ it.each([
         showUpdate,
         job: showUpdate ? { phase: "failed" } : null,
       });
+      if (unpublished) {
+        await act(async () => view?.startUpdate());
+        expect(apply).not.toHaveBeenCalled();
+      }
     } finally {
       await act(async () => root.unmount());
       connectionMonitor.streamClosed();

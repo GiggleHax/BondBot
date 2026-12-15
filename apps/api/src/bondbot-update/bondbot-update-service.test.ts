@@ -107,22 +107,19 @@ describe("bondbot-update-service", () => {
       return new Response(JSON.stringify({ sha: "deadbeef123456" }), { status: 200 });
     });
 
-    const deps = makeDeps({
-      bondbotUpdaterUrl: "http://updater:7092",
-      bondbotUpdaterToken: "secret-token",
-    });
+    const deps = makeDeps();
+    const startDir = makeRepoCheckout();
 
     const first = await getBondbotUpdateAvailability(
       deps,
       actor,
       { uiVersion: "0.3.0" },
-      { fetch: fetchMock as typeof fetch },
+      { fetch: fetchMock as typeof fetch, startDir },
     );
     expect(first.currentUiVersion).toBe("0.3.0");
     expect(first.serverUiVersion).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(first.serverUiVersion).not.toBe(first.currentUiVersion);
     expect(first.canManage).toBe(true);
-    expect(first.mode).toBe("sidecar");
+    expect(first.mode).toBe("source");
     expect(first.canApply).toBe(true);
     expect(first.updateAvailable).toBe(true);
     expect(first.latestUiVersion).toBe("99.0.0");
@@ -140,9 +137,57 @@ describe("bondbot-update-service", () => {
       deps,
       actor,
       { uiVersion: "0.3.0" },
-      { fetch: fetchMock as typeof fetch },
+      { fetch: fetchMock as typeof fetch, startDir },
     );
     expect(fetchMock).toHaveBeenCalledTimes(7);
+  });
+
+  it.each(["sidecar", "manual"])("waits for the exact app manifest in %s mode", async (mode) => {
+    const startDir = mkdtempSync(path.join(tmpdir(), "bondbot-no-src-"));
+    dirs.push(startDir);
+    const deps = makeDeps(
+      mode === "sidecar"
+        ? { bondbotUpdaterUrl: "http://updater:7092", bondbotUpdaterToken: "secret-token" }
+        : {},
+    );
+    const repository = "gigglehax/bondbot/app";
+    const manifestUrl = `https://ghcr.io/v2/${repository}/manifests/v99.0.0`;
+    let manifestStatus = 404;
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const target = String(url);
+      if (target.startsWith("https://ghcr.io/token?")) {
+        expect(new URL(target).searchParams.get("scope")).toBe(`repository:${repository}:pull`);
+        return Response.json({ token: "registry-token" });
+      }
+      if (target.startsWith("https://ghcr.io/v2/")) {
+        expect(target).toBe(manifestUrl);
+        expect(init?.method).toBe("HEAD");
+        expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer registry-token");
+        return new Response(null, { status: manifestStatus });
+      }
+      if (target.includes("bondbot-version.ts")) {
+        return new Response('export const BONDBOT_VERSION = "99.0.0";');
+      }
+      return new Response(null, { status: 404 });
+    });
+    const check = () =>
+      getBondbotUpdateAvailability(
+        deps,
+        actor,
+        { uiVersion: "0.3.0" },
+        { fetch: fetchMock as typeof fetch, startDir },
+      );
+
+    expect(await check()).toMatchObject({
+      mode,
+      latestUiVersion: "99.0.0",
+      updateAvailable: false,
+    });
+    manifestStatus = 503;
+    expect((await check()).updateAvailable).toBe(false);
+    manifestStatus = 200;
+    expect((await check()).updateAvailable).toBe(true);
+    expect(fetchMock.mock.calls.filter(([url]) => url === manifestUrl)).toHaveLength(3);
   });
 
   it("verifies upstream commit ancestry against BondBot so stale base constants stay quiet", async () => {
