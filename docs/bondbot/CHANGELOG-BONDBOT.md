@@ -6,7 +6,7 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 ## Unreleased
 
 - **Retro computer sounds**: sending, typing, thinking and tools now sound like an old computer by default: Terminal confirm (message sent), PC speaker, Adventure text and Data drip (bot typing), Mainframe blips and Tape data (thinking), and Computing (tools). All were picked by vote.
-- **Sound style**: Settings › BondBot › Sounds switches between Retro computer (the default), Earlier sounds, or all of them. Earlier sounds gains five more voted picks: Murmur and They are counting (thinking), Pulsar and Tiny whistler (bot typing), and Data from nowhere (tools). Saved on each device.
+- **Sound style**: Settings › BondBot › Sounds switches between Retro computer (the default), Earlier sounds, or all of them. Earlier sounds gains six more voted picks: Murmur and They are counting (thinking), Pulsar and Tiny whistler (bot typing), Pulsar key (your keys), and Data from nowhere (tools). Saved on each device.
 - **Pick your "needs attention" sound**: the list under Needs attention has Dungeon message (new, the default), First contact (new), the Error sound and the original chime. Choosing one plays it. Saved on each device.
 - **Sound as you type**: each key in the message box plays Hacker deck, a key with a low blip. It follows the main sound switch and has its own switch, You typing.
 - **Quicker thinking**: the thinking sound ticks a little faster while a bot reasons, up to about 10 a second instead of 8.
