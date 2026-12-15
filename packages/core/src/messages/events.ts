@@ -480,7 +480,7 @@ export function liveActivityLine(
 }
 
 /** A narration message replaces streamed text, not the run's retained reasoning. */
-export function reasoningAfterInterimMessage(
+function reasoningAfterInterimMessage(
   live: readonly MessageBlock[],
   saved: readonly MessageBlock[],
 ) {

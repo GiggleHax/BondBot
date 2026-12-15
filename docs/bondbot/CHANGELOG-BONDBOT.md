@@ -3,6 +3,14 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.35.0 / 1.37.0 (2026-12-15)  Working Timeline
+
+- **See every step**: while a bot works, the chat shows a timeline of what it is doing in place of the one-line status. Each step has a coloured dot for its kind of tool, and the running step stays open with its thinking and the full command.
+- **Commands explained**: the bot writes a plain title for each terminal command, and the command is shown whole instead of being cut off. Secrets stay hidden.
+- **Smooth hand-off**: when the reply is ready, the dots fly into a Done line and the reply rises in under it.
+- **Look back at a finished step**: open it to see what each call was given and what it returned, or use Expand all.
+- **On by default**: Show tool activity is now on unless you turned it off.
+
 ## v0.34.2 / 1.36.2 (2026-12-15) Retro Computer Sounds
 
 - **Retro computer sounds**: sending, typing, thinking and tools now sound like an old computer by default: Terminal confirm (message sent), PC speaker, Adventure text and Data drip (bot typing), Mainframe blips and Tape data (thinking), and Computing (tools). All were picked by vote.

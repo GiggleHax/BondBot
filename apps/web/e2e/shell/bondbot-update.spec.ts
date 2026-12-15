@@ -181,8 +181,8 @@ test("colour and the chosen font are off until chosen, and survive a reload", as
   await page.reload();
   await expect(page.getByText("Backup report")).toBeVisible();
   await page.getByTestId("tool-activity").last().locator("button").first().click();
-  await expect(page.locator('[data-tool-kind="shell"]')).toBeVisible();
-  await expect(page.locator("[data-tool-failed]")).toBeVisible();
+  await expect(page.locator('[data-work-row][data-step-kind="shell"]').first()).toBeVisible();
+  await expect(page.locator("[data-step-failed]").first()).toBeVisible();
   await expect(page.locator(".rk-chat-number").first()).toHaveText("92%");
   await expect(page.locator("body")).toHaveCSS("font-family", /JetBrains Mono/);
   await captureScreenshot(page, testInfo, "chat-colours-mono-font");
