@@ -46,7 +46,7 @@ export default defineConfig(({ command, mode }) => {
       // Sounds are fetched, and the page's content security policy refuses to fetch a data: URL,
       // so a small one must stay a file.
       assetsInlineLimit: (file: string) =>
-        file.endsWith(".m4a") || file.includes("/flag-icons/") ? false : undefined,
+        /\.(m4a|wav)$/.test(file) || file.includes("/flag-icons/") ? false : undefined,
       rolldownOptions: {
         output: {
           codeSplitting: {

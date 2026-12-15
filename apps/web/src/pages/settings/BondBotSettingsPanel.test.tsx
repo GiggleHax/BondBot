@@ -177,7 +177,7 @@ it("turns every BondBot feature on or off at once", async () => {
   await view.cleanup();
 });
 
-it("auditions cues and synthesized thinking/typing voices even while sounds are disabled", async () => {
+it("auditions cues and thinking/typing voices even while sounds are disabled", async () => {
   const view = await mountPanel();
 
   const sentPlay = view.container.querySelector<HTMLButtonElement>(
@@ -187,22 +187,70 @@ it("auditions cues and synthesized thinking/typing voices even while sounds are 
   await act(async () => sentPlay?.click());
   expect(previewCueMock).toHaveBeenCalledWith("sent");
 
-  const radarPlay = view.container.querySelector<HTMLButtonElement>(
-    '[data-testid="sound-preview-thinking-radar-blip"]',
+  const blipsPlay = view.container.querySelector<HTMLButtonElement>(
+    '[data-testid="sound-preview-thinking-mainframe-blips"]',
   );
-  expect(radarPlay).not.toBeNull();
-  await act(async () => radarPlay?.click());
-  expect(previewVoiceMock).toHaveBeenCalledWith("thinking", 0);
+  expect(blipsPlay).not.toBeNull();
+  await act(async () => blipsPlay?.click());
+  expect(previewVoiceMock).toHaveBeenCalledWith(
+    "thinking",
+    expect.objectContaining({ id: "mainframe-blips" }),
+  );
 
   const typingPlay = view.container.querySelector<HTMLButtonElement>(
-    '[data-testid="sound-preview-typing-pin-drop"]',
+    '[data-testid="sound-preview-typing-pc-speaker"]',
   );
   expect(typingPlay).not.toBeNull();
   await act(async () => typingPlay?.click());
-  expect(previewVoiceMock).toHaveBeenCalledWith("typing", 0);
+  expect(previewVoiceMock).toHaveBeenCalledWith(
+    "typing",
+    expect.objectContaining({ id: "pc-speaker" }),
+  );
 
   await view.cleanup();
   expect(stopPreviewMock).toHaveBeenCalled();
+});
+
+async function choose(picker: HTMLButtonElement | null, name: string) {
+  await act(async () => picker?.click());
+  const option = await vi.waitFor(() => {
+    const found = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (candidate) => candidate.textContent === name,
+    );
+    expect(found).toBeDefined();
+    return found!;
+  });
+  await act(async () => option.click());
+}
+
+it("starts on the retro sounds and lists the voices of the style a person picks", async () => {
+  const view = await mountPanel();
+  const voices = () =>
+    [...view.container.querySelectorAll('[data-testid^="sound-preview-keys-"]')].map(
+      (button) => button.textContent,
+    );
+  const picker = view.container.querySelector<HTMLButtonElement>(
+    '[data-testid="sound-style-picker"]',
+  );
+  expect(picker?.textContent).toContain("Retro computer");
+  expect(voices()).toEqual(["Hacker deck"]);
+  await choose(picker, "All of them");
+  expect(localStorage.getItem("bondbot.soundStyle")).toBe("all");
+  expect(voices()).toEqual(["Hacker deck", "Pulsar key"]);
+  await view.cleanup();
+});
+
+it("saves the needs-attention sound a person picks and plays it", async () => {
+  const view = await mountPanel();
+  const picker = view.container.querySelector<HTMLButtonElement>(
+    '[data-testid="attention-sound-picker"]',
+  );
+  expect(picker?.textContent).toContain("Dungeon message");
+  await choose(picker, "Same as Error");
+  expect(localStorage.getItem("bondbot.attentionSound")).toBe("error");
+  expect(picker?.textContent).toContain("Same as Error");
+  expect(previewCueMock).toHaveBeenCalledWith("attention");
+  await view.cleanup();
 });
 
 it("toggles live work updates via account chat preferences", async () => {

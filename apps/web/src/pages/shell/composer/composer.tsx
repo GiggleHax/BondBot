@@ -48,6 +48,7 @@ import { isFilePaste } from "../../../lib/composer/pending-attachments";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { usePageSession } from "../../../lib/pages/pages";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
+import { chatSounds } from "../../../lib/sounds/chat-sounds";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { voiceNotes, voiceNotesSupported } from "../../../lib/voice-notes/voice-notes";
 import { ComposerReplyPreview } from "../chat/chat-context";
@@ -817,6 +818,7 @@ const ComposerBody = memo(function Composer({
               onCompositionEnd={() => setImeComposing(false)}
               onBlur={() => setImeComposing(false)}
               onChange={(event) => {
+                chatSounds.keystroke(event.nativeEvent as InputEvent);
                 completedSelection.current = null;
                 updateDraft(
                   event.target.value,
