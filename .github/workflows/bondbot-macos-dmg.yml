@@ -1,0 +1,45 @@
+name: BondBot Unsigned macOS DMG
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build unsigned macOS DMG
+    # This public repo must not run PR code on the self-hosted Mac.
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, macOS]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+      - name: Build web renderer and desktop app
+        env:
+          RAKAZO_ALLOW_DEV_SECRETS: "1"
+        run: |
+          pnpm --filter @rakazo/web build
+          pnpm --filter @rakazo/desktop build
+      - name: Package and verify unsigned DMG
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          CSC_LINK: ""
+          CSC_KEY_PASSWORD: ""
+          CSC_NAME: ""
+        run: |
+          pnpm --filter @rakazo/desktop exec electron-builder --mac dmg --arm64 --publish never \
+            -c.mac.identity=null -c.mac.notarize=false -c.dmg.sign=false
+          images=(apps/desktop/out/*.dmg)
+          test "${#images[@]}" -eq 1
+          test -s "${images[0]}"
+          hdiutil verify "${images[0]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bondbot-unsigned-macos-dmg
+          path: apps/desktop/out/*.dmg
+          if-no-files-found: error
+          retention-days: 7
