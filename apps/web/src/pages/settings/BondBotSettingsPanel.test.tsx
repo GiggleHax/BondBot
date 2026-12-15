@@ -236,7 +236,7 @@ it("starts on the retro sounds and lists the voices of the style a person picks"
   expect(voices()).toEqual(["Hacker deck"]);
   await choose(picker, "All of them");
   expect(localStorage.getItem("bondbot.soundStyle")).toBe("all");
-  expect(voices()).toEqual(["Hacker deck", "Pulsar key"]);
+  expect(voices()).toEqual(["Hacker deck", "Nailgun", "Pulsar key"]);
   await view.cleanup();
 });
 

@@ -5,8 +5,10 @@ Format: major.minor.patch (patch = small fix, minor = new feature, major = big c
 
 ## v0.37.0 / 1.39.0 (2026-12-15)  RetroQuake Sounds
 
-A new sound style, RetroQuake, keeps Retro computer's key, thinking and typing sounds and swaps in four sounds from the original Quake.
+A new sound style, RetroQuake, keeps Retro computer's thinking sounds and plays sounds from the original Quake for the rest.
 
+- **Your keys**: the nailgun, cut to its first snap.
+- **Bot replies**: the super nailgun, cut the same way.
 - **Message sent**: the shotgun pump.
 - **Tool activity**: the base computer hum, played very quietly.
 - **Needs attention**: "You found a secret area!"
