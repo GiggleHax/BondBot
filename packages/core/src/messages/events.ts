@@ -92,8 +92,8 @@ export function projectMessages(
       const blocks = (payload.blocks as MessageBlock[]) ?? [];
       if (!isMidTurnCardMessage(blocks)) {
         const live = event.runId ? liveById.get(progressMessageId(event)) : undefined;
-        const retained = live && reasoningAfterInterimMessage(live.blocks, blocks);
-        if (live && retained?.length) live.blocks = retained;
+        const kept = live ? liveBlocksAfterMessage(live.blocks, payload, blocks) : [];
+        if (live && kept.length > 0) live.blocks = kept;
         else clearLive(event);
       }
       for (const block of blocks) {
@@ -422,6 +422,10 @@ export function reduceLiveMessageBlocks(
     update.type === "progress"
       ? update.payload?.shown === true
       : tail?.kind === "progress" && tail.shown === true;
+  const note =
+    update.type === "progress"
+      ? update.payload?.note === true
+      : tail?.kind === "progress" && tail.note === true;
 
   if (pendingToolNames.length > 0 && endsSentence(tailText)) {
     let next = activity ? [...segments] : appendTextSegment(segments, tailText);
@@ -438,6 +442,7 @@ export function reduceLiveMessageBlocks(
       text: tailText,
       ...(activity ? { activity: true as const } : {}),
       ...(shown ? { shown: true as const } : {}),
+      ...(activity && note ? { note: true as const } : {}),
       ...(pendingToolNames.length > 0 ? { pendingToolNames } : {}),
       ...(pendingToolNames.length > 0 && pendingToolCalls ? { pendingToolCalls } : {}),
     },
@@ -475,13 +480,31 @@ export function liveActivityLine(
 }
 
 /** A narration message replaces streamed text, not the run's retained reasoning. */
-export function reasoningAfterInterimMessage(
+function reasoningAfterInterimMessage(
   live: readonly MessageBlock[],
   saved: readonly MessageBlock[],
 ) {
   return saved.some((block) => block.kind === "reasoning")
     ? []
     : live.filter((block) => block.kind === "reasoning" && block.retainedLive);
+}
+
+/**
+ * What the live view keeps when the bot posts a text update mid-turn: the steps so far, which go
+ * on below it, and the reasoning. A finished reply brings its own steps and keeps only reasoning
+ * retained for it.
+ */
+export function liveBlocksAfterMessage(
+  live: readonly MessageBlock[],
+  posted: Record<string, unknown>,
+  saved: readonly MessageBlock[],
+): MessageBlock[] {
+  const retained = reasoningAfterInterimMessage(live, saved);
+  if (posted.midTurn !== true || !live.some((block) => block.kind === "steps")) return retained;
+  const hasOwnReasoning = saved.some((block) => block.kind === "reasoning");
+  return live.filter(
+    (block) => block.kind === "steps" || (block.kind === "reasoning" && !hasOwnReasoning),
+  );
 }
 
 export type ToolStepOutcome = "succeeded" | "failed" | "stopped";
@@ -503,6 +526,8 @@ export function withToolStepOutcomes(
     /** When the call started and ended (ISO), when recorded. */
     startedAt?: string;
     finishedAt?: string;
+    title?: string;
+    detail?: string;
   }[],
 ): MessageBlock[] {
   let next = 0;
@@ -528,9 +553,11 @@ export function withToolStepOutcomes(
         callTimes: _callTimes,
         ...rest
       } = step;
-      const callTimes = own.map(({ startedAt, finishedAt }) => ({
+      const callTimes = own.map(({ startedAt, finishedAt, title, detail }) => ({
         ...(startedAt ? { startedAt } : {}),
         ...(finishedAt ? { finishedAt } : {}),
+        ...(title ? { title } : {}),
+        ...(detail ? { detail } : {}),
       }));
       // Calls are kept for a step only when every one of them was, all of the same tool.
       const tool = own[0]?.tool;

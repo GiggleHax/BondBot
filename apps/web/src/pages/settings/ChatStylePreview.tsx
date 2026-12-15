@@ -36,8 +36,8 @@ export function ChatStylePreview({ palette }: { palette: ChatPalette }) {
             ["files", "Read file"],
           ] as const
         ).map(([kind, name]) => (
-          <div key={kind} data-tool-kind={kind} className="flex gap-2 text-body-sm">
-            <span>✓</span>
+          <div key={kind} data-step-kind={kind} className="flex items-center gap-2 text-body-sm">
+            <span aria-hidden className="size-2 rounded-full bg-(--step)" />
             <span className="text-muted-foreground">{name}</span>
           </div>
         ))}

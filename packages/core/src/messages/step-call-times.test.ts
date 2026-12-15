@@ -42,6 +42,25 @@ describe("step call times", () => {
       },
     ]);
   });
+  it("keeps each call's title and command, live and once saved", () => {
+    const calls = [
+      { title: "Checking the tunnel", detail: "systemctl status tunnel" },
+      { title: "Restarting the tunnel", detail: "systemctl restart tunnel" },
+    ];
+    const live = calls.reduce<MessageBlock[]>(
+      (blocks, call) =>
+        reduceLiveMessageBlocks(blocks, { type: "tool", name: "shell", call: liveToolCall(call) }),
+      [],
+    );
+    const steps = [{ kind: "steps", steps: [{ label: "Shell", count: 2, callTimes: calls }] }];
+    expect(live).toEqual(steps);
+    expect(
+      withToolStepOutcomes(
+        live,
+        calls.map((call) => ({ label: "Shell", outcome: undefined, ...call })),
+      ),
+    ).toEqual(steps);
+  });
   it("keeps times aligned for tools waiting on a sentence, and adds none for legacy events", () => {
     let blocks = reduceLiveMessageBlocks([], { type: "progress", payload: { text: "Looking" } });
     blocks = reduceLiveMessageBlocks(blocks, {

@@ -43,6 +43,11 @@ import {
 } from "react";
 import { ActiveBotGlyph } from "../../../components/ai/CollaborationMarker";
 import { VoiceChatCard } from "../../../components/call/VoiceChatCard";
+import {
+  hasWork,
+  replyUnderway,
+  workOf,
+} from "../../../components/messages/work-timeline/work-steps";
 import { PendingOutbox } from "../../../components/PendingOutbox";
 import { PendingVoiceNotes } from "../../../components/PendingVoiceNotes";
 import {
@@ -60,6 +65,7 @@ import {
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { projectPageCards } from "../../../lib/pages/page-cards";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { reasoningPreference } from "../../../lib/reasoning-preference";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { isEditableTarget } from "../shell-shortcuts";
@@ -71,6 +77,7 @@ import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
 import { useLiveArrivals } from "./use-live-arrivals";
 import { useReplyAnnouncement } from "./use-reply-announcement";
+import { useRowKeys } from "./use-row-keys";
 
 /** Bubbles stop at a readable line length, which widens only with the chat column. */
 export function bubbleFrameWidth(role: ThreadMessage["role"]) {
@@ -384,6 +391,24 @@ export const Transcript = memo(function Transcript({
     }
     return ids;
   }, [shownItems, meId, separatorIds, unreadDividerId]);
+  const rowKey = useRowKeys(messages);
+  const showReasoning = reasoningPreference.use();
+  // A bot whose steps are on show needs no second line saying that it works.
+  const idleBots = useMemo(() => {
+    const shownWorking = new Set(
+      messages
+        .filter(
+          (message) =>
+            showToolActivity &&
+            message.id.startsWith("progress:") &&
+            workOf(message.blocks, showReasoning),
+        )
+        .map((message) => message.botId),
+    );
+    return shownWorking.size > 0
+      ? workingBots.filter((bot) => !shownWorking.has(bot.botId))
+      : workingBots;
+  }, [messages, showToolActivity, showReasoning, workingBots]);
   const workingLabel =
     liveActivityLine(messages) ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
   const [quoteDraft, setQuoteDraft] = useState<{
@@ -616,8 +641,24 @@ export const Transcript = memo(function Transcript({
     snapToEnd();
   }, [followRequest, messages, snapToEnd]);
 
-  useLayoutEffect(() => {
+  const follow = useCallback(() => {
     const element = scrollRef.current;
+    const working = messages.findLast(
+      (message) =>
+        message.id.startsWith("progress:") &&
+        showToolActivity &&
+        workOf(message.blocks, true) &&
+        !replyUnderway(message.blocks),
+    );
+    // The newest step is at the end, so that is what to follow; its reply is held by its own top.
+    if (working && following.current) {
+      if (messagesBeforeReply.current)
+        messagesBeforeReply.current = new Set(
+          messages.filter((message) => message !== working).map((message) => message.id),
+        );
+      snapToEnd();
+      return;
+    }
     const replyRow =
       element && following.current
         ? firstReplyRow(element, messages, messagesBeforeReply.current)
@@ -647,7 +688,22 @@ export const Transcript = memo(function Transcript({
     else if (element) {
       setAtEnd(transcriptIsNearEnd(element) && !isHeld(element, heldAt.current));
     }
-  }, [messages, running, showTail, scrollRef, snapToEnd]);
+  }, [messages, running, scrollRef, showToolActivity, snapToEnd]);
+  useLayoutEffect(follow, [follow, showTail]);
+
+  // The newest row also grows between messages: thinking types out and a step opens.
+  const lastRowId = messages.at(-1)?.id;
+  useEffect(() => {
+    const row = lastRowId
+      ? scrollRef.current?.querySelector(`[data-message-id="${CSS.escape(lastRowId)}"]`)
+      : null;
+    if (!row || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (following.current) follow();
+    });
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [lastRowId, follow, scrollRef]);
 
   useLayoutEffect(() => {
     const button = jumpButtonRef.current;
@@ -833,7 +889,7 @@ export const Transcript = memo(function Transcript({
             const productCards = message.blocks.some((block) => block.kind === "products");
             const messageReactions = reactionView.reactions.get(message.id);
             return (
-              <Fragment key={message.id}>
+              <Fragment key={rowKey(message.id)}>
                 {separatorIds.has(message.id) ? (
                   <TimeSeparator createdAt={message.createdAt} locale={i18n.locale || "en"} />
                 ) : null}
@@ -868,7 +924,9 @@ export const Transcript = memo(function Transcript({
                                       block.kind === "computer" ||
                                       block.kind === "phone_call" ||
                                       block.kind === "routine_event",
-                                  ) || pageView.pages.has(message.id)
+                                  ) ||
+                                  pageView.pages.has(message.id) ||
+                                  (showToolActivity && hasWork(message.blocks))
                                     ? "w-full"
                                     : "w-fit"
                                 } min-w-0 ${bubbleFrameWidth(message.role)}`
@@ -946,8 +1004,9 @@ export const Transcript = memo(function Transcript({
           {running &&
           !messages.some(
             (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
-          ) ? (
-            <ActiveBotGlyph bots={workingBots} label={workingLabel} />
+          ) &&
+          (idleBots.length > 0 || workingBots.length === 0) ? (
+            <ActiveBotGlyph bots={idleBots} label={workingLabel} />
           ) : null}
         </div>
       </ImageGalleryProvider>

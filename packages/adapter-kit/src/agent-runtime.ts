@@ -440,6 +440,8 @@ export type AgentRuntimeEvent =
       name: string;
       args: Record<string, unknown>;
       executionId: string;
+      /** The model's own words for what this call does, for the person watching. */
+      title?: string;
       /** The model reached this deferred built-in through use_tool. */
       viaUseTool?: boolean;
       /** Which model response made the call; calls from one response share it. */

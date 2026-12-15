@@ -49,6 +49,7 @@ import {
   keptToolArguments,
   saveLatestStepScreenshot,
 } from "./tool-step-calls.js";
+import { toolStepDisplay } from "./tool-step-display.js";
 import { displayToolCallArguments, keepDisplayToolResult } from "./tool-usage-display.js";
 
 function showToolStep(ctx: RunContext, event: RuntimeEvent<"tool">, stepLabel?: string) {
@@ -68,10 +69,10 @@ function showToolStep(ctx: RunContext, event: RuntimeEvent<"tool">, stepLabel?: 
     });
     if (early) keepToolStepResult(reply, early, ctx.secrets);
   }
-  const display = displayToolCallArguments(event.name, event.args, ctx.secrets);
-  if (display) {
+  const usage = displayToolCallArguments(event.name, event.args, ctx.secrets);
+  if (usage) {
     reply.toolUsage ??= new Map();
-    reply.toolUsage.set(event.executionId, display);
+    reply.toolUsage.set(event.executionId, usage);
     if (early) keepDisplayToolResult(reply, early, ctx.secrets);
   }
   // A call that finished before this event was handled started its measured duration earlier.
@@ -79,21 +80,35 @@ function showToolStep(ctx: RunContext, event: RuntimeEvent<"tool">, stepLabel?: 
   const startedAt = new Date(
     early && earlyEnd ? earlyEnd - Math.max(0, early.durationMs) : Date.now(),
   ).toISOString();
+  // A batch already shows each of its actions as a step of its own.
+  const display =
+    stepNamesForDisplay.length === 1
+      ? toolStepDisplay(event, (name) => ctx.tools.connector.get(name), ctx.secrets)
+      : {};
   reply.toolCalls.push(
     ...stepNamesForDisplay.map((name) => ({
       label: toolStepLabel(name),
       executionId: event.executionId,
       ...(ownStep ? { tool: event.name } : {}),
       startedAt,
+      ...display,
     })),
   );
 }
 
-/** The reply step's timing, including a finish recorded while the call event was waiting. */
-function callTimingPayload(reply: RunContext["state"]["reply"], executionId: string) {
-  const startedAt = reply.toolCalls.find((call) => call.executionId === executionId)?.startedAt;
+/**
+ * The reply step's timing and what it shows, including a finish recorded while the call event
+ * was waiting.
+ */
+function callStepPayload(reply: RunContext["state"]["reply"], executionId: string) {
+  const call = reply.toolCalls.find((candidate) => candidate.executionId === executionId);
   const finishedAt = reply.toolFinishedAt.get(executionId);
-  return { ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}) };
+  return {
+    ...(call?.startedAt ? { startedAt: call.startedAt } : {}),
+    ...(finishedAt ? { finishedAt } : {}),
+    ...(call?.title ? { title: call.title } : {}),
+    ...(call?.detail ? { detail: call.detail } : {}),
+  };
 }
 
 /** Show the tool step, stop a repeating loop, and run the tool for scripted runtimes. */
@@ -132,7 +147,7 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
       executionId: event.executionId,
       ...(stepLabel ? { stepLabel } : {}),
       ...(heldNote && typeof heldNote !== "string" ? heldNote : {}),
-      ...callTimingPayload(reply, event.executionId),
+      ...callStepPayload(reply, event.executionId),
     },
   });
   await showNarrationStatus(ctx, heldNote);

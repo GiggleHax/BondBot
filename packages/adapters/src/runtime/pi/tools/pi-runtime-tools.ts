@@ -205,6 +205,18 @@ export function normalizeAgentToolName(name: string): string {
 
 const ACTIVITY_DETAIL_LIMIT = 90;
 
+const SHELL_TOOLS: ReadonlySet<string> = new Set(["shell", "user_computer_shell"]);
+
+/** Takes the model's title for a command out of its arguments. */
+function splitStepTitle(
+  toolName: string,
+  params: Record<string, unknown>,
+): { title: string; args: Record<string, unknown> } {
+  if (!SHELL_TOOLS.has(toolName)) return { title: "", args: params };
+  const { title, ...args } = params;
+  return { title: typeof title === "string" ? title.trim() : "", args };
+}
+
 const MAX_STEP_ACTIONS = 3;
 const STEP_ACTION_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
@@ -232,10 +244,11 @@ export function describeToolActivity(
   toolName: string,
   args: unknown,
   findTool?: (name: string) => ConnectorTool | undefined,
+  detailLimit = ACTIVITY_DETAIL_LIMIT,
 ): string {
   const record = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
   if (toolName === USE_TOOL)
-    return describeToolActivity(String(record.name), record.arguments, findTool);
+    return describeToolActivity(String(record.name), record.arguments, findTool, detailLimit);
   const tool = findTool?.(toolName);
   const actions = batchStepActions(tool, args);
   if (actions.length > 0) return `Using ${actions.join(", ")}`;
@@ -245,8 +258,10 @@ export function describeToolActivity(
     const text = sanitizeSensitiveText(String(value ?? ""))
       .replaceAll(/\s+/g, " ")
       .trim();
-    return clipToolResultText(text, ACTIVITY_DETAIL_LIMIT);
+    return clipToolResultText(text, detailLimit);
   };
+  const { title } = splitStepTitle(toolName, record);
+  if (title) return detail(title);
   if (toolName === "shell") return `Running: ${detail(record.command)}`;
   if (toolName === "user_computer_shell")
     return `Running on your computer: ${detail(record.command)}`;
@@ -411,7 +426,12 @@ function toAgentTool(
           !host.computerModeAllowed()
         )
           throw new Error("Enter top-level computer mode before using computer tools");
-        const args = (params ?? {}) as Record<string, unknown>;
+        // The title is only for the person watching: the command, its approval and the repeat
+        // guard never see it.
+        const { title, args } = splitStepTitle(
+          tool.name,
+          (params ?? {}) as Record<string, unknown>,
+        );
         const keepToolResultWhole = (name: string, callArgs: Record<string, unknown>) =>
           VERBATIM_TOOL_RESULTS.has(name) ||
           isVerbatimMcpResult(name, callArgs, host.request.verbatimMcpServers);
@@ -444,6 +464,7 @@ function toAgentTool(
           name: tool.name,
           args,
           executionId,
+          ...(title ? { title } : {}),
           response: host.modelResponses,
           ...(viaUseTool ? { viaUseTool } : {}),
         });
@@ -758,6 +779,7 @@ function toAgentTool(
       }
       if (tool.name === "shell" || tool.name === "user_computer_shell") {
         return {
+          title: String(raw.title ?? ""),
           command: String(raw.command ?? ""),
           ...(tool.name === "user_computer_shell" && raw.computerId !== undefined
             ? { computerId: raw.computerId }

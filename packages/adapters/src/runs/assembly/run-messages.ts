@@ -17,6 +17,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
+import { isUserProgressClientNonce } from "../lifecycle/user-progress.js";
 
 /** Deps for one attempt: its run's history writes carry the lease, so a superseded attempt cannot write. */
 export function withRunLease(
@@ -77,6 +78,19 @@ export function redactBlocks(blocks: MessageBlock[], secrets: string[]): Message
             ? {}
             : { milestone: redactSecrets(step.milestone, secrets) }),
           ...(step.note === undefined ? {} : { note: redactSecrets(step.note, secrets) }),
+          ...(step.callTimes
+            ? {
+                callTimes: step.callTimes.map((call) => ({
+                  ...call,
+                  ...(call.title === undefined
+                    ? {}
+                    : { title: redactSecrets(call.title, secrets) }),
+                  ...(call.detail === undefined
+                    ? {}
+                    : { detail: redactSecrets(call.detail, secrets) }),
+                })),
+              }
+            : {}),
           // Secrets a later call revealed are redacted from earlier calls' arguments too.
           ...(step.calls
             ? {
@@ -284,6 +298,7 @@ export async function persistMessageInTransaction(
       role,
       blocks,
       callId: callIdFromClientNonce(clientNonce),
+      ...(isUserProgressClientNonce(clientNonce) ? { midTurn: true } : {}),
     },
   });
   return {

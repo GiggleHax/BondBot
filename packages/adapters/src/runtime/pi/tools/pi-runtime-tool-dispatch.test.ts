@@ -639,13 +639,14 @@ describe("Pi connector tool dispatch", () => {
     delete process.env.MAX_TOOL_CALLS_PER_TURN;
   });
 
-  it("preserves an explicit computer id through shell argument preparation", async () => {
+  it("preserves a computer id and keeps the step's title out of what the shell runs", async () => {
     fakeAgentState.invoke = {
       name: "user_computer_shell",
-      args: { command: "pwd", computerId: "device-2" },
+      args: { title: "Finding the folder", command: "pwd", computerId: "device-2" },
     };
     const executeTool = vi.fn(async () => ({ code: 0 }));
-    for await (const _event of new PiAgentRuntime().run(
+    const calls: unknown[] = [];
+    for await (const event of new PiAgentRuntime().run(
       {
         botId: "b",
         threadId: "t",
@@ -659,11 +660,18 @@ describe("Pi connector tool dispatch", () => {
       },
       { signal: new AbortController().signal },
     )) {
+      if (event.type === "tool") calls.push(event);
     }
     expect(executeTool).toHaveBeenCalledOnce();
     expect(executeTool.mock.calls[0]?.slice(0, 2)).toEqual([
       "user_computer_shell",
       { command: "pwd", computerId: "device-2" },
+    ]);
+    expect(calls).toEqual([
+      expect.objectContaining({
+        title: "Finding the folder",
+        args: { command: "pwd", computerId: "device-2" },
+      }),
     ]);
   });
 

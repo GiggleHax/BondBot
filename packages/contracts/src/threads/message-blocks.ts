@@ -145,6 +145,10 @@ export const StepCallTimes = z.object({
   id: z.string().optional(),
   startedAt: z.string().optional(),
   finishedAt: z.string().optional(),
+  /** What the call is doing, in words for the person watching. */
+  title: z.string().optional(),
+  /** The command it ran, redacted and bounded; never its output. */
+  detail: z.string().optional(),
 });
 export type StepCallTimes = z.infer<typeof StepCallTimes>;
 
@@ -331,6 +335,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     text: z.string(),
     /** Provider-generated tool status rather than assistant-authored narration. */
     activity: z.literal(true).optional(),
+    /** The activity line is the bot's own words about its next step, not a tool's status. */
+    note: z.literal(true).optional(),
     /** The person sees this text as the reply while it is written, so a call can say it then. */
     shown: z.literal(true).optional(),
     pendingToolNames: z.array(ToolStepNameSchema).optional(),
@@ -355,9 +361,9 @@ export const MessageBlock = z.discriminatedUnion("kind", [
           })
           .optional(),
         /**
-         * When each of this step's calls started and ended, in call order, one per call. Absent
-         * on older replies and for a time that was never recorded; `id` is the call's execution
-         * id, kept only while the reply streams so its end can be matched.
+         * When each of this step's calls started and ended and what it was doing, in call order,
+         * one per call. Absent on older replies and for a time that was never recorded; `id` is
+         * the call's execution id, kept only while the reply streams so its end can be matched.
          */
         callTimes: z.array(StepCallTimes).optional(),
       }),

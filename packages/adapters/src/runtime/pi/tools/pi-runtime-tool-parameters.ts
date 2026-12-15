@@ -86,6 +86,7 @@ function builtinParameters(tool: ConnectorTool) {
   }
   if (tool.name === "shell" || tool.name === "user_computer_shell") {
     return Type.Object({
+      title: Type.String(),
       command: Type.String(),
       cwd: Type.Optional(Type.String()),
       ...(tool.name === "user_computer_shell"

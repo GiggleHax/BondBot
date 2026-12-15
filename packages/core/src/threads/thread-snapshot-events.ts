@@ -2,8 +2,8 @@ import type { Run, RunStatus, RunTrigger, ThreadMessage } from "@rakazo/contract
 import { RUN_TRIGGERS } from "@rakazo/contracts";
 import {
   isRunTerminalEvent,
+  liveBlocksAfterMessage,
   progressMessageId,
-  reasoningAfterInterimMessage,
   reduceLiveMessageBlocks,
   runFailureError,
   settleRunSubagents,
@@ -422,12 +422,10 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       : prev.activeRuns;
     const messages = upsertMessageById(without, next);
     // Tool cards can be posted mid-turn. The streamed reply keeps growing below it.
-    if (live) {
-      if (isMidTurnCardMessage(blocks)) messages.push(live);
-      else {
-        const reasoning = reasoningAfterInterimMessage(live.blocks, blocks);
-        if (reasoning.length) messages.push({ ...live, blocks: reasoning });
-      }
+    if (live && isMidTurnCardMessage(blocks)) messages.push(live);
+    else if (live) {
+      const kept = liveBlocksAfterMessage(live.blocks, payload, blocks);
+      if (kept.length > 0) messages.push({ ...live, blocks: kept });
     }
     return {
       ...prev,

@@ -1,5 +1,6 @@
 import type {
   ComputerStatus,
+  MessageBlock,
   ProductEvent,
   ThreadMessage,
   ThreadSnapshot,
@@ -1666,6 +1667,32 @@ describe("thread event reduction", () => {
     );
 
     expect(next?.messages.map((item) => item.id)).toEqual(["final"]);
+  });
+
+  it("goes on with the steps below an update the bot posts mid-turn", () => {
+    const steps: MessageBlock = { kind: "steps", steps: [{ label: "Shell", count: 1 }] };
+    const initial = snapshot([
+      message("progress:run-1", [steps, { kind: "progress", text: "Found it, fixing." }]),
+    ]);
+
+    const next = reduceThreadSnapshot(
+      initial,
+      event({
+        type: "thread.message.created",
+        seq: 9,
+        payload: {
+          messageId: "update",
+          role: "bot",
+          blocks: [{ kind: "text", text: "Found it, fixing." }],
+          midTurn: true,
+        },
+      }),
+    );
+
+    expect(next?.messages.map((item) => [item.id, item.blocks])).toEqual([
+      ["update", [{ kind: "text", text: "Found it, fixing." }]],
+      ["progress:run-1", [steps]],
+    ]);
   });
 
   it("updates a waiting group run without replacing the newer active run", () => {

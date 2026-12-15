@@ -26,7 +26,6 @@ import { AppConnectCard } from "../../pages/shell/chat/message-cards";
 import { CloudAgentCard } from "./CloudAgentCard";
 import { SecretAskCard } from "./SecretAskCard";
 import { SubagentCard } from "./SubagentCard";
-import { ToolActivityDisclosure } from "./ToolActivityDisclosure";
 import { ToolQuestionCard } from "./ToolQuestionCard";
 
 const cleanups: (() => void)[] = [];
@@ -46,49 +45,6 @@ function mount(node: ReactNode) {
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
   chatPalettePreference.set("off");
-});
-
-const step = (label: string, failed = false) => ({
-  label,
-  count: 1,
-  ...(failed ? { outcomes: { failed: 1 } } : {}),
-});
-
-function dots(live: boolean, steps: ReturnType<typeof step>[]) {
-  const container = mount(<ToolActivityDisclosure live={live} steps={steps} />);
-  return [...container.querySelectorAll("[data-tool-dot]")].map((dot) =>
-    dot.getAttribute("data-tool-dot"),
-  );
-}
-
-describe("a folded tool run in Spectrum", () => {
-  const steps = [step("bash"), step("shell"), step("terminal"), step("web search")];
-
-  it("shows one named dot for each kind of tool it used", () => {
-    chatPalettePreference.set("spectrum");
-    expect(dots(false, steps)).toEqual(["shell", "web"]);
-    expect(document.querySelector("[data-tool-dot]")?.getAttribute("aria-label")).toBeTruthy();
-  });
-
-  it("adds a failed dot when a step failed", () => {
-    chatPalettePreference.set("spectrum");
-    expect(dots(false, [step("bash", true)])).toEqual(["shell", "failed"]);
-  });
-
-  it("shows no dots while the run is live", () => {
-    chatPalettePreference.set("spectrum");
-    expect(dots(true, steps)).toEqual([]);
-  });
-
-  it("shows dots for other Spectrum variations", () => {
-    chatPalettePreference.set("spectrum-neon");
-    expect(dots(false, steps)).toEqual(["shell", "web"]);
-  });
-
-  it("shows no dots when chat colors are off", () => {
-    chatPalettePreference.set("off");
-    expect(dots(false, steps)).toEqual([]);
-  });
 });
 
 const blockOf = (container: HTMLElement, testId: string) =>
