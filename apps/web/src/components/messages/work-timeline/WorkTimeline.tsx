@@ -164,13 +164,19 @@ function GrowOnly({ active, children }: { active: boolean; children: ReactNode }
     if (!active || !frame || !content || typeof ResizeObserver === "undefined") return;
     let tallest = 0;
     const hold = () => {
-      tallest = Math.max(tallest, content.getBoundingClientRect().height);
+      const measured = content.getBoundingClientRect().height;
+      if (measured <= tallest) return;
+      const hadHeight = tallest > 0;
+      tallest = measured;
       frame.style.height = `${tallest}px`;
+      if (!hadHeight) {
+        frame.style.overflowY = "clip";
+        // Commit the initial height before arming the transition so the first paint never eases from 0.
+        void frame.offsetHeight;
+        frame.style.transition = "height 280ms cubic-bezier(.22,1,.36,1)";
+      }
     };
     hold();
-    // From the second measure on, the height eases to what the content needs.
-    frame.style.transition = "height 280ms cubic-bezier(.22,1,.36,1)";
-    frame.style.overflowY = "clip";
     const observer = new ResizeObserver(hold);
     observer.observe(content);
     return () => {

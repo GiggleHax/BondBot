@@ -217,4 +217,71 @@ describe("WorkTimeline", () => {
     view.render([tools({ label: "Shell", count: 1 })], false);
     expect(stamps()).toEqual([]);
   });
+
+  it("only grows while live, ignores zero height, and releases height when replying", () => {
+    let observed: HTMLElement | null = null;
+    let notify: (() => void) | null = null;
+    let measured = 0;
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        const height = this === observed ? measured : 0;
+        return {
+          x: 0,
+          y: 0,
+          top: 0,
+          left: 0,
+          right: 300,
+          bottom: height,
+          width: 300,
+          height,
+          toJSON: () => ({}),
+        } as DOMRect;
+      });
+    const prevObserver = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(cb: ResizeObserverCallback) {
+        notify = () => cb([], this as unknown as ResizeObserver);
+      }
+      observe(target: Element) {
+        observed = target as HTMLElement;
+      }
+      unobserve() {}
+      disconnect() {}
+    };
+    try {
+      const view = mount();
+      const steps = [tools(call("Shell", 0, undefined, "Run command", "echo hi"))];
+      view.render(steps, true);
+      const frame = observed!.parentElement as HTMLElement;
+      // Zero-height initial layout must not lock the wrapper to 0px clipped.
+      expect(frame.style.height).toBe("");
+      expect(frame.style.transition).toBe("");
+
+      measured = 140;
+      notify!();
+      expect(frame.style.height).toBe("140px");
+      expect(frame.style.overflowY).toBe("clip");
+      expect(frame.style.transition).toContain("height 280ms");
+
+      // Shrinking content keeps the tallest height seen.
+      measured = 80;
+      notify!();
+      expect(frame.style.height).toBe("140px");
+
+      // Growing beyond the previous peak updates the held height.
+      measured = 210;
+      notify!();
+      expect(frame.style.height).toBe("210px");
+
+      // Starting the reply releases the height lock so the fold animation runs cleanly.
+      view.render(steps, true, { replying: true });
+      expect(frame.style.height).toBe("");
+      expect(frame.style.transition).toBe("");
+      expect(frame.style.overflowY).toBe("");
+    } finally {
+      globalThis.ResizeObserver = prevObserver;
+      rectSpy.mockRestore();
+    }
+  });
 });
