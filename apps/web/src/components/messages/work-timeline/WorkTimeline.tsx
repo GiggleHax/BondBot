@@ -142,8 +142,53 @@ export function WorkTimeline({
         </span>
       ) : null}
       <div ref={setPanel} id={panelId}>
-        <Steps work={work} live={live} loadUsage={loadUsage} latestRun={latestRun} />
+        <GrowOnly active={live && !replying && open}>
+          <Steps work={work} live={live} loadUsage={loadUsage} latestRun={latestRun} />
+        </GrowOnly>
       </div>
+    </div>
+  );
+}
+
+/**
+ * While the bot works, the steps only ever take more room, and take it gradually. A finished step
+ * closing, or the thinking line giving way to a command, would otherwise shrink and regrow the
+ * list, and the chat that follows its end would jump down and up with it.
+ */
+function GrowOnly({ active, children }: { active: boolean; children: ReactNode }) {
+  const outer = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const frame = outer.current;
+    const content = inner.current;
+    if (!active || !frame || !content || typeof ResizeObserver === "undefined") return;
+    let tallest = 0;
+    const hold = () => {
+      const measured = content.getBoundingClientRect().height;
+      if (measured <= tallest) return;
+      const hadHeight = tallest > 0;
+      tallest = measured;
+      frame.style.height = `${tallest}px`;
+      if (!hadHeight) {
+        frame.style.overflowY = "clip";
+        // Commit the initial height before arming the transition so the first paint never eases from 0.
+        void frame.offsetHeight;
+        frame.style.transition = "height 280ms cubic-bezier(.22,1,.36,1)";
+      }
+    };
+    hold();
+    const observer = new ResizeObserver(hold);
+    observer.observe(content);
+    return () => {
+      observer.disconnect();
+      frame.style.height = "";
+      frame.style.transition = "";
+      frame.style.overflowY = "";
+    };
+  }, [active]);
+  return (
+    <div ref={outer}>
+      <div ref={inner}>{children}</div>
     </div>
   );
 }
