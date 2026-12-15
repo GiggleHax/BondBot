@@ -105,12 +105,22 @@ export function appendReasoningBlock<T>(
   runId: string,
   botId: string,
   redact: (text: string) => string,
+  {
+    keepWithoutReply = false,
+    onlyStreamed = false,
+  }: {
+    keepWithoutReply?: boolean;
+    onlyStreamed?: boolean;
+  } = {},
 ): T[] {
   const entry = buffers.get(runId);
   buffers.delete(runId);
-  if (blocks.length === 0) return blocks;
+  if (blocks.length === 0 && !keepWithoutReply) return blocks;
   const captureEnabled = reasoningEnabledFor(botId);
-  const captured = captureEnabled ? (entry?.text.trim() ?? "") : "";
+  const captured =
+    captureEnabled && entry
+      ? (onlyStreamed ? entry.text.slice(0, entry.sent ?? 0) : entry.text).trim()
+      : "";
   // Always strip inline <think>...</think> blocks from text replies so raw tags never leak to chat.
   const inline: string[] = [];
   const shown: T[] = [];

@@ -381,6 +381,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     /** The model's visible reasoning for the turn, shown collapsed (local addition: bots listed in /data/reasoning-bots.txt). */
     kind: z.literal("reasoning"),
     reasoning: z.string(),
+    retainedLive: z.literal(true).optional(),
   }),
   z.object({
     /** A note that the bot's model was switched (local addition). It has no text, so the model never reads it. */

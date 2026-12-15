@@ -255,8 +255,14 @@ export async function completeRun(ctx: RunContext) {
     leaseOwner: ctx.workerId,
     leaseFence: ctx.fence,
     outcome: "completed",
-    blocks: appendReasoningBlock(visibleBlocks, runId, bot.id, (value) =>
-      redactSecrets(value, ctx.secrets),
+    blocks: appendReasoningBlock(
+      visibleBlocks,
+      runId,
+      bot.id,
+      (value) => redactSecrets(value, ctx.secrets),
+      {
+        keepWithoutReply: ctx.liveCommentary === true && !reply.explicitNoResponse,
+      },
     ),
     routineItemNotes: ctx.state.routineItemNotes?.filter(
       ({ key }) => !containsSecret(key, ctx.secrets),

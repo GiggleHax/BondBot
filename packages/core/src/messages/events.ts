@@ -90,7 +90,12 @@ export function projectMessages(
     if (event.type === "thread.message.created") {
       const role = (payload.role as ThreadMessage["role"]) ?? "bot";
       const blocks = (payload.blocks as MessageBlock[]) ?? [];
-      if (!isMidTurnCardMessage(blocks)) clearLive(event);
+      if (!isMidTurnCardMessage(blocks)) {
+        const live = event.runId ? liveById.get(progressMessageId(event)) : undefined;
+        const retained = live && reasoningAfterInterimMessage(live.blocks, blocks);
+        if (live && retained?.length) live.blocks = retained;
+        else clearLive(event);
+      }
       for (const block of blocks) {
         if (block.kind === "subagent") {
           durableSubagents.add(block.agentId);
@@ -358,7 +363,13 @@ export function reduceLiveMessageBlocks(
     const reasoning =
       (known?.kind === "reasoning" ? known.reasoning : "") + update.payload.reasoning;
     return [
-      { kind: "reasoning", reasoning },
+      {
+        kind: "reasoning",
+        reasoning,
+        ...(update.payload.retainReasoning === true || known?.retainedLive
+          ? { retainedLive: true }
+          : {}),
+      },
       ...current.filter((block) => block.kind !== "reasoning"),
     ];
   }
@@ -461,6 +472,16 @@ export function liveActivityLine(
   const live = messages.findLast((message) => message.id.startsWith("progress:"));
   const tail = live?.blocks.at(-1);
   return (tail?.kind === "progress" && tail.activity && tail.text.trim()) || undefined;
+}
+
+/** A narration message replaces streamed text, not the run's retained reasoning. */
+export function reasoningAfterInterimMessage(
+  live: readonly MessageBlock[],
+  saved: readonly MessageBlock[],
+) {
+  return saved.some((block) => block.kind === "reasoning")
+    ? []
+    : live.filter((block) => block.kind === "reasoning" && block.retainedLive);
 }
 
 export type ToolStepOutcome = "succeeded" | "failed" | "stopped";
