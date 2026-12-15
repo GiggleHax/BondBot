@@ -1,8 +1,13 @@
-/** One tick per this many streamed characters, so a fast stream ticks faster than a slow one. */
-const CHARS_PER_TICK = 24;
-const MAX_TICKS_PER_CHUNK = 3;
-/** Closest two ticks may sit, in seconds: a flood of text stays a patter, never a buzz. */
-const MIN_GAP = 0.12;
+export type TickPace = {
+  /** One tick per this many streamed characters, so a fast stream ticks faster than a slow one. */
+  charsPerTick: number;
+  maxPerChunk: number;
+  /** Closest two ticks may sit, in seconds: a flood of text stays a patter, never a buzz. */
+  minGap: number;
+};
+export const TYPING_PACE: TickPace = { charsPerTick: 24, maxPerChunk: 3, minGap: 0.12 };
+/** Thinking runs a little quicker, like a machine working something out. */
+export const THINKING_PACE: TickPace = { charsPerTick: 16, maxPerChunk: 5, minGap: 0.095 };
 /** How far ahead ticks are scheduled. When text stops arriving, the ticks stop this soon after. */
 const HORIZON = 0.45;
 const FIRST_CHUNK_SPREAD = 0.15;
@@ -20,22 +25,23 @@ export function planTicks(
   chars: number,
   now: number,
   state: TickState,
+  { charsPerTick, maxPerChunk, minGap }: TickPace,
   random: () => number = Math.random,
 ): { times: number[]; state: TickState } {
   if (chars <= 0) return { times: [], state };
-  const count = Math.min(MAX_TICKS_PER_CHUNK, Math.max(1, Math.round(chars / CHARS_PER_TICK)));
+  const count = Math.min(maxPerChunk, Math.max(1, Math.round(chars / charsPerTick)));
   const spread =
     state.lastArrival === null
       ? FIRST_CHUNK_SPREAD
-      : Math.min(HORIZON, Math.max(MIN_GAP, now - state.lastArrival));
-  const step = Math.max(MIN_GAP, spread / count);
+      : Math.min(HORIZON, Math.max(minGap, now - state.lastArrival));
+  const step = Math.max(minGap, spread / count);
   const start = Math.max(now, state.nextFree);
   const times: number[] = [];
   for (let i = 0; i < count; i += 1) {
     const previous = times.at(-1);
     const at = Math.max(
       start + i * step + random() * JITTER,
-      previous === undefined ? 0 : previous + MIN_GAP,
+      previous === undefined ? 0 : previous + minGap,
     );
     if (at > now + HORIZON) break;
     times.push(at);
@@ -43,7 +49,7 @@ export function planTicks(
   const last = times.at(-1);
   return {
     times,
-    state: { nextFree: last === undefined ? state.nextFree : last + MIN_GAP, lastArrival: now },
+    state: { nextFree: last === undefined ? state.nextFree : last + minGap, lastArrival: now },
   };
 }
 
