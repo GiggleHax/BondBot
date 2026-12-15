@@ -7,6 +7,7 @@ import {
   webTokensForAppearance,
 } from "@rakazo/ui-tokens";
 import { useSyncExternalStore } from "react";
+import { meltPage } from "../motion/theme-motion";
 import { createStoredPreference } from "./stored-preference";
 
 export type { AppearancePreference, ResolvedAppearance };
@@ -77,11 +78,14 @@ export function applyUiAppearance(
   return resolved;
 }
 
-export function setUiAppearance(preference: AppearancePreference): ResolvedAppearance {
-  uiAppearancePreference.set(preference);
-  const resolved = applyUiAppearance(preference);
-  notifyAppearanceListeners();
-  return resolved;
+/** The old colors melt into the chosen ones. */
+export function setUiAppearance(preference: AppearancePreference): void {
+  if (preference === getUiAppearancePreference()) return;
+  meltPage(() => {
+    uiAppearancePreference.set(preference);
+    applyUiAppearance(preference);
+    notifyAppearanceListeners();
+  });
 }
 
 export function getUiAppearancePreference(): AppearancePreference {

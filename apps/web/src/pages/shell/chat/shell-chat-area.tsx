@@ -28,6 +28,7 @@ import type { ComputerVpnController } from "../use-computer-vpn";
 import type { useShellSettings } from "../use-shell-settings";
 import { ChatColumn } from "./chat-column";
 import { ChatHeader } from "./chat-header";
+import { ChatSwitchFade } from "./chat-switch-fade";
 import { Transcript } from "./transcript";
 import type { useChatRead } from "./use-chat-read";
 import type { useMessageActions } from "./use-message-actions";
@@ -353,11 +354,11 @@ export function ShellChatArea({
               </Button>
             </div>
           ) : (
-            <div
+            <ChatSwitchFade
+              key={activeSnapshot?.threadId}
               className={`flex min-h-0 min-w-0 flex-1 flex-col ${screenDockActive && active && !computerOpen ? "-mt-20" : ""}`}
             >
               <Transcript
-                key={activeSnapshot?.threadId}
                 meId={userId}
                 scrollRef={thread.messageScroll}
                 scrollRequest={scrollRequest}
@@ -396,7 +397,7 @@ export function ShellChatArea({
                 onConnectModel={() => openSettings("models")}
                 rpc={rpc}
               />
-            </div>
+            </ChatSwitchFade>
           )}
         </ChatColumn>
       )}

@@ -1,6 +1,8 @@
 import { t } from "@lingui/core/macro";
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { CSSProperties, PointerEvent, ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { canPlay } from "../../lib/motion/quiet-motion";
 import { useEventListener } from "../../lib/use-event-listener";
 import { shouldIgnoreDismissEscape } from "./shell-shortcuts";
 import { useBotsSidebarWidth } from "./sidebar/sidebar-layout";
@@ -12,6 +14,8 @@ const MIN_CHAT_WIDTH = 320;
 const MD_BREAKPOINT = 768;
 const MOBILE_PANEL_MAX_WIDTH = 384; // Matches max-w-[384px] below.
 const MAX_VISIBLE_CHAT_WIDTH = 48;
+/** How long the panel slides for, as its transition below says. */
+const SLIDE_MS = 260;
 
 function maximumWidth(reservedLeadingPx: number, viewportWidth = window.innerWidth) {
   return Math.max(MIN_WIDTH, viewportWidth - reservedLeadingPx - MIN_CHAT_WIDTH);
@@ -70,6 +74,18 @@ export function ResizableSidePanel({
   const belowMd = viewportWidth < MD_BREAKPOINT;
   const chatWidth = belowMd ? viewportWidth : viewportWidth - reservedLeadingPx;
   const panelWidth = belowMd ? Math.min(viewportWidth, MOBILE_PANEL_MAX_WIDTH) : width;
+  // A closing panel keeps what it held until it has slid out.
+  const [wasOpen, setWasOpen] = useState(open);
+  const [leaving, setLeaving] = useState(false);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    setLeaving(!open && canPlay());
+  }
+  useTimeout(() => setLeaving(false), leaving ? SLIDE_MS : null);
+  const held = useRef(children);
+  useLayoutEffect(() => {
+    if (open) held.current = children;
+  });
   const opener = useRef<Element | null>(null);
   useEffect(() => {
     if (open) {
@@ -134,7 +150,7 @@ export function ResizableSidePanel({
       data-panel={panel}
       data-overlay={overlay || undefined}
       style={{ "--panel-width": `${width}px` } as CSSProperties}
-      className={`absolute inset-y-0 end-0 z-20 bb-side-panel flex min-h-0 shrink-0 flex-col overflow-hidden focus:outline-none ${overlay ? "md:absolute" : "md:relative"} ${dragging ? "" : "transition-[width] duration-200 ease-out motion-reduce:transition-none"} ${open ? "w-full max-w-[384px] border-s border-sidebar-border md:w-(--panel-width) md:max-w-none" : "pointer-events-none w-0"}`}
+      className={`absolute inset-y-0 end-0 z-20 bb-side-panel flex min-h-0 shrink-0 flex-col overflow-hidden focus:outline-none ${overlay ? "md:absolute" : "md:relative"} ${dragging ? "" : "transition-[width] duration-[260ms] ease-[cubic-bezier(.22,1,.36,1)]"} max-w-[384px] md:max-w-none ${open ? "w-full border-s border-sidebar-border md:w-(--panel-width)" : "pointer-events-none w-0"}`}
     >
       {open ? (
         <hr
@@ -183,7 +199,16 @@ export function ResizableSidePanel({
           }}
         />
       ) : null}
-      {children}
+      {open || leaving ? (
+        <div
+          inert={!open}
+          className="flex min-h-0 w-full flex-1 flex-col"
+          // At its full width, less the border, from the first frame: it slides, it is not squashed.
+          style={{ minWidth: panelWidth - 1 }}
+        >
+          {open ? children : held.current}
+        </div>
+      ) : null}
     </aside>
   );
 }

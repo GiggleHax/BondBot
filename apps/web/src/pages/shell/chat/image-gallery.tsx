@@ -4,6 +4,7 @@ import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "@ra
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { ArrivingImage } from "../../../components/ArrivingImage";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { ArtifactImageKeeper } from "../../../lib/pages/use-artifact-image";
 import { useArtifactImage, useArtifactImageKeeper } from "../../../lib/pages/use-artifact-image";
@@ -91,7 +92,7 @@ function TileImage({
       </span>
     );
   }
-  return <img src={src} alt={name} loading="lazy" className="size-full object-contain" />;
+  return <ArrivingImage src={src} alt={name} className="size-full object-contain" />;
 }
 
 /** Holds the chat's images and the one lightbox they all open in, in message order. */

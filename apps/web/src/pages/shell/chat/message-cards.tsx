@@ -6,6 +6,7 @@ import { Button, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { ArrivingImage } from "../../../components/ArrivingImage";
 import { BuiCard, SuccessPop } from "../../../components/ai/primitives";
 import { ErrorNotice } from "../../../components/ErrorNotice";
 import { OptionRow } from "../../../components/messages/OptionRow";
@@ -558,7 +559,7 @@ export function ArtifactImage({
           }}
           className="max-w-[240px] overflow-hidden rounded-2xl"
         >
-          <img src={src} alt={name} className="max-h-48 w-full object-cover" />
+          <ArrivingImage src={src} alt={name} className="max-h-48 w-full object-cover" />
         </button>
       ) : (
         <div className="rounded-2xl bg-muted px-4 py-3 text-body text-muted-foreground">{name}</div>

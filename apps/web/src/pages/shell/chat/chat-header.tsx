@@ -10,7 +10,7 @@ import {
   PopoverTrigger,
 } from "@rakazo/ui-web";
 import { ChevronLeft, Ellipsis, Gift, LayoutGrid, Monitor, Phone, Video } from "lucide-react";
-import { lazy, Suspense, useEffect, useId, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
 import { ConnectionBars } from "../../../components/ConnectionBars";
@@ -19,6 +19,8 @@ import { IconTooltip } from "../../../components/IconTooltip";
 import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { ASLEEP_AVATAR_CLASS, ASLEEP_LABEL, isBotAsleep } from "../../../lib/computers/bot-asleep";
+import { fadeIn } from "../../../lib/motion/quiet-motion";
+import { useOnChange } from "../../../lib/motion/use-motion";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
@@ -80,6 +82,10 @@ export function ChatHeader({
     ? `${active.modelProvider ?? ""}:${active.modelId ?? ""}:${active.modelCredentialId ?? ""}`
     : "";
   const asleepId = useId();
+  const chip = useRef<HTMLButtonElement>(null);
+  useOnChange(inGroup ? activeGroup?.id : active?.id, () => {
+    for (const part of chip.current?.children ?? []) fadeIn(part);
+  });
   const asleep =
     !inGroup &&
     Boolean(active) &&
@@ -139,6 +145,7 @@ export function ChatHeader({
         {/* With no bot or group the chip has nothing to open, so it is left out. */}
         {inGroup || active ? (
           <Button
+            ref={chip}
             variant="floating"
             data-testid="bot-settings-trigger"
             aria-expanded={panelOpen}

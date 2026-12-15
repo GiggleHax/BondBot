@@ -1,6 +1,9 @@
 // Local addition: a send lands in the chat immediately, then uploads with speed and a bar.
+import { useTimeout } from "@rakazo/chat-ui/hooks";
 import { isModelRequiredSendError } from "@rakazo/core";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import type { ComponentProps, ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { liftSentMessage } from "../lib/motion/send-motion";
 import type { ArtifactTarget } from "../lib/pages/artifact-open";
 import type { SendItem } from "../lib/send-queue";
 import { sendQueue } from "../lib/send-queue";
@@ -26,24 +29,40 @@ function label(item: SendItem, online: boolean): string {
   return "Sending";
 }
 
+/** Text alone is usually there before a meter could be read, so its meter waits a moment. */
+function LateMeter(props: ComponentProps<typeof UploadMeter>) {
+  const [late, setLate] = useState(false);
+  useTimeout(() => setLate(true), late ? null : 700);
+  return late ? <UploadMeter {...props} /> : null;
+}
+
 /** Messages already handed to the chat, still waiting to reach the server. */
 export function PendingOutbox({
   target,
+  senderLabel,
   onConnectModel,
 }: {
   target: ArtifactTarget;
+  /** Who sent it, as the stored message will say; left out when the message above says so. */
+  senderLabel?: ReactNode;
   onConnectModel?: () => void;
 }) {
   const state = useSyncExternalStore(sendQueue.subscribe, sendQueue.getSnapshot);
   useEffect(() => sendQueue.start(), []);
   const items = state.items.filter((item) => sameTarget(item, target));
   const last = useRef<HTMLDivElement>(null);
-  const shown = useRef("");
   const keys = items.map((item) => item.clientNonce).join(",");
-  useEffect(() => {
-    const fresh = keys.split(",").filter((key) => key && !shown.current.split(",").includes(key));
+  // What already waited when the chat opened was not sent just now.
+  const shown = useRef(keys);
+  useLayoutEffect(() => {
+    const before = shown.current.split(",");
+    const fresh = keys.split(",").filter((key) => key && !before.includes(key));
     shown.current = keys;
-    if (fresh.length > 0) last.current?.scrollIntoView({ block: "end" });
+    const row = last.current;
+    if (fresh.length === 0 || !row) return;
+    const chat = row.closest('[data-testid="transcript"]');
+    if (chat) chat.scrollTop = chat.scrollHeight;
+    liftSentMessage(row);
   }, [keys]);
   if (items.length === 0) return null;
   return (
@@ -52,6 +71,13 @@ export function PendingOutbox({
         const previews = state.previews[item.clientNonce] ?? [];
         const otherFiles = item.files.filter((file) => !file.mimeType.startsWith("image/"));
         const waiting = !state.online || item.state === "pending";
+        const Meter =
+          item.files.length === 0 &&
+          state.online &&
+          !item.retryAt &&
+          (item.state === "pending" || item.state === "uploading")
+            ? LateMeter
+            : UploadMeter;
         return (
           <div
             key={item.clientNonce}
@@ -59,9 +85,10 @@ export function PendingOutbox({
             data-testid="pending-outbox-item"
             className="flex flex-col items-start gap-1"
           >
-            <div className="flex max-w-[min(100%,280px)] flex-col items-start gap-1">
+            {at === 0 && senderLabel ? <div className="-mb-1">{senderLabel}</div> : null}
+            <div className="flex max-w-[min(84%,max(39rem,65%))] flex-col items-start gap-1">
               {previews.length > 0 ? (
-                <div className="flex flex-wrap gap-1">
+                <div data-sent-files="" className="flex flex-wrap gap-1">
                   {previews.map((url, index) => (
                     <img
                       key={url}
@@ -75,7 +102,7 @@ export function PendingOutbox({
                 </div>
               ) : null}
               {otherFiles.length > 0 ? (
-                <div className="flex flex-wrap gap-1">
+                <div data-sent-files="" className="flex flex-wrap gap-1">
                   {otherFiles.map((file) => (
                     <span
                       key={file.id}
@@ -88,14 +115,17 @@ export function PendingOutbox({
                 </div>
               ) : null}
               {item.text ? (
-                <div className="rounded-2xl bg-chat-user px-3 py-1.5 text-body text-chat-user-foreground">
-                  <span className="whitespace-pre-wrap break-words" dir="auto">
-                    {item.text}
-                  </span>
+                // The same bubble as the stored message, so the hand-over does not show.
+                <div
+                  data-sent-bubble
+                  className="max-w-full whitespace-pre-wrap wrap-anywhere rounded-2xl bg-chat-user px-4 py-2.5 text-body-lg text-chat-user-foreground"
+                  dir="auto"
+                >
+                  {item.text}
                 </div>
               ) : null}
             </div>
-            <UploadMeter
+            <Meter
               fraction={waiting && item.loaded === 0 ? 0 : item.fraction}
               bps={item.state === "uploading" ? item.bps : 0}
               label={label(item, state.online)}

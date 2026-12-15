@@ -67,7 +67,6 @@ import {
 import { PageBlockCard } from "../../../components/pages/PageBlockCard";
 import { PhoneCallCard } from "../../../components/phone-calls/PhoneCallCard";
 import { SkillDraftCard } from "../../../components/teach/SkillDraftCard";
-import { authClient } from "../../../lib/auth/auth";
 import { webLogoAvatarActivity } from "../../../lib/bots/logo-avatar-activity";
 import { renderableMessageBlocks } from "../../../lib/chat/tool-activity-view";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
@@ -92,40 +91,9 @@ import {
   McpApprovalCard,
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
+import { OwnSenderLabel } from "./own-sender-label";
 import { ProductsBlockView } from "./products-block";
 import { RoutineEventRow } from "./routine-event-row";
-
-/**
- * My photo beside the "You" header, or my initial when I have not set one. The session is read
- * here, not in the row: the row would redraw every message each time the session refreshes.
- */
-function OwnAvatar() {
-  const me = authClient.useSession().data?.user;
-  const image = me?.image;
-  const name = me?.name ?? me?.email;
-  const [failed, setFailed] = useState(false);
-  if (image && !failed) {
-    return (
-      <img
-        src={image}
-        alt=""
-        width={22}
-        height={22}
-        onError={() => setFailed(true)}
-        className="size-[22px] shrink-0 rounded-full object-cover"
-      />
-    );
-  }
-  return (
-    <span
-      aria-hidden="true"
-      // off-scale: the small initial inside a 22px avatar.
-      className="grid size-[22px] shrink-0 place-items-center rounded-full bg-chat-user text-[11px] font-bold text-chat-user-foreground"
-    >
-      {(name?.trim()?.[0] ?? "Y").toUpperCase()}
-    </span>
-  );
-}
 
 export const MessageView = memo(function MessageView({
   artifactTarget,
@@ -375,14 +343,7 @@ export const MessageView = memo(function MessageView({
           {author.name}
         </div>
       ) : message.role === "user" && !isPeerReceiptBlocks(message.blocks) ? (
-        <div
-          data-testid="own-sender-label"
-          className="mb-1.5 flex items-center gap-2 text-body-sm font-semibold tracking-tight text-foreground"
-          dir="auto"
-        >
-          <OwnAvatar />
-          You
-        </div>
+        <OwnSenderLabel />
       ) : null}
       {quotesOnly ? (
         <div className="flex justify-end">
@@ -837,6 +798,7 @@ export const MessageView = memo(function MessageView({
               >
                 <div
                   data-testid="message-user-bubble"
+                  data-sent-bubble={author ? undefined : ""}
                   data-quote-message-id={quoteMessageId}
                   className={cn(
                     "max-w-full whitespace-pre-wrap wrap-anywhere rounded-2xl px-4 py-2.5 text-body-lg",

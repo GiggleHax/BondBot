@@ -31,7 +31,10 @@ import {
   Textarea,
 } from "@rakazo/ui-web";
 import { ArrowUp, Check, MoreHorizontal } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { OpenQuestion } from "../../lib/motion/answer-motion";
+import { closeQuestion, rememberQuestion } from "../../lib/motion/answer-motion";
+import { useOnChange } from "../../lib/motion/use-motion";
 import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
@@ -175,6 +178,8 @@ function PromptAskCard({
   onOpenApprovalSettings,
 }: AskCardProps) {
   const { t } = useLingui();
+  const card = useRef<HTMLDivElement>(null);
+  const open = useRef<OpenQuestion | null>(null);
   const [editing, setEditing] = useState(false);
   const [answer, setAnswer] = useState(block.instructionUpdate?.after ?? "");
   const [customOpen, setCustomOpen] = useState(false);
@@ -208,6 +213,10 @@ function PromptAskCard({
       ? inlineCustomAskAnswer(displayedAnswer, askActions, answerIsSeparate)
       : undefined;
   const optionsClosed = answered || !canAnswer;
+  useOnChange(answered, () => {
+    if (card.current && open.current) closeQuestion(card.current, open.current);
+    open.current = null;
+  });
   // An answered question keeps only the chosen option (or inline custom answer); one closed without
   // a choice (answered in the chat, expired, no longer answerable) keeps every option, dimmed.
   const shownOptions = chosenOption
@@ -228,6 +237,7 @@ function PromptAskCard({
   async function submitAnswer(value: string) {
     if (submitting || !value.trim()) return;
     const submitValue = value.trim();
+    open.current = optionQuestion ? rememberQuestion(card.current) : null;
     setPendingAction(submitValue);
     setError(null);
     try {
@@ -305,6 +315,7 @@ function PromptAskCard({
 
   return (
     <BuiCard
+      ref={card}
       data-testid={
         routineUpdate
           ? "routine-approval-card"
@@ -316,7 +327,7 @@ function PromptAskCard({
       }
       data-chat-block={!answered && canAnswer ? "needs" : undefined}
       className={cn(
-        "@container w-full min-w-0 px-5 py-4",
+        "@container relative w-full min-w-0 px-5 py-4",
         routineUpdate ? "max-w-md" : "max-w-xl",
         answeredQuestion && !optionQuestion && "opacity-50 [&_button:disabled]:opacity-100",
       )}
@@ -447,6 +458,7 @@ function PromptAskCard({
           ) : !optionsClosed ? (
             customOpen ? (
               <form
+                data-ask-option={customLetter}
                 className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg bg-accent/50 px-2 py-1.5"
                 onSubmit={(event) => {
                   event.preventDefault();

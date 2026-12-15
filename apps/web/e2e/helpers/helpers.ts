@@ -128,7 +128,11 @@ export async function openIntegrationsAdd(page: Page, item: string) {
  */
 export async function openBotPanel(page: Page) {
   const pill = page.getByTestId("bot-settings-trigger");
-  const profile = page.getByTestId("bot-settings").getByTestId("bot-profile-header");
+  // A panel that is closing shows what it held until it has slid out, inert.
+  const profile = page
+    .getByTestId("bot-settings")
+    .getByTestId("bot-profile-header")
+    .and(page.locator(":not([inert] *)"));
   // A reloaded page restores its saved panel a moment after it draws, so a single pass can
   // race that restore; the sequence is retried until the panel shows.
   await expect(async () => {

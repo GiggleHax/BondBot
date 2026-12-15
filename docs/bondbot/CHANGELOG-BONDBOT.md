@@ -3,6 +3,19 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.36.0 / 1.38.0 (2026-12-15)  Quiet Motion
+
+Eight moments that used to snap now move, briefly and once. They play with reduced motion on too.
+
+- **Sending**: your words lift out of the message box and become the message, while the chat glides up to make room.
+- **Switching chats**: the highlight glides to the chat you picked, the old chat fades out and the new one fades in.
+- **New messages elsewhere**: the unread badge pops in, its number rolls, and the new preview line slides up.
+- **Side panel**: it slides in and out whole, with nothing squashed on the way.
+- **Answering a question**: the other options fade and the card closes around your choice.
+- **Pictures**: they fade in as they settle.
+- **Opening a computer**: the small screen grows to full size, and shrinks back when you close it.
+- **Changing the theme**: the old colors melt into the new ones.
+
 ## v0.35.5 / 1.37.5 (2026-12-15)  Completed Shell Commands
 
 - **Work Timeline**: expanded shell calls retain their highlighted command after completion, above Arguments and Result.

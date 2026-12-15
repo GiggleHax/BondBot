@@ -20,6 +20,7 @@ export function OptionRow({
   return (
     <Button
       variant="ghost"
+      data-ask-option={letter}
       disabled={disabled}
       aria-pressed={selected}
       onClick={onClick}

@@ -153,6 +153,9 @@ No motion tokens. Keep it short and functional.
 
 Ease out on enter. Open and close use `tw-animate-css` (`animate-in fade-in-0 zoom-in-95`).
 AI moments (loading, shimmer, success) reuse `apps/web/src/components/ai/`.
+Moments that connect two states (send, switch, open, close) reuse `apps/web/src/lib/motion/`: the final
+state renders first and the motion plays once over it, with reduced motion on too. Never animate
+`background-color` with `.animate()`; it can crash the page in Chromium. Fade a filled layer instead.
 
 ## Iconography
 

@@ -74,6 +74,7 @@ import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
+import { OwnSenderLabel } from "./own-sender-label";
 import { QuoteSelectionButton } from "./quote-selection-button";
 import { useLiveArrivals } from "./use-live-arrivals";
 import { useReplyAnnouncement } from "./use-reply-announcement";
@@ -370,7 +371,7 @@ export const Transcript = memo(function Transcript({
   );
   // My own messages carry no author in a solo chat, so group the consecutive ones here:
   // only the first of a run gets the "You" header.
-  const ownContinuedIds = useMemo(() => {
+  const { ids: ownContinuedIds, lastIsOwn } = useMemo(() => {
     const ids = new Set<string>();
     let previousOwn = false;
     for (const item of shownItems) {
@@ -389,7 +390,7 @@ export const Transcript = memo(function Transcript({
       }
       previousOwn = own;
     }
-    return ids;
+    return { ids, lastIsOwn: previousOwn };
   }, [shownItems, meId, separatorIds, unreadDividerId]);
   const rowKey = useRowKeys(messages);
   const showReasoning = reasoningPreference.use();
@@ -1000,7 +1001,11 @@ export const Transcript = memo(function Transcript({
             );
           })}
           <PendingVoiceNotes target={artifactTarget} />
-          <PendingOutbox target={artifactTarget} onConnectModel={onConnectModel} />
+          <PendingOutbox
+            target={artifactTarget}
+            senderLabel={lastIsOwn ? undefined : <OwnSenderLabel />}
+            onConnectModel={onConnectModel}
+          />
           {running &&
           !messages.some(
             (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
