@@ -526,6 +526,15 @@ function UsageCalls({
   );
 }
 
+function formatUsageText(text: string): string {
+  if (!/^\s*[[{]/.test(text)) return text;
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch {
+    return text;
+  }
+}
+
 function UsageText({ label, text }: { label: string; text: string }) {
   return (
     <div className="mt-1">
@@ -534,7 +543,7 @@ function UsageText({ label, text }: { label: string; text: string }) {
         dir="auto"
         className="max-h-40 overflow-auto rounded-lg bg-muted px-3 py-2 font-mono text-body-sm leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap text-foreground/85"
       >
-        {text}
+        {formatUsageText(text)}
       </pre>
     </div>
   );

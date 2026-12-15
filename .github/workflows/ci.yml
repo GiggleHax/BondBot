@@ -76,12 +76,13 @@ jobs:
   # Desktop + its workspace deps only. A full-workspace install on Windows also links supervisor
   # (dockerode → cpu-features) and spends about a minute on a node-gyp rebuild that fails without
   # Visual Studio and is unused by these tests. Electron's binary is cached separately from the
-  # pnpm store.
+  # pnpm store. The macOS leg of a same-repo PR runs on the self-hosted Mac; fork PRs stay on
+  # GitHub's runner so outside code never runs there.
   native-computer:
     name: Native computer (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.native == 'true'
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted", "macOS"]') || matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
