@@ -84,6 +84,12 @@ Review follow-up: Withhold display arguments and results when recognizable cooki
 - Reproduced TS2345 in `@rakazo/testkit` on `main`. The exhaustive authorization fixture omitted `threads/toolUsage`, added in #86. Added it to the existing HTTP 401 matrix without changing production authorization or the exhaustiveness guard.
 - `pnpm --filter @rakazo/testkit check`, changed-file Biome, and `git diff --check` passed. The database-backed authorization run timed out locally; full lint and repository checks did not complete cleanly locally. CI still needs to run.
 
+## 2026-12-15 — Native computer macOS leg on the self-hosted Mac
+
+- `ci.yml` `native-computer` now picks `[self-hosted, macOS]` for the `macos-latest` matrix leg when the PR head is in this repo; fork PRs keep `macos-latest`, so outside code never runs on the self-hosted Mac. The matrix value and check names are unchanged, and Windows is untouched.
+- The job only runs on pull requests (it needs the PR-only `changes` job), so there is no push case. Editing `ci.yml` sets `native=true`, so this PR exercises the self-hosted leg.
+- Verified: actionlint reports no new findings (the same three existing `concurrency.queue` findings as main) and `git diff --check` passes. The self-hosted run result is on the PR.
+- Released as BondBot v0.35.1 / API 1.37.1 (patch bump plus changelog entry, committed with `[ci skip]`).
 ## 2026-12-15 — Ad hoc signing for the manual macOS DMG
 
 - `mac.identity=null` skipped sealing the app bundle. The pinned electron-builder supports `-` as a fallback after keychain lookup, so the manual build signs the unpacked app explicitly with the locked `@electron/osx-sign` signer before making the DMG. Release signing and the main-only runner restriction are unchanged.
