@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type { MessageBlock } from "@rakazo/contracts";
+import type { ComponentProps } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,7 +44,11 @@ function mount() {
     container,
     get,
     all: (selector: string) => [...container.querySelectorAll<HTMLElement>(selector)],
-    render: (blocks: MessageBlock[], live: boolean, more: { replying?: boolean } = {}) =>
+    render: (
+      blocks: MessageBlock[],
+      live: boolean,
+      more: Pick<ComponentProps<typeof WorkTimeline>, "replying" | "loadUsage"> = {},
+    ) =>
       flushSync(() =>
         root.render(
           <WorkTimeline work={workOf(blocks, true)!} live={live} finishedAt={at(15)} {...more} />,
@@ -73,6 +78,37 @@ describe("WorkTimeline", () => {
     expect(step.querySelector("[inert]")).toBeNull();
     expect(step.textContent).toContain("I should look first.");
     expect(step.querySelector("pre")?.textContent).toBe(command);
+  });
+
+  it("formats structured arguments and results without rewriting plain text", async () => {
+    const view = mount();
+    const detail = "First paragraph.\n\nSecond paragraph.";
+    const plain = "[INFO] first line\nsecond line";
+    view.render([tools(call("Ask user", 0, 2), call("Shell", 3, 4))], false, {
+      loadUsage: async () => [
+        [
+          {
+            arguments: JSON.stringify({ question: "Continue?", detail }),
+            result: '["yes",{"ok":true}]',
+          },
+        ],
+        [{ arguments: '{"truncated":', result: plain }],
+      ],
+    });
+    view.click(view.header());
+    view.click(row(view, "Ask user").querySelector("button")!);
+    view.click(row(view, "Shell").querySelector("button")!);
+    await vi.waitFor(() => expect(view.all("[data-testid=tool-usage-call]")).toHaveLength(2));
+
+    const texts = (label: string) =>
+      [...row(view, label).querySelectorAll("[data-testid=tool-usage-call] pre")].map(
+        (block) => block.textContent,
+      );
+    expect(texts("Ask user")).toEqual([
+      '{\n  "question": "Continue?",\n  "detail": "First paragraph.\\n\\nSecond paragraph."\n}',
+      '[\n  "yes",\n  {\n    "ok": true\n  }\n]',
+    ]);
+    expect(texts("Shell")).toEqual(['{"truncated":', plain]);
   });
 
   it("closes a finished step, which a click opens again", () => {
