@@ -35,13 +35,20 @@ const UsageTotalsSchema = z.object({
   inputTokens: z.number().nullable(),
   outputTokens: z.number().nullable(),
   totalTokens: z.number().nullable().optional(),
+  /** Money spent; calls covered by a subscription are not in it. */
   costUsd: z.number().nullable().optional(),
   modelCalls: z.number().optional(),
 });
+const included = {
+  /** Calls a subscription covered. Absent when there were none. */
+  includedCalls: z.number().optional(),
+};
+const BreakdownFiguresSchema = UsageTotalsSchema.required().extend(included);
 export const UsageSummarySchema = UsageTotalsSchema.extend({
+  ...included,
   runs: z.number(),
   models: z
-    .array(UsageTotalsSchema.required().extend({ provider: z.string(), model: z.string() }))
+    .array(BreakdownFiguresSchema.extend({ provider: z.string(), model: z.string() }))
     .optional(),
 });
 export type UsageSummary = z.infer<typeof UsageSummarySchema>;
@@ -60,14 +67,14 @@ export const UsageBreakdownInputSchema = z.object({
 });
 export type UsageBreakdownInput = z.infer<typeof UsageBreakdownInputSchema>;
 
-export const UsageBreakdownModelSchema = UsageTotalsSchema.required().extend({
+export const UsageBreakdownModelSchema = BreakdownFiguresSchema.extend({
   provider: z.string(),
   model: z.string(),
   /** Input read from the provider's cache, which `inputTokens` leaves out; null when any call lacks the figure. */
   cachedTokens: z.number().nullable(),
 });
 
-export const UsageBreakdownPointSchema = UsageTotalsSchema.required().extend({
+export const UsageBreakdownPointSchema = BreakdownFiguresSchema.extend({
   /** The bucket's first day in the member's timezone, YYYY-MM-DD. */
   date: z.string(),
 });
@@ -86,7 +93,7 @@ export const UsageBreakdownBotSchema = z.object({
 });
 export type UsageBreakdownBot = z.infer<typeof UsageBreakdownBotSchema>;
 
-export const UsageBreakdownRoutineSchema = UsageTotalsSchema.required().extend({
+export const UsageBreakdownRoutineSchema = BreakdownFiguresSchema.extend({
   /**
    * Null for everything no routine started: chats, messages from other bots, background work,
    * and the runs of a routine that was since deleted.
@@ -104,12 +111,14 @@ export const UsageBreakdownSchema = z.object({
   bots: z.array(UsageBreakdownBotSchema),
   /** Every model used in the range, for the model selector. */
   modelOptions: z.array(z.object({ provider: z.string(), model: z.string() })),
-  totals: UsageTotalsSchema.required().extend({
+  totals: BreakdownFiguresSchema.extend({
     runs: z.number(),
     /** The token total adds up only the calls that reported a count; some did not. */
     tokensPartial: z.boolean().optional(),
-    /** Calls with no recorded price, whose spend no cost here includes. */
+    /** Calls nothing could price, whose spend no cost here includes. */
     unpricedCalls: z.number().optional(),
+    /** What the subscription calls would have cost at list price. */
+    includedCostUsd: z.number().optional(),
   }),
   models: z.array(UsageBreakdownModelSchema),
   /** The selection split by the routine that started each run, largest first. */
@@ -145,7 +154,9 @@ const SessionUsageModelSchema = z.object({
   cacheWriteTokens: z.number().int().nonnegative(),
   reasoningTokens: z.number().int().nonnegative(),
   totalTokens: z.number().int().nonnegative(),
+  /** Money spent; calls covered by a subscription are not in it. */
   costUsd: z.number().nonnegative().nullable(),
+  includedCalls: z.number().int().nonnegative(),
 });
 export type SessionUsageModel = z.infer<typeof SessionUsageModelSchema>;
 
@@ -168,7 +179,11 @@ export const SessionUsageSchema = z.object({
   cacheWriteTokens: z.number().int().nonnegative(),
   totalTokens: z.number().int().nonnegative(),
   tokensPartial: z.boolean(),
+  /** Money spent; calls covered by a subscription are not in it. */
   costUsd: z.number().nonnegative().nullable(),
+  includedCalls: z.number().int().nonnegative(),
+  /** What the subscription calls would have cost at list price. */
+  includedCostUsd: z.number().nonnegative(),
   inputCostUsd: z.number().nonnegative().nullable(),
   outputCostUsd: z.number().nonnegative().nullable(),
   cacheReadCostUsd: z.number().nonnegative().nullable(),

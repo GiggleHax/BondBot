@@ -1,5 +1,5 @@
 import type { Actor, UsageBreakdown, UsageBreakdownInput } from "@rakazo/contracts";
-import { MediaModelRoleSchema } from "@rakazo/contracts";
+import { MediaModelRoleSchema, OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { validTimezoneOrUtc, wallClock, zonedDateTime } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -24,17 +24,17 @@ type Measures = {
   costUsd: number | null;
   costComplete: boolean | null;
 };
-type Totals = Measures & { runs: number };
+type Totals = Measures & { runs: number; includedCalls: number | null };
 const RANGE_DAYS = { today: 1, "7d": 7, "30d": 30 } as const;
 type BreakdownRow = {
-  totals: Totals & { unpricedCalls: number | null };
+  totals: Totals & { unpricedCalls: number | null; includedCostUsd: number | null };
   models: (Totals & {
     provider: string;
     model: string;
     cachedTokens: number | null;
     cachedComplete: boolean | null;
   })[];
-  days: (Measures & { day: number })[];
+  days: (Measures & { day: number; includedCalls: number | null })[];
   bots: (Totals & { botId: string; name: string | null; deleted: boolean })[];
   modelOptions: { provider: string; model: string }[];
   routines: (Totals & { routineId: string | null; name: string | null; botName: string | null })[];
@@ -42,6 +42,8 @@ type BreakdownRow = {
 
 const nextDay = (day: string) =>
   new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
+
+const included = (count: number | null) => (count ? { includedCalls: count } : {});
 
 // A measured sum with nothing in it is a group of media only, which has no such figure; a point
 // on the chart counts that as nothing, so a month adding it up stays known.
@@ -54,6 +56,62 @@ const totalsOf = (row: Measures, nothing: 0 | null = null) => ({
   totalTokens: complete(row.totalTokens, row.totalComplete, nothing),
   costUsd: complete(row.costUsd, row.costComplete, nothing),
 });
+
+/** What a call's recorded price alone does not say: whether it was money, and what it cost. */
+export type SpendRules = {
+  /** For calls from before billing was stored: since when a provider was a subscription only. */
+  subscriptionSince: { provider: string; since: Date }[];
+  /** An OpenAI-compatible endpoint's list prices, per million tokens, for calls saved without a cost. */
+  endpointRates: {
+    model: string;
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+  }[];
+};
+
+const NO_RULES: SpendRules = { subscriptionSince: [], endpointRates: [] };
+
+/** Calls a subscription covered: no money of the member's went on them. */
+function subscriptionCall(rules: SpendRules) {
+  const untagged = rules.subscriptionSince.map(
+    ({ provider, since }) =>
+      Prisma.sql`(u.billing IS NULL AND u.provider = ${provider} AND u."createdAt" >= ${since.toISOString()}::timestamp(3))`,
+  );
+  const tagged = Prisma.sql`COALESCE(u.billing = 'subscription', false)`;
+  return untagged.length ? Prisma.sql`(${tagged} OR ${Prisma.join(untagged, " OR ")})` : tagged;
+}
+
+/** The recorded cost, else the endpoint's price for the tokens; unknown without either. */
+function callCost(rules: SpendRules) {
+  if (rules.endpointRates.length === 0) return Prisma.sql`u."costUsd"`;
+  const prices = rules.endpointRates.map(
+    (rate) =>
+      Prisma.sql`WHEN u.model = ${rate.model} THEN (u."inputTokens" * ${rate.input}::float8 + u."outputTokens" * ${rate.output}::float8
+        + COALESCE(u."cacheReadTokens", 0) * ${rate.cacheRead}::float8
+        + (COALESCE(u."cacheWriteTokens", 0) + COALESCE(u."cacheWrite1hTokens", 0)) * ${rate.cacheWrite}::float8) / 1000000`,
+  );
+  return Prisma.sql`COALESCE(u."costUsd", CASE WHEN u.provider = ${OPENAI_COMPATIBLE_PROVIDER_ID} THEN CASE ${Prisma.join(prices, " ")} END END)`;
+}
+
+/** What `readSpendRules` has to look up for this member: untagged calls and unpriced models. */
+export function readSpendGaps(prisma: PrismaClient, userId: string) {
+  return runAsSystem("a member's usage across their Spaces", async () => {
+    const owned = { userId, fundingSource: "customer" };
+    const [untagged, unpriced] = await Promise.all([
+      prisma.usageRecord.groupBy({ by: ["provider"], where: { ...owned, billing: null } }),
+      prisma.usageRecord.groupBy({
+        by: ["model"],
+        where: { ...owned, provider: OPENAI_COMPATIBLE_PROVIDER_ID, costUsd: null },
+      }),
+    ]);
+    return {
+      untaggedProviders: untagged.map((row) => row.provider),
+      unpricedModels: unpriced.map((row) => row.model),
+    };
+  });
+}
 
 async function memberTimezone(prisma: PrismaClient, userId: string) {
   const member = await prisma.user.findUnique({
@@ -78,14 +136,15 @@ export function usageWindowStart(prisma: PrismaClient, userId: string, days: num
 /**
  * The member's own usage in every Space they belong to, or in the one `input.spaceId` names.
  * Days are cut in JavaScript and handed to the query as instants, so the database never needs
- * to know the member's timezone, whose name it may not recognise. `window.days` replaces the
- * range's length with the last that many days, today included.
+ * to know the member's timezone, whose name it may not recognise. `options.days` replaces the
+ * range's length with the last that many days, today included. Costs are money spent: calls
+ * `options.rules` or their billing put on a subscription are counted apart.
  */
 export function readUsageBreakdown(
   prisma: PrismaClient,
   actor: Pick<Actor, "userId">,
   input: UsageBreakdownInput,
-  window?: { days: number },
+  options: { days?: number; rules?: SpendRules } = {},
 ): Promise<UsageBreakdown> {
   // Every statement below is limited to the member's own rows in Spaces they belong to.
   return runAsSystem("a member's usage across their Spaces", async () => {
@@ -98,7 +157,7 @@ export function readUsageBreakdown(
       actor.userId,
       memberships.map((membership) => membership.spaceId),
       input,
-      window?.days,
+      options,
     );
   });
 }
@@ -108,7 +167,7 @@ async function breakdown(
   userId: string,
   spaceIds: string[],
   input: UsageBreakdownInput,
-  windowDays?: number,
+  { days: windowDays, rules = NO_RULES }: { days?: number; rules?: SpendRules },
 ): Promise<UsageBreakdown> {
   const inSpaces = Prisma.sql`ANY(${spaceIds}::text[])`;
   const now = new Date();
@@ -145,6 +204,11 @@ async function breakdown(
       : Prisma.sql`AND u."createdAt" >= ${dayStarts[0]}::timestamp(3)`;
 
   const runs = Prisma.sql`COUNT(DISTINCT u."runId")::int AS runs`;
+  const covered = subscriptionCall(rules);
+  const cost = Prisma.sql`CASE WHEN ${covered} THEN 0 ELSE ${callCost(rules)} END`;
+  // An interrupted call reported no tokens, so nothing can price it: it must not blank a cost
+  // that the other calls have. It still counts as unpriced.
+  const unmeasured = Prisma.sql`(u."inputTokens" IS NULL AND u."outputTokens" IS NULL)`;
   const measures = Prisma.sql`
     SUM(u."modelCalls")::double precision AS "modelCalls",
     SUM(u."inputTokens") AS "inputTokens",
@@ -154,7 +218,8 @@ async function breakdown(
     SUM(u."totalTokens") AS "totalTokens",
     BOOL_AND(u."totalComplete") AS "totalComplete",
     SUM(u."costUsd") AS "costUsd",
-    BOOL_AND(u."costComplete") AS "costComplete"
+    BOOL_AND(u."costComplete") AS "costComplete",
+    SUM(u."includedCalls")::int AS "includedCalls"
   `;
   const largestFirst = Prisma.sql`COALESCE(t."totalTokens", 0) DESC, t."modelCalls" DESC`;
 
@@ -172,9 +237,11 @@ async function breakdown(
         BOOL_AND(u."outputTokens" IS NOT NULL OR ${isMedia}) AS "outputComplete",
         SUM(u."totalTokens")::double precision AS "totalTokens",
         BOOL_AND(u."totalTokens" IS NOT NULL OR ${isMedia}) AS "totalComplete",
-        SUM(u."costUsd")::double precision AS "costUsd",
-        BOOL_AND(u."costUsd" IS NOT NULL OR ${isMedia}) AS "costComplete",
-        COUNT(*) FILTER (WHERE u."costUsd" IS NULL) AS "unpricedCalls",
+        SUM(${cost})::double precision AS "costUsd",
+        BOOL_AND(${cost} IS NOT NULL OR ${isMedia} OR ${unmeasured}) AS "costComplete",
+        COUNT(*) FILTER (WHERE ${cost} IS NULL) AS "unpricedCalls",
+        COUNT(*) FILTER (WHERE ${covered}) AS "includedCalls",
+        SUM(u."costUsd") FILTER (WHERE ${covered}) AS "includedCostUsd",
         SUM(u."cacheReadTokens")::double precision AS "cachedTokens",
         -- Rows from before cache reads were measured hold a zero and no total, so a zero counts
         -- as measured only where the row's total is; any other count was measured.
@@ -198,7 +265,9 @@ async function breakdown(
     )
     SELECT
       (SELECT row_to_json(t) FROM (
-        SELECT ${runs}, ${measures}, SUM(u."unpricedCalls")::int AS "unpricedCalls" FROM selected u
+        SELECT ${runs}, ${measures}, SUM(u."unpricedCalls")::int AS "unpricedCalls",
+          SUM(u."includedCostUsd")::double precision AS "includedCostUsd"
+        FROM selected u
       ) t) AS totals,
       (SELECT COALESCE(json_agg(t ORDER BY ${largestFirst}), '[]') FROM (
         SELECT u.provider, u.model, ${runs}, ${measures},
@@ -251,11 +320,20 @@ async function breakdown(
       ...totalsOf({ ...raw, totalComplete: raw.totalComplete || tokensPartial }),
       tokensPartial,
       unpricedCalls: raw.unpricedCalls ?? 0,
+      ...(raw.includedCalls && {
+        includedCalls: raw.includedCalls,
+        includedCostUsd: raw.includedCostUsd ?? 0,
+      }),
     };
   })();
 
-  type Point = ReturnType<typeof totalsOf>;
-  const points = new Map(row.days.map((point) => [days[point.day - 1], totalsOf(point, 0)]));
+  type Point = ReturnType<typeof totalsOf> & { includedCalls?: number };
+  const points = new Map(
+    row.days.map((point) => [
+      days[point.day - 1],
+      { ...totalsOf(point, 0), ...included(point.includedCalls) },
+    ]),
+  );
   const overTimeUnit =
     input.range === "all" && Date.parse(lastDay) - Date.parse(firstDay) > 60 * DAY_MS
       ? "month"
@@ -283,6 +361,7 @@ async function breakdown(
     last.outputTokens = add(last.outputTokens, point.outputTokens);
     last.totalTokens = add(last.totalTokens, point.totalTokens);
     last.costUsd = add(last.costUsd, point.costUsd);
+    if (point.includedCalls) last.includedCalls = (last.includedCalls ?? 0) + point.includedCalls;
   }
 
   return {
@@ -294,6 +373,7 @@ async function breakdown(
       model: model.model,
       ...totalsOf(model),
       cachedTokens: complete(model.cachedTokens, model.cachedComplete),
+      ...included(model.includedCalls),
     })),
     routines: row.routines.map((routine) => ({
       id: routine.routineId,
@@ -301,6 +381,7 @@ async function breakdown(
       botName: routine.botName,
       runs: routine.runs,
       ...totalsOf(routine),
+      ...included(routine.includedCalls),
     })),
     overTimeUnit,
     overTime,

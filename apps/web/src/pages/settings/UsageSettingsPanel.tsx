@@ -99,6 +99,11 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
   const routines = fresh?.routines?.some((row) => row.id) ? fresh.routines : [];
   const overTime = fresh?.overTime ?? [];
   const totals = fresh?.totals;
+  // What a subscription covered entirely has no price to show: nothing was paid per call.
+  const spend = (row?: { costUsd?: number | null; modelCalls?: number; includedCalls?: number }) =>
+    row?.includedCalls && row.includedCalls === row.modelCalls ? t`In plan` : cost(row?.costUsd);
+  const partCost = totals?.unpricedCalls && totals.costUsd != null ? "+" : "";
+  const includedCostText = totals?.includedCostUsd ? cost(totals.includedCostUsd) : null;
   const modelLabels = usageModelLabels(data?.modelOptions ?? [], catalog, fallbackLabel);
   const modelOptions = data ? modelLabels.options : selectedModel ? [selectedModel] : [];
 
@@ -205,7 +210,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
             label: t`Tokens`,
             value: `${number(totals?.totalTokens)}${totals?.tokensPartial ? "+" : ""}`,
           },
-          { label: t`Cost`, value: cost(totals?.costUsd) },
+          { label: t`Cost`, value: `${spend(totals)}${partCost}` },
         ].map((stat) => (
           <SettingsCard key={stat.label} className="py-3">
             <dt className="text-body-sm text-muted-foreground">{stat.label}</dt>
@@ -216,6 +221,18 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
         ))}
       </dl>
 
+      {totals?.includedCalls ? (
+        <p className="text-body-sm text-muted-foreground">
+          {includedCostText ? (
+            <Trans>
+              Subscription calls are not counted. At list price they would be {includedCostText}.
+            </Trans>
+          ) : (
+            <Trans>Subscription calls are not counted.</Trans>
+          )}
+        </p>
+      ) : null}
+
       {overTime.length > 0 ? (
         <SettingsCard className="py-3">
           <SectionHeading variant="label" className="mb-3">
@@ -223,7 +240,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
           </SectionHeading>
           <div data-testid="usage-bars" className="flex h-24 items-end gap-1">
             {usageHistoryBars(overTime).map((point) => {
-              const label = t`${dayLabel(point.date)}: ${number(point.totalTokens)} tokens, ${cost(point.costUsd)}`;
+              const label = t`${dayLabel(point.date)}: ${number(point.totalTokens)} tokens, ${spend(point)}`;
               return (
                 <Tooltip key={point.date}>
                   <TooltipTrigger
@@ -312,7 +329,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
                     <TableCell className="text-right tabular-nums">
                       {number(row.outputTokens)}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{cost(row.costUsd)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{spend(row)}</TableCell>
                   </TableRow>
                 );
               })}
@@ -365,7 +382,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
                   <TableCell className="text-right tabular-nums">
                     {number(row.totalTokens)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{cost(row.costUsd)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{spend(row)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

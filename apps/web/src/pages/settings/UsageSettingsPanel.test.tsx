@@ -574,3 +574,45 @@ it("keeps cached catalog names and unlisted labels after a failed refresh", asyn
     await panel.unmount();
   }
 });
+
+const planUsage =
+  (totals: Partial<UsageBreakdown["totals"]>) =>
+  (input: Input): UsageBreakdown => ({
+    ...usageFor(input),
+    totals: { ...usageFor(input).totals, ...totals },
+    models: [
+      { provider: "p", model: "plan", ...point(3, 400, 0), cachedTokens: 0, includedCalls: 3 },
+      { provider: "p", model: "mixed", ...point(3, 400, 0.4), cachedTokens: 0, includedCalls: 1 },
+    ],
+  });
+const lastCells = (container: HTMLElement) =>
+  [...container.querySelectorAll("tbody tr")].map(
+    (row) => [...row.querySelectorAll("td")].at(-1)?.textContent,
+  );
+
+it("says what a subscription covered is in the plan instead of showing a price", async () => {
+  const panel = await renderPanel(
+    [],
+    [],
+    planUsage({ modelCalls: 3, includedCalls: 3, includedCostUsd: 12.5, costUsd: 0 }),
+  );
+  try {
+    expect(panel.totals()).toEqual(["3", "467", "In plan"]);
+    expect(lastCells(panel.container)).toEqual(["In plan", "$0.40"]);
+    expect(panel.container.textContent).toContain(
+      "Subscription calls are not counted. At list price they would be $12.50.",
+    );
+  } finally {
+    await panel.unmount();
+  }
+});
+
+it("marks a cost that leaves unpriced calls out", async () => {
+  const panel = await renderPanel([], [], planUsage({ unpricedCalls: 2 }));
+  try {
+    expect(panel.totals()).toEqual(["3", "467", "$0.04+"]);
+    expect(panel.container.textContent).not.toContain("Subscription calls");
+  } finally {
+    await panel.unmount();
+  }
+});

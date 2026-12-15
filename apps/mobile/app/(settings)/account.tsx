@@ -199,6 +199,9 @@ export default function Account() {
       : value > 0 && value < 0.01
         ? `<${usd.format(0.01)}`
         : usd.format(value);
+  // What a subscription covered entirely has no price to show: nothing was paid per call.
+  const spend = (row?: { costUsd?: number | null; modelCalls?: number; includedCalls?: number }) =>
+    row?.includedCalls && row.includedCalls === row.modelCalls ? t`In plan` : cost(row?.costUsd);
   const usageBlock = (
     <SettingsRow
       key="usage"
@@ -209,7 +212,7 @@ export default function Account() {
           ? t`${ph({ runs: count.format(usage.runs) })} runs, ${ph({ tokens: tokenCount(usage.totalTokens) })} tokens`
           : undefined
       }
-      value={cost(usage?.costUsd)}
+      value={spend(usage ?? undefined)}
     />
   );
   const creditsRow =
@@ -287,7 +290,7 @@ export default function Account() {
           accessible
           title={row.model}
           detail={`${row.provider}, ${t`${ph({ calls: count.format(row.modelCalls) })} calls, ${ph({ tokens: tokenCount(row.totalTokens) })} tokens`}`}
-          value={cost(row.costUsd)}
+          value={spend(row)}
         />
       ))}
     </SettingsGroup>
