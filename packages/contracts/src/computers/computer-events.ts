@@ -1,0 +1,53 @@
+import * as z from "zod";
+import { Id, IsoDate } from "../ids.js";
+import { COMPUTER_UPDATE_STAGES, ComputerModeSchema } from "./computer.js";
+
+export const COMPUTER_EVENT_KINDS = [
+  "started",
+  "stage_entered",
+  "completed",
+  "failed",
+  "stopped",
+] as const;
+
+export const COMPUTER_EVENT_ACTIONS = ["update", "recover", "boot"] as const;
+
+export const COMPUTER_FAILURE_REASONS = [
+  "host_firewall",
+  "provider_unavailable",
+  "provider_unresponsive",
+  "allowance_used",
+  "workspace_too_large",
+  "interrupted",
+  "unknown",
+] as const;
+
+export const COMPUTER_STOP_REASONS = [
+  "host_restarted",
+  "allowance_used",
+  "active_limit",
+  "unknown",
+] as const;
+
+/** One thing that happened to a computer during an update, recovery, boot or unexpected stop. */
+export const ComputerEventSchema = z.object({
+  id: Id,
+  computerId: Id,
+  botId: Id.nullable(),
+  name: z.string(),
+  mode: ComputerModeSchema,
+  /** Groups the events of one run; a stop carries its own. */
+  operationId: z.string(),
+  kind: z.enum(COMPUTER_EVENT_KINDS),
+  action: z.enum(COMPUTER_EVENT_ACTIONS).nullable(),
+  stage: z.enum(COMPUTER_UPDATE_STAGES).nullable(),
+  reason: z.string().nullable(),
+  at: IsoDate,
+});
+
+/** Newest first. `nextCursor` is the `at` of the last event, or null when there is no more. */
+export const ComputerLogSchema = z.object({
+  events: z.array(ComputerEventSchema),
+  nextCursor: IsoDate.nullable(),
+  last24h: z.object({ restarts: z.number().int(), failures: z.number().int() }),
+});
