@@ -64,6 +64,11 @@ msgstr "{0, plural, one {# memory} other {# memories}}"
 msgid "{0, plural, one {# more} other {# more}}"
 msgstr "{0, plural, one {# more} other {# more}}"
 
+#. placeholder {0}: log.data.last24h.restarts
+#: apps/web/src/pages/shell/fleet/ComputerLogDrawer.tsx
+msgid "{0, plural, one {# restart} other {# restarts}}"
+msgstr "{0, plural, one {# restart} other {# restarts}}"
+
 #. placeholder {0}: count ?? 0
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
@@ -128,6 +133,11 @@ msgstr "{0} connection"
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "{0} draft"
 msgstr "{0} draft"
+
+#. placeholder {0}: log.data.last24h.failures
+#: apps/web/src/pages/shell/fleet/ComputerLogDrawer.tsx
+msgid "{0} failed"
+msgstr "{0} failed"
 
 #. placeholder {0}: collection.fields.length
 #: apps/web/src/pages/space/Collections.tsx
@@ -357,6 +367,10 @@ msgstr "{chatCount, plural, one {# chat} other {# chats}}"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "{commandVariable} is reserved and cannot be used as a command variable. Choose another name."
 msgstr "{commandVariable} is reserved and cannot be used as a command variable. Choose another name."
+
+#: apps/web/src/pages/shell/fleet/ComputerLogDrawer.tsx
+msgid "{computer} stopped"
+msgstr "{computer} stopped"
 
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 msgid "{connectedCount, plural, one {# connected} other {# connected}}"
@@ -659,6 +673,7 @@ msgstr "{name}, unread chats in another organization"
 msgid "{name}: account settings, switch or add accounts"
 msgstr "{name}: account settings, switch or add accounts"
 
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
 #: packages/i18n/src/computer-usage.ts
 msgid "{name}’s computer"
 msgstr "{name}’s computer"
@@ -1098,6 +1113,10 @@ msgstr "A bot setting to reply in a few short messages, like texting, with its w
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "A command's output"
 msgstr "A command's output"
+
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
+msgid "A computer"
+msgstr "A computer"
 
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/web/src/pages/settings/LabsSettingsPanel.tsx
@@ -3720,6 +3739,10 @@ msgstr "Computer is stopped"
 msgid "Computer keyboard"
 msgstr "Computer keyboard"
 
+#: apps/web/src/pages/shell/fleet/ComputerLogDrawer.tsx
+msgid "Computer log"
+msgstr "Computer log"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
@@ -4044,7 +4067,6 @@ msgid "Continue"
 msgstr "Continue"
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
 msgstr "Continue in Background"
 
@@ -4369,7 +4391,7 @@ msgstr "Could not clear the previous server session"
 #: apps/mobile/components/cards/ChoiceCard.tsx
 #: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: apps/web/src/pages/shell/fleet/ComputerLogDrawer.tsx
 msgid "Could not complete action"
 msgstr "Could not complete action"
 
@@ -4953,6 +4975,10 @@ msgstr "Could not load skill"
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 msgid "Could not load templates"
 msgstr "Could not load templates"
+
+#: apps/web/src/pages/shell/fleet/ComputerLogDrawer.tsx
+msgid "Could not load the computer log"
+msgstr "Could not load the computer log"
 
 #: apps/mobile/app/computer.tsx
 msgid "Could not load the desktop. This device cannot reach the screen URL."
@@ -6648,12 +6674,13 @@ msgstr "Disconnecting…"
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
+#: apps/web/src/pages/shell/computers/computer-overlay.tsx
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
+#: apps/web/src/pages/shell/fleet/ComputerLogDrawer.tsx
 msgid "Dismiss"
 msgstr "Dismiss"
 
@@ -7599,7 +7626,7 @@ msgid "Get the mobile app"
 msgstr "Get the mobile app"
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
 msgid "Getting ready"
 msgstr "Getting ready"
 
@@ -8333,6 +8360,14 @@ msgstr "It could not be opened. Try again from the sidebar."
 msgid "It may have been deleted, or it belongs to someone else."
 msgstr "It may have been deleted, or it belongs to someone else."
 
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
+msgid "It reached the longest time a computer can run at once."
+msgstr "It reached the longest time a computer can run at once."
+
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
+msgid "It stopped unexpectedly."
+msgstr "It stopped unexpectedly."
+
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 msgid "Item"
@@ -8525,6 +8560,10 @@ msgstr "Large paste"
 msgid "Large text pasted inline"
 msgstr "Large text pasted inline"
 
+#: apps/web/src/pages/shell/fleet/ComputerLogDrawer.tsx
+msgid "Last 24 hours"
+msgstr "Last 24 hours"
+
 #. placeholder {0}: state.detail
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Last check {checkedAt}: {0}"
@@ -8703,6 +8742,7 @@ msgid "Load web images automatically"
 msgstr "Load web images automatically"
 
 #: apps/web/src/components/I18nBootstrap.tsx
+#: apps/web/src/pages/shell/fleet/ComputerLogDrawer.tsx
 msgid "Loading"
 msgstr "Loading"
 
@@ -8831,6 +8871,10 @@ msgstr "Local computer access requires the latest desktop app."
 #: apps/mobile/app/pair.tsx
 msgid "Local network (HTTP)"
 msgstr "Local network (HTTP)"
+
+#: apps/web/src/pages/shell/fleet/FleetStatusTicker.tsx
+msgid "Log"
+msgstr "Log"
 
 #: apps/web/src/components/account/AccountMenu.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
@@ -9743,6 +9787,10 @@ msgstr "New email"
 msgid "New event"
 msgstr "New event"
 
+#: apps/web/src/pages/shell/fleet/FleetStatusTicker.tsx
+msgid "New failure"
+msgstr "New failure"
+
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "New group"
 msgstr "New group"
@@ -9973,6 +10021,10 @@ msgstr "No chat app connected"
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
 msgstr "No comments yet."
+
+#: apps/web/src/pages/shell/fleet/ComputerLogDrawer.tsx
+msgid "No computer activity yet."
+msgstr "No computer activity yet."
 
 #: packages/i18n/src/computer-usage.ts
 msgid "No computer hours used yet"
@@ -11740,7 +11792,7 @@ msgstr "Reconnect OAuth"
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/App.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
 msgid "Reconnecting"
 msgstr "Reconnecting"
 
@@ -11772,37 +11824,33 @@ msgstr "Recording started. Refresh the view to continue."
 msgid "Recording: {0}"
 msgstr "Recording: {0}"
 
-#. placeholder {0}: update.name
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Recovering {0}’s Computer"
-msgstr "Recovering {0}’s Computer"
-
 #: apps/mobile/components/computers/computer-update-progress.tsx
 msgid "Recovering {name}’s Computer"
 msgstr "Recovering {name}’s Computer"
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Recovering Team Computer"
 msgstr "Recovering Team Computer"
 
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
+msgid "Recovery"
+msgstr "Recovery"
+
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
 msgid "Recovery failed"
 msgstr "Recovery failed"
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Recovery is unavailable until the previous operation has stopped."
 msgstr "Recovery is unavailable until the previous operation has stopped."
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Recovery restores the last saved workspace. Unsaved work may be lost."
 msgstr "Recovery restores the last saved workspace. Unsaved work may be lost."
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
 msgid "Recreating the computer"
 msgstr "Recreating the computer"
 
@@ -12368,6 +12416,10 @@ msgstr "Restart server"
 msgid "Restart to update"
 msgstr "Restart to update"
 
+#: apps/web/src/pages/shell/fleet/FleetStatusTicker.tsx
+msgid "restarting"
+msgstr "restarting"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
@@ -12401,7 +12453,7 @@ msgstr "Restore groups ({pickedGroupsCount})"
 #: apps/mobile/components/computers/computer-maintenance-actions.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: apps/web/src/pages/shell/fleet/ComputerLogDrawer.tsx
 msgid "Restore last save"
 msgstr "Restore last save"
 
@@ -12422,7 +12474,7 @@ msgid "Restored"
 msgstr "Restored"
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
 msgid "Restoring your workspace"
 msgstr "Restoring your workspace"
 
@@ -12878,7 +12930,7 @@ msgid "Saved."
 msgstr "Saved."
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
 msgid "Saving your workspace"
 msgstr "Saving your workspace"
 
@@ -13881,9 +13933,17 @@ msgstr "Some settings are not imported"
 msgid "Something else"
 msgstr "Something else"
 
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
+msgid "Something went wrong at {step}."
+msgstr "Something went wrong at {step}."
+
 #: apps/mobile/app/computer.tsx
 msgid "Something went wrong while it was starting. Try again in a moment."
 msgstr "Something went wrong while it was starting. Try again in a moment."
+
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
+msgid "Something went wrong."
+msgstr "Something went wrong."
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
@@ -14054,6 +14114,7 @@ msgid "Star on GitHub"
 msgstr "Star on GitHub"
 
 #: apps/web/src/pages/shell/computers/computer-overlay.tsx
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
 msgid "Start"
 msgstr "Start"
 
@@ -14061,6 +14122,10 @@ msgstr "Start"
 #: apps/web/src/pages/auth/Paywall.tsx
 msgid "Start {trialDays}-day free trial"
 msgstr "Start {trialDays}-day free trial"
+
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
+msgid "Start failed"
+msgstr "Start failed"
 
 #: apps/mobile/app/paywall.tsx
 msgid "Start free trial"
@@ -14144,6 +14209,11 @@ msgstr "State or region"
 #: packages/i18n/src/routine-approval.ts
 msgid "Status"
 msgstr "Status"
+
+#: apps/web/src/pages/shell/fleet/ComputerLogDrawer.tsx
+#: apps/web/src/pages/shell/fleet/FleetStatusTicker.tsx
+msgid "step {step} of {total}"
+msgstr "step {step} of {total}"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Steps"
@@ -14414,6 +14484,10 @@ msgstr "Teaching in progress. Stop teaching before sending a new message."
 msgid "Team"
 msgstr "Team"
 
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
+msgid "Team computer"
+msgstr "Team computer"
+
 #: packages/i18n/src/computer-usage.ts
 msgid "Team Computer"
 msgstr "Team Computer"
@@ -14539,6 +14613,22 @@ msgstr "The computer gets these files when it next starts. Its current files sta
 msgid "The computer goes back to its last saved workspace. Unsaved work is lost."
 msgstr "The computer goes back to its last saved workspace. Unsaved work is lost."
 
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
+msgid "The computer provider did not answer."
+msgstr "The computer provider did not answer."
+
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
+msgid "The computer provider did not bring the computer up in time."
+msgstr "The computer provider did not bring the computer up in time."
+
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
+msgid "The computer's files are too large to save."
+msgstr "The computer's files are too large to save."
+
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
+msgid "The firewall rules were missing on the server, so the computer could not start."
+msgstr "The firewall rules were missing on the server, so the computer could not start."
+
 #: packages/i18n/src/bot-removal.ts
 msgid "The group {names} will be deleted too, including its messages, files, and pages."
 msgstr "The group {names} will be deleted too, including its messages, files, and pages."
@@ -14641,6 +14731,10 @@ msgstr "The server had a problem"
 msgid "The server had a problem. Try again in a moment."
 msgstr "The server had a problem. Try again in a moment."
 
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
+msgid "The server it runs on restarted."
+msgstr "The server it runs on restarted."
+
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "The server's environment sets these clients until you add one here."
 msgstr "The server's environment sets these clients until you add one here."
@@ -14664,6 +14758,10 @@ msgstr "The transcript will be removed from Rakazo."
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "The unused difference is credited to your next invoice."
 msgstr "The unused difference is credited to your next invoice."
+
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
+msgid "The update was interrupted before it finished."
+msgstr "The update was interrupted before it finished."
 
 #: apps/mobile/components/settings/space-bots-model.tsx
 msgid "Their own model is cleared. You can pick one again in each bot."
@@ -14922,6 +15020,10 @@ msgstr "This model's image limit is {limit}. Send fewer images or choose another
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This month"
 msgstr "This month"
+
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
+msgid "This month's computer allowance is used up."
+msgstr "This month's computer allowance is used up."
 
 #: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/pages/shell/composer/composer-error.tsx
@@ -15613,11 +15715,12 @@ msgstr "Upcoming meetings"
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/lib/api/client-update.ts
 #: apps/web/src/components/billing/ModelCredits.tsx
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
 msgid "Update"
 msgstr "Update"
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
+#: apps/web/src/pages/shell/fleet/computer-log-copy.ts
 msgid "Update failed"
 msgstr "Update failed"
 
@@ -15633,10 +15736,6 @@ msgstr "Update from {name}: {text}"
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Update instructions?"
 msgstr "Update instructions?"
-
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Update progress"
-msgstr "Update progress"
 
 #: apps/web/src/lib/integrations/meeting-calendar-connect.ts
 msgid "Update Rakazo to connect your calendar from the desktop app."
@@ -15670,17 +15769,11 @@ msgstr "Updated routine \"{name}\""
 msgid "Updates"
 msgstr "Updates"
 
-#. placeholder {0}: update.name
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
-msgid "Updating {0}’s Computer"
-msgstr "Updating {0}’s Computer"
-
 #: apps/mobile/components/computers/computer-update-progress.tsx
 msgid "Updating {name}’s Computer"
 msgstr "Updating {name}’s Computer"
 
 #: apps/mobile/components/computers/computer-update-progress.tsx
-#: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Updating Team Computer"
 msgstr "Updating Team Computer"
 

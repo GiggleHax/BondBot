@@ -3,7 +3,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import type { ComponentProps } from "react";
 import { Suspense } from "react";
 import { IncomingCall } from "../../components/call/IncomingCall";
-import { ComputerUpdateProgress } from "../../components/computers/ComputerUpdateProgress";
+import { useComputerUpdateWatch } from "../../components/computers/use-computer-update-watch";
 import { PageViewHost } from "../../components/pages/PageViewHost";
 import { GlobalVpnSwitchPrompts } from "../../components/vpn/VpnSwitchPromptBanner";
 import { desktopBridge } from "../../lib/platform/desktop";
@@ -164,13 +164,12 @@ export function ShellModalsHost({
   const { computerOpen, setComputerOpen } = computerState;
   const { computerBot, openComputer } = computerControls;
 
+  useComputerUpdateWatch(() => {
+    if (active) void refreshThread(active.id);
+  });
+
   return (
     <>
-      <ComputerUpdateProgress
-        onCompleted={() => {
-          if (active) void refreshThread(active.id);
-        }}
-      />
       {bootstrapMe !== undefined ? (
         <HostComputerPrompt initialMe={bootstrapMe ?? undefined} onMeUpdated={setBootstrapMe} />
       ) : null}
