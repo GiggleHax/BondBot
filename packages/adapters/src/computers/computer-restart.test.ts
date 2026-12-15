@@ -46,8 +46,15 @@ function fakeDeps(
     }),
   };
   let runSeq = 0;
+  const logged: Array<Record<string, unknown>> = [];
 
   const prisma = {
+    computerEvent: {
+      createMany: vi.fn(async ({ data }: { data: Array<Record<string, unknown>> }) => {
+        logged.push(...data);
+        return { count: data.length };
+      }),
+    },
     computer: {
       findMany: vi.fn(async () => options.runningComputers ?? []),
       updateMany: vi.fn(async ({ where, data }: { where: unknown; data: unknown }) => {
@@ -184,6 +191,8 @@ function fakeDeps(
     appendedEvents,
     enqueuedJobs,
     jobs,
+    logged,
+    events,
   };
 }
 
@@ -259,6 +268,60 @@ describe("computer restart detection and recovery", () => {
     expect(harness.pushNotices).toHaveLength(1);
     expect(harness.appendedEvents.some((evt) => evt.type === "computer.status")).toBe(true);
     expect(harness.notified).toHaveLength(1);
+  });
+
+  it.each([
+    [{ error: "container_not_found" }, "host_restarted"],
+    [{ error: "restarted_in_place", exitCode: 143 }, "host_restarted"],
+    [{ oomKilled: true, exitCode: 137 }, "unknown"],
+  ])("logs one unplanned stop with a fixed reason (%o)", async (stopDetail, reason) => {
+    const occurredAt = new Date("2026-12-13T16:20:00.000Z");
+    const harness = fakeDeps();
+    const computer = {
+      id: "comp-1",
+      spaceId: "space-1",
+      scope: "team",
+      userId: "user-1",
+      memberBotId: null,
+    };
+
+    await handleUnexpectedComputerRestart(harness.deps, computer, { occurredAt, stopDetail });
+
+    expect(harness.logged).toEqual([
+      {
+        computerId: "comp-1",
+        spaceId: "space-1",
+        botId: null,
+        operationId: `stop:comp-1:${occurredAt.getTime()}`,
+        kind: "stopped",
+        stage: "",
+        reason,
+      },
+    ]);
+    expect(harness.events.publishSpaceChange).toHaveBeenCalledWith("space-1", "computerUpdates");
+  });
+
+  it("leaves a computer stopped at its active limit to the stop that logs it", async () => {
+    const harness = fakeDeps({
+      workItems: [
+        {
+          id: "work-1",
+          botId: "bot-1",
+          threadId: "thread-1",
+          userId: "user-1",
+          runId: "run-0",
+          summary: null,
+        },
+      ],
+    });
+
+    await handleUnexpectedComputerRestart(
+      harness.deps,
+      { id: "comp-1", spaceId: "space-1", scope: "team", userId: "user-1", memberBotId: null },
+      { stopDetail: { error: "active_limit" }, status: "suspended", onlyIfHadWork: true },
+    );
+
+    expect(harness.logged).toEqual([]);
   });
 
   it("does not queue a duplicate wake for bots already recovering in-turn via suppressWakeBotIds", async () => {

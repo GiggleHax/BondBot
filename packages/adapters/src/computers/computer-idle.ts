@@ -35,7 +35,7 @@ import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { diskUpdate, measureComputerDisk } from "./computer-disk.js";
 import { EXECUTION_LEASE_MS, screenLeaseIdForRun, toComputerRef } from "./computer-lifecycle.js";
 import { postComputerNote, reportStuckComputer } from "./computer-notes.js";
-import { handleUnexpectedComputerRestart } from "./computer-restart.js";
+import { handleUnexpectedComputerRestart, recordComputerStop } from "./computer-restart.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
 import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
@@ -813,6 +813,13 @@ export async function sleepComputerIfIdle(
   }
   const reason = allowanceUsed ? "allowance" : limitReached ? "active_limit" : "idle";
   await recordComputerRunEnd(deps.prisma, computer, reason);
+  if (reason !== "idle")
+    await recordComputerStop(
+      deps,
+      computer,
+      new Date(),
+      reason === "allowance" ? "allowance_used" : "active_limit",
+    );
   await endTeachingWithLease(deps, computer.spaceId, computer.controlLeaseId);
   getLogger().info("computer.suspended", {
     "computer.id": computerId,

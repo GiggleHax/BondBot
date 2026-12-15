@@ -39,11 +39,12 @@ export async function recordComputerEvent(
   const { stage, ...row } = event;
   await bestEffort(
     "record computer event",
-    db.computerEvent.createMany({
-      // The empty stage stands for "no stage" so the unique key still dedupes.
-      data: [{ ...row, stage: stage ?? "" }],
-      skipDuplicates: true,
-    }),
+    (async () =>
+      db.computerEvent.createMany({
+        // The empty stage stands for "no stage" so the unique key still dedupes.
+        data: [{ ...row, stage: stage ?? "" }],
+        skipDuplicates: true,
+      }))(),
   );
 }
 
