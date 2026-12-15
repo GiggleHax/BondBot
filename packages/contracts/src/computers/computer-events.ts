@@ -51,3 +51,5 @@ export const ComputerLogSchema = z.object({
   nextCursor: IsoDate.nullable(),
   last24h: z.object({ restarts: z.number().int(), failures: z.number().int() }),
 });
+
+export type ComputerEvent = z.infer<typeof ComputerEventSchema>;
