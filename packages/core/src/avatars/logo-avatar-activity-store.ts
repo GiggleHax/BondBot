@@ -58,14 +58,17 @@ export function createLogoAvatarActivityStore() {
   let activities = new Map<string, LogoAvatarActivity>();
   let backgroundOnly = new Set<string>();
   let stamp = 0;
+  let thinkingRuns = new Set<string>();
 
   const publish = () => {
     const grouped = new Map<string, { signals: LogoAvatarSignals; stamp: number }[]>();
     const next = new Map<string, LogoAvatarActivity>();
     const nextBackgroundOnly = new Set<string>();
+    const nextThinkingRuns = new Set<string>();
     for (const thread of threads.values()) {
       for (const botId of thread.idleBots) next.set(botId, "idle");
-      for (const run of thread.runs.values()) {
+      for (const [runId, run] of thread.runs) {
+        if (logoAvatarActivity(run.signals) === "thinking") nextThinkingRuns.add(runId);
         const list = grouped.get(run.signals.botId) ?? [];
         list.push(run);
         grouped.set(run.signals.botId, list);
@@ -96,10 +99,13 @@ export function createLogoAvatarActivityStore() {
       next.size === activities.size &&
       [...next].every(([botId, value]) => activities.get(botId) === value) &&
       nextBackgroundOnly.size === backgroundOnly.size &&
-      [...nextBackgroundOnly].every((botId) => backgroundOnly.has(botId))
+      [...nextBackgroundOnly].every((botId) => backgroundOnly.has(botId)) &&
+      nextThinkingRuns.size === thinkingRuns.size &&
+      [...nextThinkingRuns].every((runId) => thinkingRuns.has(runId))
     )
       return;
     activities = next;
+    thinkingRuns = nextThinkingRuns;
     backgroundOnly = nextBackgroundOnly;
     for (const listener of listeners) listener();
   };
@@ -145,6 +151,9 @@ export function createLogoAvatarActivityStore() {
         listeners.delete(listener);
       };
     },
+    isRunThinking(threadId: string, runId: string): boolean {
+      return thinkingRuns.has(runId) && threads.get(threadId)?.runs.has(runId) === true;
+    },
     getActivity(botId: string, status?: string): LogoAvatarActivity {
       const known = activities.get(botId);
       // An idle observed chat cannot rule out public work in an unobserved group.
@@ -164,8 +173,8 @@ export function createLogoAvatarActivityStore() {
     apply(source: string, event: LogoAvatarEvent) {
       if (event.type === "heartbeat") return;
       const thread = own(source, event.threadId);
-      if (event.seq <= thread.cursor) return;
-      thread.cursor = event.seq;
+      if (event.ephemeral ? event.type !== "thread.meta" : event.seq <= thread.cursor) return;
+      if (!event.ephemeral) thread.cursor = event.seq;
       if (event.type === "thread.cleared") {
         for (const run of thread.runs.values()) thread.idleBots.add(run.signals.botId);
         if (event.botId) thread.idleBots.add(event.botId);

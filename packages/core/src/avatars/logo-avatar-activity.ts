@@ -9,6 +9,7 @@ import { isBackgroundRunTrigger, isRunWaitingOnUser, isRunWorking } from "../run
 export interface LogoAvatarEvent {
   threadId: string;
   seq: number;
+  ephemeral?: boolean;
   botId?: string;
   runId?: string;
   type: string;
@@ -122,8 +123,9 @@ export function reduceLogoAvatarSignals(
   previous: LogoAvatarSignals,
   event: LogoAvatarEvent,
 ): LogoAvatarSignals {
-  if (event.botId !== previous.botId || event.seq <= previous.cursor) return previous;
-  const next = { ...previous, cursor: event.seq };
+  if (event.botId !== previous.botId || (!event.ephemeral && event.seq <= previous.cursor))
+    return previous;
+  const next = event.ephemeral ? previous : { ...previous, cursor: event.seq };
   if (event.type === "run.started") {
     return {
       ...next,
