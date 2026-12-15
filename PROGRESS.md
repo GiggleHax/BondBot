@@ -60,6 +60,9 @@
 - Updated the image publication workflow test to require retained queued builds while validation jobs still replace waiting runs. The production workflow was not changed.
 - `pnpm checks` (327), targeted Vitest (35), `pnpm lint`, mobile typecheck, and `git diff --check` passed. Web typecheck reproduced all 59 diagnostics from clean main with the same dependency cache. The full Vitest run and native/browser smoke were not run.
 
+### 2026-12-15 — Keep visible reasoning through live work updates
+
+Live work updates keep the run's reasoning when a saved update replaces its streamed text. Completion can save a reasoning-only reply; a failed turn keeps only its streamed reasoning alongside any partial reply. Reasoning blocks remain excluded from conversation replay. Both regressions failed on main; 190 focused tests passed after the fix. Cancellation and browser CI were not verified.
 ### 2026-12-15 — Latest reasoning shimmer
 
 Web chat animates only the latest reasoning paragraph for the same active run, using the existing reduced-motion-aware shimmer. The activity store now accepts transient thinking markers without moving the durable event cursor. The regression failed before the fix; 164 focused tests passed after it. Browser CI is not yet verified.

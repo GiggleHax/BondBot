@@ -3,6 +3,7 @@ import { RUN_TRIGGERS } from "@rakazo/contracts";
 import {
   isRunTerminalEvent,
   progressMessageId,
+  reasoningAfterInterimMessage,
   reduceLiveMessageBlocks,
   runFailureError,
   settleRunSubagents,
@@ -421,7 +422,13 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       : prev.activeRuns;
     const messages = upsertMessageById(without, next);
     // Tool cards can be posted mid-turn. The streamed reply keeps growing below it.
-    if (live && isMidTurnCardMessage(blocks)) messages.push(live);
+    if (live) {
+      if (isMidTurnCardMessage(blocks)) messages.push(live);
+      else {
+        const reasoning = reasoningAfterInterimMessage(live.blocks, blocks);
+        if (reasoning.length) messages.push({ ...live, blocks: reasoning });
+      }
+    }
     return {
       ...prev,
       cursor,

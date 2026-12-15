@@ -20,6 +20,7 @@ import { isDatabaseUnavailable, retryWhileDatabaseUnavailable } from "@rakazo/db
 import { getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
+import { appendReasoningBlock } from "../../reasoning-capture.js";
 import {
   backOffRoutineAfterAccountError,
   modelAccountRefusal,
@@ -147,6 +148,18 @@ export async function failRun(
     partialText && !containsSecret(partialText, ctx.secrets)
       ? [{ kind: "text" as const, text: partialText }]
       : [];
+  const visiblePartialReply = ctx.liveCommentary
+    ? appendReasoningBlock(
+        partialReply,
+        runId,
+        bot.id,
+        (value) => redactSecrets(value, ctx.secrets),
+        {
+          keepWithoutReply: true,
+          onlyStreamed: true,
+        },
+      )
+    : partialReply;
   await ctx.settleRunningHelpers();
   const failed = await deps.events.finalizeRun({
     spaceId: run.spaceId,
@@ -169,7 +182,7 @@ export async function failRun(
       partialReply.length === 0 &&
       (error instanceof TransientModelError ||
         (error instanceof ModelOutputError && normalizeRunError(message).retryMayHelp === true)),
-    ...(partialReply.length > 0 ? { partialReply } : {}),
+    ...(visiblePartialReply.length > 0 ? { partialReply: visiblePartialReply } : {}),
   });
   if (!failed) return;
   const active = model.active;
