@@ -83,3 +83,8 @@ Review follow-up: Withhold display arguments and results when recognizable cooki
 
 - Reproduced TS2345 in `@rakazo/testkit` on `main`. The exhaustive authorization fixture omitted `threads/toolUsage`, added in #86. Added it to the existing HTTP 401 matrix without changing production authorization or the exhaustiveness guard.
 - `pnpm --filter @rakazo/testkit check`, changed-file Biome, and `git diff --check` passed. The database-backed authorization run timed out locally; full lint and repository checks did not complete cleanly locally. CI still needs to run.
+
+## 2026-12-15 — Format expanded tool-call JSON
+
+- Display JSON objects and arrays in the existing Work Timeline Arguments and Result blocks with two-space indentation. Plain text and incomplete JSON keep their original display. No changes to the live command path, stored data or access controls.
+- The regression reproduced the compact display before the change. All 14 Work Timeline tests, changed-file Biome, and `git diff --check` passed. Full lint and repository checks timed out locally; browser E2E was left to CI.
