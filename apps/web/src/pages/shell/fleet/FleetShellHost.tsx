@@ -10,9 +10,9 @@ import {
 } from "react";
 import {
   hasUnseenFailure,
+  markSeen,
   readSeen,
   seenKey,
-  writeSeen,
 } from "../../../lib/computers/computer-log-seen";
 import { computerUpdates } from "../../../lib/computers/computer-updates";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
@@ -74,17 +74,18 @@ export function useFleetShell({
   const seen = userId && currentSpaceId ? seenKey(userId, currentSpaceId) : null;
   // Storage is read on every render; this only asks for one after the log is opened or closed.
   const [, seenChanged] = useReducer((count: number) => count + 1, 0);
-  const logMarker = seen ? hasUnseenFailure(log.data?.events ?? [], readSeen(seen)) : false;
+  const events = log.data?.events;
+  const logMarker = seen ? hasUnseenFailure(events ?? [], readSeen(seen)) : false;
   // Whatever the open log showed has been seen, including failures that arrived while it was open.
   const setLogOpen = useCallback(
     (open: boolean) => {
-      if (seen) {
-        writeSeen(seen, Date.now());
+      if (seen && events) {
+        markSeen(seen, events);
         seenChanged();
       }
       setLogOpenState(open);
     },
-    [seen],
+    [seen, events],
   );
   // An update or recovery the person starts opens the log, as its dialog used to; failures never do.
   useEffect(() => {

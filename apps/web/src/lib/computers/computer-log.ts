@@ -43,15 +43,36 @@ function gap(from: string, to: string): number {
   return Math.max(0, time(to) - time(from));
 }
 
+const KIND_RANK: Record<ComputerEvent["kind"], number> = {
+  started: 0,
+  stage_entered: 1,
+  completed: 2,
+  failed: 2,
+  stopped: 2,
+};
+
+const STAGE_ORDER = computerUpdateStages("update");
+
+function stageRank(event: ComputerEvent): number {
+  return event.stage ? STAGE_ORDER.indexOf(event.stage) : -1;
+}
+
 function groupOperation(
   operationId: string,
   events: readonly ComputerEvent[],
   isUpdateRunning: (operationId: string) => boolean,
 ): LogOperation {
-  // The server sends newest first; durations need oldest first. Equal times keep their input order.
+  // The server sends newest first; durations need oldest first. Events written in the same
+  // millisecond fall back to the order they happen in, then to the reverse of the input.
   const ordered = events
     .map((event, index) => ({ event, index }))
-    .sort((a, b) => time(a.event.at) - time(b.event.at) || a.index - b.index)
+    .sort(
+      (a, b) =>
+        time(a.event.at) - time(b.event.at) ||
+        KIND_RANK[a.event.kind] - KIND_RANK[b.event.kind] ||
+        stageRank(a.event) - stageRank(b.event) ||
+        b.index - a.index,
+    )
     .map(({ event }) => event);
   const first = ordered[0] as ComputerEvent;
   const started = ordered.find((event) => event.kind === "started");

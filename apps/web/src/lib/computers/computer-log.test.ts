@@ -58,6 +58,28 @@ describe("groupLog", () => {
     ]);
   });
 
+  it.each([
+    ["preparing listed first", ["preparing", "started"]],
+    ["started listed first", ["started", "preparing"]],
+  ])("orders events that share a millisecond by when they happen (%s)", (_label, tied) => {
+    const sameMs = tied.map((which) =>
+      which === "started"
+        ? event({ kind: "started", at: second(0) })
+        : event({ kind: "stage_entered", stage: "preparing", at: second(0) }),
+    );
+    const events = [
+      event({ kind: "completed", at: second(20) }),
+      event({ kind: "stage_entered", stage: "saving", at: second(5) }),
+      ...sameMs,
+    ];
+    const operation = only(groupLog(events, never));
+    expect(operation.startedAt).toBe(second(0));
+    expect(operation.steps.map((step) => [step.stage, step.durationMs])).toEqual([
+      ["preparing", 5000],
+      ["saving", 15000],
+    ]);
+  });
+
   it("keeps a running operation running only while the caller says so", () => {
     const events = [
       event({ kind: "stage_entered", stage: "preparing", at: second(5) }),

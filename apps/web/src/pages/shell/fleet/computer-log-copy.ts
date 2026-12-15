@@ -40,7 +40,7 @@ export function useComputerLogCopy() {
         case "workspace_too_large":
           return t`The computer's files are too large to save.`;
         case "interrupted":
-          return t`The update was interrupted before it finished.`;
+          return t`It was interrupted before it finished.`;
         default: {
           if (!at) return t`Something went wrong.`;
           const step = stage(at);
@@ -50,6 +50,12 @@ export function useComputerLogCopy() {
     },
     stop: (reason: string) => {
       switch (reason) {
+        case "container_missing":
+          return t`The computer was missing, so it was started again.`;
+        case "unresponsive":
+          return t`The computer stopped answering and was restarted.`;
+        case "restarted":
+          return t`The computer restarted unexpectedly.`;
         case "host_restarted":
           return t`The server it runs on restarted.`;
         case "allowance_used":

@@ -14,7 +14,8 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Check, X } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { Notice } from "../../../components/Notice";
 import type { LogOperation, LogStep, LogStop } from "../../../lib/computers/computer-log";
 import { formatElapsed, groupLog } from "../../../lib/computers/computer-log";
@@ -167,15 +168,18 @@ function EndedCard({
   update: ComputerUpdate | undefined;
 }) {
   const { t } = useLingui();
+  const [confirming, setConfirming] = useState(false);
   const failed = operation.status === "failed";
   const action = useSave({
     save: async (choice: "restore" | "dismiss", rpc) => {
       if (!update) return;
       if (choice === "dismiss") await computerUpdates.dismiss(update.id);
-      else
+      else {
         await computerUpdates.start(update.botId, "recover", (botId) =>
           rpc.computer.recover({ botId }),
         );
+        setConfirming(false);
+      }
     },
     failed: t`Could not complete action`,
   });
@@ -215,10 +219,23 @@ function EndedCard({
             size="sm"
             variant="secondary"
             disabled={action.pending}
-            onClick={() => action.run("restore")}
+            onClick={() => setConfirming(true)}
           >
             <Trans>Restore last save</Trans>
           </Button>
+          <ConfirmDialog
+            open={confirming}
+            onCancel={() => setConfirming(false)}
+            title={<Trans>Restore last save?</Trans>}
+            description={
+              <Trans>
+                The computer goes back to its last saved workspace. Unsaved work is lost.
+              </Trans>
+            }
+            confirmDisabled={action.pending}
+            onConfirm={() => action.run("restore")}
+            confirmLabel={action.pending ? <Trans>Restoring…</Trans> : <Trans>Restore</Trans>}
+          />
           <Button
             size="sm"
             variant="ghost"

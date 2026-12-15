@@ -22,7 +22,11 @@ export const COMPUTER_FAILURE_REASONS = [
   "unknown",
 ] as const;
 
+/** `host_restarted` is no longer written but stays valid for rows logged before. */
 export const COMPUTER_STOP_REASONS = [
+  "container_missing",
+  "unresponsive",
+  "restarted",
   "host_restarted",
   "allowance_used",
   "active_limit",

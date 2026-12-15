@@ -17,6 +17,18 @@ vi.mock("@rakazo/ui-web", () => ({
   DialogHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
   DialogDescription: ({ children }: { children: ReactNode }) => <p>{children}</p>,
+  AlertDialog: ({ open, children }: { open: boolean; children: ReactNode }) =>
+    open ? <div role="alertdialog">{children}</div> : null,
+  AlertDialogContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  AlertDialogHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  AlertDialogTitle: ({ children }: { children: ReactNode }) => <h3>{children}</h3>,
+  AlertDialogDescription: ({ children }: { children: ReactNode }) => <p>{children}</p>,
+  AlertDialogFooter: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  AlertDialogCancel: (props: ComponentProps<"button">) => <button {...props} />,
+  AlertDialogAction: ({
+    variant: _,
+    ...props
+  }: ComponentProps<"button"> & { variant?: string }) => <button {...props} />,
   Spinner: () => <span />,
   toast: { error: vi.fn() },
   cn: (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" "),
@@ -112,15 +124,20 @@ async function show(events: ComputerEvent[], updates: ComputerUpdate[]) {
 const button = (label: string) =>
   [...host.querySelectorAll("button")].find((item) => item.textContent === label);
 
-it("explains a failed update and restores its last save", async () => {
+it("explains a failed update and restores its last save once confirmed", async () => {
   const start = vi.spyOn(computerUpdates, "start").mockResolvedValue();
   await show(failedUpdate, [update("update-1", "failed")]);
   expect(host.textContent).toContain(
     "The firewall rules were missing on the server, so the computer could not start.",
   );
   await act(async () => button("Restore last save")?.click());
+  const confirm = host.querySelector('[role="alertdialog"]');
+  expect(confirm?.textContent).toContain("Unsaved work is lost.");
+  expect(start).not.toHaveBeenCalled();
+  await act(async () => button("Restore")?.click());
   // The third argument sends the start through the client of the Space the log belongs to.
   expect(start).toHaveBeenCalledExactlyOnceWith("bot-1", "recover", expect.any(Function));
+  await vi.waitFor(() => expect(host.querySelector('[role="alertdialog"]')).toBeNull());
 });
 
 it("offers no actions once the update is no longer failed", async () => {

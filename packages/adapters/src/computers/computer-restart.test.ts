@@ -271,8 +271,10 @@ describe("computer restart detection and recovery", () => {
   });
 
   it.each([
-    [{ error: "container_not_found" }, "host_restarted"],
-    [{ error: "restarted_in_place", exitCode: 143 }, "host_restarted"],
+    [{ error: "container_not_found" }, "container_missing"],
+    [{ error: "auto_recovery" }, "unresponsive"],
+    [{ error: "restarted_in_place", exitCode: 143 }, "restarted"],
+    [{ error: "provider_stopped", exitCode: 1 }, "unknown"],
     [{ oomKilled: true, exitCode: 137 }, "unknown"],
   ])("logs one unplanned stop with a fixed reason (%o)", async (stopDetail, reason) => {
     const occurredAt = new Date("2026-12-13T16:20:00.000Z");

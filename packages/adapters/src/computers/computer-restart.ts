@@ -439,10 +439,14 @@ async function claimAndWakeWorkItem(
   return { woken: true };
 }
 
-const HOST_RESTART_ERRORS = new Set(["container_not_found", "auto_recovery", "restarted_in_place"]);
+const STOP_REASONS: Record<string, ComputerStopReason> = {
+  container_not_found: "container_missing",
+  auto_recovery: "unresponsive",
+  restarted_in_place: "restarted",
+};
 
 function stopReason(detail?: SandboxStopDetail | null): ComputerStopReason {
-  return detail?.error && HOST_RESTART_ERRORS.has(detail.error) ? "host_restarted" : "unknown";
+  return (detail?.error && STOP_REASONS[detail.error]) || "unknown";
 }
 
 /** Logs a stop nobody asked for. A redelivery of the same stop logs nothing new. */
