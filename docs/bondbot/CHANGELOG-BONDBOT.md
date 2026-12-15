@@ -3,6 +3,10 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.34.0 / 1.36.0 (2026-12-15)  Updates Wait for the Server Image
+
+- **Updates**: Image-based installs offer an update only when its exact server image is available in the registry. If the check fails or CI hasn’t published the image yet, BondBot checks again later. Source-only installs are unchanged.
+
 ## v0.33.5 / 1.35.5 (2026-12-14)  Honest Usage Costs & Security Fixes
 
 - **Cost is money spent**: the chat's session usage popup, Settings → Usage, the phone usage screen and the bots' usage tool no longer count calls a subscription covered. Those show as **In plan**, and Settings adds what they would have cost at list price.

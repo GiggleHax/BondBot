@@ -69,6 +69,7 @@ import { stopSpaceRuns, stopThreadRuns } from "../threads/thread-stop.js";
 import { takeoverReleaser } from "../threads/thread-takeover.js";
 import type { ThreadTarget } from "../threads/thread-target.js";
 import { resolveThreadTarget, threadHead } from "../threads/thread-target.js";
+import { readToolUsage } from "../threads/thread-tool-usage.js";
 import type { RouterContext } from "./context.js";
 import {
   botsRunOwnModels,
@@ -275,6 +276,12 @@ export function threadsRoutes(ctx: RouterContext) {
           input.includePeerRuns,
           input.includePeerReceipts,
         );
+      }),
+      toolUsage: authed.threads.toolUsage.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {
+          includeArchived: true,
+        });
+        return readToolUsage(deps.prisma, context.actor, threadId, input.messageId);
       }),
       exportMarkdown: authed.threads.exportMarkdown.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {

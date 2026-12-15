@@ -96,6 +96,7 @@ export function keptToolResult(
   completion: AgentToolCompletion,
   secrets: string[],
   max = TOOL_CALL_TEXT_MAX_CHARS,
+  omitText?: (text: string) => boolean,
 ): string | undefined {
   if (resultNeverKept(completion)) return undefined;
   let text: string;
@@ -114,6 +115,7 @@ export function keptToolResult(
       .filter(Boolean)
       .join("\n");
   }
+  if (omitText?.(text)) return undefined;
   const whole = expireToolResultNotice(text.trim());
   return whole ? bounded(whole, max, secrets) : undefined;
 }
