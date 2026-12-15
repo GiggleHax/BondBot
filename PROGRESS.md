@@ -89,3 +89,4 @@ Review follow-up: Withhold display arguments and results when recognizable cooki
 - `ci.yml` `native-computer` now picks `[self-hosted, macOS]` for the `macos-latest` matrix leg when the PR head is in this repo; fork PRs keep `macos-latest`, so outside code never runs on the self-hosted Mac. The matrix value and check names are unchanged, and Windows is untouched.
 - The job only runs on pull requests (it needs the PR-only `changes` job), so there is no push case. Editing `ci.yml` sets `native=true`, so this PR exercises the self-hosted leg.
 - Verified: actionlint reports no new findings (the same three existing `concurrency.queue` findings as main) and `git diff --check` passes. The self-hosted run result is on the PR.
+- Released as BondBot v0.35.1 / API 1.37.1 (patch bump plus changelog entry, committed with `[ci skip]`).
