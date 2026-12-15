@@ -78,3 +78,8 @@ Review follow-up: Withhold display arguments and results when recognizable cooki
 
 - Reproduced TS2353 in the supervisor suite. The mobile trackpad implementation accepted options that its declaration did not list. Matched the declaration to the implementation without changing runtime behavior.
 - Supervisor typecheck, 594 supervisor tests (17 skipped), 327 repository checks, changed-file Biome, and `git diff --check` passed. Full lint reported existing formatting errors in the changelog and updater publication test. Browser E2E was not run locally.
+
+## 2026-12-15 — Restore protected RPC coverage
+
+- Reproduced TS2345 in `@rakazo/testkit` on `main`. The exhaustive authorization fixture omitted `threads/toolUsage`, added in #86. Added it to the existing HTTP 401 matrix without changing production authorization or the exhaustiveness guard.
+- `pnpm --filter @rakazo/testkit check`, changed-file Biome, and `git diff --check` passed. The database-backed authorization run timed out locally; full lint and repository checks did not complete cleanly locally. CI still needs to run.
