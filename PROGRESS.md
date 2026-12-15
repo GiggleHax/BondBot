@@ -73,3 +73,8 @@ Added per-tool disclosure and a group Expand all control. A separate protected m
 Re-redact displayed arguments and results at finalization against secrets learned later in the turn. All three capture tests passed with the new regression.
 
 Review follow-up: Withhold display arguments and results when recognizable cookie or authentication headers are present, suppressing marked results before the display size limit. Model replay is unchanged. Exercised the authenticated tool-usage RPC through its router on PostgreSQL 18.7 using the runtime role: the run owner receives saved details, and a second Space member can read the reply but not those details. The five privacy regressions failed before the fix; 45 focused tests, the PostgreSQL test, 327 repository checks, the adapters typecheck, changed-file Biome and `git diff --check` passed.
+
+## 2026-12-15 — Mobile trackpad declaration
+
+- Reproduced TS2353 in the supervisor suite. The mobile trackpad implementation accepted options that its declaration did not list. Matched the declaration to the implementation without changing runtime behavior.
+- Supervisor typecheck, 594 supervisor tests (17 skipped), 327 repository checks, changed-file Biome, and `git diff --check` passed. Full lint reported existing formatting errors in the changelog and updater publication test. Browser E2E was not run locally.
