@@ -39,6 +39,7 @@ import { claimRunSteering } from "./run-turn-images.js";
 import { appendToolCompletionAudit, toolCompletionOutcome } from "./tool-completion-audit.js";
 import { toolResultFingerprint } from "./tool-loop.js";
 import { keepToolStepResult } from "./tool-step-calls.js";
+import { keepDisplayToolResult } from "./tool-usage-display.js";
 
 export async function runModelTurn(
   services: RunExecutorServices,
@@ -410,6 +411,7 @@ function modelTurnRequest(
       if (outcome) state.reply.toolOutcomes.set(completion.executionId, outcome);
       if (finishedAt) state.reply.toolFinishedAt.set(completion.executionId, finishedAt);
       keepToolStepResult(state.reply, completion, runSecrets);
+      keepDisplayToolResult(state.reply, completion, runSecrets);
       const audited = appendToolCompletionAudit(
         deps,
         {
