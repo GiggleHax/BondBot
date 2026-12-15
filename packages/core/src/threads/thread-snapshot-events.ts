@@ -18,7 +18,7 @@ import {
   upsertMessageById,
 } from "../messages/message-pages.js";
 import { payloadAuthor, replyMetadata } from "../messages/message-replies.js";
-import { isMidTurnCardMessage } from "../messages/message-text.js";
+import { isMidTurnCardMessage, liveStepsAfterMessage } from "../messages/message-text.js";
 import {
   BACKGROUND_HELPER_TRIGGER,
   isActive,
@@ -422,6 +422,10 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const messages = upsertMessageById(without, next);
     // Tool cards can be posted mid-turn. The streamed reply keeps growing below it.
     if (live && isMidTurnCardMessage(blocks)) messages.push(live);
+    else if (live) {
+      const kept = liveStepsAfterMessage(live.blocks, payload);
+      if (kept.length > 0) messages.push({ ...live, blocks: kept });
+    }
     return {
       ...prev,
       cursor,

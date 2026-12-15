@@ -33,10 +33,6 @@ const RETIRED_PALETTES = [
   "mint",
 ];
 
-export function isSpectrumPalette(palette: ChatPalette): boolean {
-  return palette.startsWith("spectrum");
-}
-
 export function parseChatPalette(raw: string | null): ChatPalette {
   if (raw !== null && RETIRED_PALETTES.includes(raw)) return "spectrum";
   return CHAT_PALETTES.includes(raw as ChatPalette) ? (raw as ChatPalette) : "off";

@@ -31,42 +31,6 @@ function selectors(css: string): string[] {
 }
 
 describe("the Spectrum chat colours", () => {
-  it("draws tool blocks in a Spectrum preview and not in another palette's", () => {
-    const css = read("../../styles/chat-spectrum.css");
-    const rules = selectors(css).filter((selector) => selector.includes("[data-tool-kind]"));
-    const drawn = (page: string, preview: string | null) => {
-      document.documentElement.dataset.chatColors = page;
-      document.body.innerHTML = preview
-        ? `<div data-testid="chat-style-preview" data-chat-colors="${preview}"><div data-tool-kind="shell"></div></div>`
-        : '<div data-tool-kind="shell"></div>';
-      const row = document.querySelector("[data-tool-kind]")!;
-      return rules.some((selector) => row.matches(selector));
-    };
-    expect(drawn("spectrum", null)).toBe(true);
-    expect(drawn("spectrum-pastel", null)).toBe(true);
-    expect(drawn("spectrum-neon", null)).toBe(true);
-    expect(drawn("spectrum-tactical", null)).toBe(true);
-    expect(drawn("spectrum-cobalt", null)).toBe(true);
-    expect(drawn("spectrum-ember", null)).toBe(true);
-    expect(drawn("spectrum-matrix", null)).toBe(true);
-    expect(drawn("spectrum-proton", null)).toBe(true);
-    expect(drawn("spectrum-monokai", null)).toBe(true);
-    expect(drawn("spectrum-ebony", null)).toBe(true);
-    expect(drawn("spectrum-whatsapp", null)).toBe(true);
-    expect(drawn("off", "spectrum")).toBe(true);
-    expect(drawn("off", "spectrum-pastel")).toBe(true);
-    expect(drawn("off", "spectrum-neon")).toBe(true);
-    expect(drawn("off", "spectrum-tactical")).toBe(true);
-    expect(drawn("off", "spectrum-cobalt")).toBe(true);
-    expect(drawn("off", "spectrum-ember")).toBe(true);
-    expect(drawn("off", "spectrum-matrix")).toBe(true);
-    expect(drawn("off", "spectrum-proton")).toBe(true);
-    expect(drawn("off", "spectrum-monokai")).toBe(true);
-    expect(drawn("off", "spectrum-ebony")).toBe(true);
-    expect(drawn("off", "spectrum-whatsapp")).toBe(true);
-    expect(drawn("spectrum", "off")).toBe(false);
-  });
-
   it("still answers the pointer on a block that is a button", () => {
     const hover = selectors(read("../../styles/chat-spectrum.css"))
       .filter((selector) => selector.includes(":hover"))

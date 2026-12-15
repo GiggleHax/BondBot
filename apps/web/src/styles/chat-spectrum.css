@@ -287,61 +287,6 @@
     background: color-mix(in oklab, var(--cc-think) 10%, transparent);
     padding-block: 4px;
   }
-
-  /* Tool steps: each row is its own slim block, so the rail beside them goes. */
-  [data-testid="tool-activity"] [data-tool-rail] {
-    border-color: transparent;
-  }
-
-  /* Not inside a Settings preview showing another palette: the page's blocks stop there. */
-  [data-tool-kind]:where(
-      :not([data-testid="chat-style-preview"]:not([data-chat-colors^="spectrum"]) *)
-    ) {
-    margin-block: 2px;
-    border-inline-start: 3px solid var(--cc-kind);
-    background: color-mix(in oklab, var(--cc-kind) 10%, transparent);
-    padding: 2px 8px;
-  }
-
-  [data-tool-kind][data-tool-failed]:where(
-      :not([data-testid="chat-style-preview"]:not([data-chat-colors^="spectrum"]) *)
-    ) {
-    --cc-kind: var(--destructive);
-  }
-
-  [data-tool-dot] {
-    width: 8px;
-    height: 8px;
-    border-radius: 999px;
-  }
-
-  [data-tool-dot="shell"] {
-    background: var(--cc-shell);
-  }
-
-  [data-tool-dot="web"] {
-    background: var(--cc-web);
-  }
-
-  [data-tool-dot="computer"] {
-    background: var(--cc-computer);
-  }
-
-  [data-tool-dot="files"] {
-    background: var(--cc-files);
-  }
-
-  [data-tool-dot="memory"] {
-    background: var(--cc-memory);
-  }
-
-  [data-tool-dot="other"] {
-    background: var(--cc-other);
-  }
-
-  [data-tool-dot="failed"] {
-    background: var(--destructive);
-  }
 }
 
 /* Its chip in Settings shows several hues, not two. */

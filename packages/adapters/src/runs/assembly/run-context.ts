@@ -163,7 +163,14 @@ export interface ReplyState {
    */
   pendingToolNames: ToolStepName[];
   /** Every step label a call made, in call order, so its outcome can be saved on its step. */
-  toolCalls: { label: string; executionId: string; tool?: string; startedAt?: string }[];
+  toolCalls: {
+    label: string;
+    executionId: string;
+    tool?: string;
+    startedAt?: string;
+    title?: string;
+    detail?: string;
+  }[];
   /** How each finished call ended, by execution id. */
   toolOutcomes: Map<string, ToolStepOutcome>;
   /** When each finished call ended (ISO), by execution id; a paused call has not ended. */

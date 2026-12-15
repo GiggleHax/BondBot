@@ -224,7 +224,7 @@ export function withReplyToolOutcomes(
   const stoppedAt = unfinished ? new Date().toISOString() : undefined;
   return withToolStepOutcomes(
     reply.messageSegments,
-    reply.toolCalls.map(({ label, executionId, tool, startedAt }) => {
+    reply.toolCalls.map(({ label, executionId, tool, startedAt, title, detail }) => {
       const outcome = reply.toolOutcomes.get(executionId);
       // A call saved by an older release has no start, so its stop has no lifecycle to end.
       const finishedAt =
@@ -236,6 +236,8 @@ export function withReplyToolOutcomes(
         call: reply.toolStepCalls.get(executionId),
         ...(startedAt ? { startedAt } : {}),
         ...(finishedAt ? { finishedAt } : {}),
+        title,
+        detail,
       };
     }),
   );
@@ -441,6 +443,6 @@ export async function showNarrationStatus(
     type: "thread.progress",
     runId,
     ephemeral: true,
-    payload: { reset: true, text: narrationStatusLine(note), activity: true },
+    payload: { reset: true, text: narrationStatusLine(note), activity: true, note: true },
   });
 }

@@ -11,6 +11,8 @@ export function liveToolCall(payload: Record<string, unknown> | undefined): Step
     ...(typeof payload?.executionId === "string" ? { id: payload.executionId } : {}),
     ...(typeof payload?.startedAt === "string" ? { startedAt: payload.startedAt } : {}),
     ...(typeof payload?.finishedAt === "string" ? { finishedAt: payload.finishedAt } : {}),
+    ...(typeof payload?.title === "string" ? { title: payload.title } : {}),
+    ...(typeof payload?.detail === "string" ? { detail: payload.detail } : {}),
   };
 }
 

@@ -59,6 +59,61 @@
   --cc-link: initial;
 }
 
+/* A step of the bot's work, by what it touches: its dot and its command take --step. Without a
+   palette the kinds still differ, as the dot is all that tells them apart. */
+[data-step-kind] {
+  --step: var(--cc-other, oklch(from #94a3b8 var(--step-l) c h));
+  --step-l: l;
+}
+
+:is([data-theme="light"], [data-theme="light"] *)[data-step-kind] {
+  --step-l: min(l, 0.5);
+}
+
+[data-step-kind="think"] {
+  --step: var(--cc-think, oklch(from #a78bfa var(--step-l) c h));
+}
+
+[data-step-kind="shell"] {
+  --step: var(--cc-shell, oklch(from #34d399 var(--step-l) c h));
+}
+
+[data-step-kind="web"] {
+  --step: var(--cc-web, oklch(from #38bdf8 var(--step-l) c h));
+}
+
+[data-step-kind="computer"] {
+  --step: var(--cc-computer, oklch(from #818cf8 var(--step-l) c h));
+}
+
+[data-step-kind="files"] {
+  --step: var(--cc-files, oklch(from #fbbf24 var(--step-l) c h));
+}
+
+[data-step-kind="memory"] {
+  --step: var(--cc-memory, oklch(from #f472b6 var(--step-l) c h));
+}
+
+[data-step-kind="failed"],
+[data-step-kind][data-step-failed] {
+  --step: var(--destructive);
+}
+
+/* The rail runs from a step's dot to the next one's. */
+.work-row:not(:last-child)::before {
+  position: absolute;
+  inset-block: 18px -10px;
+  inset-inline-start: 7px;
+  width: 2px;
+  background: var(--border);
+  content: "";
+}
+
+/* A line of words between two steps has no dot to start below. */
+.work-row-plain:not(:last-child)::before {
+  inset-block-start: 8px;
+}
+
 [data-chat-colors] {
   /* Thinking */
   [data-chat-part="reasoning"] [data-chat-part-toggle],
@@ -71,48 +126,8 @@
     background: color-mix(in oklab, var(--cc-think) 8%, transparent);
   }
 
-  /* Actions, by what they touch: the label and its tick take the kind's colour. */
   [data-testid="tool-activity"] > button {
     color: var(--cc-other);
-  }
-
-  /* An attribute, not :has(), so rows mounting while the chat scrolls do not restyle every step. */
-  [data-testid="tool-activity"] [data-tool-rail] {
-    border-color: color-mix(in oklab, var(--cc-think) 40%, transparent);
-  }
-
-  [data-tool-kind="shell"] {
-    --cc-kind: var(--cc-shell);
-  }
-
-  [data-tool-kind="web"] {
-    --cc-kind: var(--cc-web);
-  }
-
-  [data-tool-kind="computer"] {
-    --cc-kind: var(--cc-computer);
-  }
-
-  [data-tool-kind="files"] {
-    --cc-kind: var(--cc-files);
-  }
-
-  [data-tool-kind="memory"] {
-    --cc-kind: var(--cc-memory);
-  }
-
-  [data-tool-kind="other"] {
-    --cc-kind: var(--cc-other);
-  }
-
-  /* The running step's pulsing icon takes its colour too, so no orange sits among the blues. */
-  [data-tool-kind] > :last-child,
-  [data-tool-kind] > :first-child {
-    color: var(--cc-kind);
-  }
-
-  [data-tool-failed] > * {
-    color: var(--destructive) !important;
   }
 
   /* Replies: headings, the words the bot stressed, numbers, code, links, lists and quotes */

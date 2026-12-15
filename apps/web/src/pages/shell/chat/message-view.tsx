@@ -23,7 +23,6 @@ import {
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
-  stepsBlockTiming,
   visibleReplyStamp,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
@@ -35,8 +34,8 @@ import {
   useCopyText,
 } from "@rakazo/ui-web";
 import { Check, ChevronRight, Copy, UserRound } from "lucide-react";
-import type { ComponentProps } from "react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ComponentProps, ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
@@ -48,21 +47,19 @@ import { McpAppCard } from "../../../components/messages/McpAppCard";
 import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCard";
 import { StampTime } from "../../../components/messages/StampTime";
 import { SubagentCard } from "../../../components/messages/SubagentCard";
-import {
-  StandaloneToolActivity,
-  ToolActivityDisclosure,
-  ToolOnlyNarration,
-} from "../../../components/messages/ToolActivityDisclosure";
 import { ToolQuestionCard } from "../../../components/messages/ToolQuestionCard";
+import { WorkTimeline } from "../../../components/messages/work-timeline/WorkTimeline";
+import { revealReply } from "../../../components/messages/work-timeline/work-motion";
+import {
+  replyUnderway,
+  withoutWork,
+  workOf,
+} from "../../../components/messages/work-timeline/work-steps";
 import { PageBlockCard } from "../../../components/pages/PageBlockCard";
 import { PhoneCallCard } from "../../../components/phone-calls/PhoneCallCard";
 import { SkillDraftCard } from "../../../components/teach/SkillDraftCard";
 import { authClient } from "../../../lib/auth/auth";
-import {
-  isToolOnlyNarration,
-  renderableMessageBlocks,
-  shouldRenderToolCard,
-} from "../../../lib/chat/tool-activity-view";
+import { renderableMessageBlocks } from "../../../lib/chat/tool-activity-view";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
@@ -238,6 +235,9 @@ export const MessageView = memo(function MessageView({
         block.kind === "reasoning",
     );
   const isLive = message.id.startsWith("progress:");
+  // The row keeps its place from the first step to the finished reply (useRowKeys).
+  const [startedLive] = useState(isLive);
+  const showReasoning = reasoningPreference.use();
   const quoteMessageId = message.id.includes(":") ? undefined : message.id;
 
   // Only what is drawn names the mentioned bots; copy, quote, and speech keep the original text.
@@ -269,7 +269,13 @@ export const MessageView = memo(function MessageView({
       ))}
     </div>
   ) : null;
+  const work = useMemo(
+    () => (showToolActivity ? workOf(message.blocks, showReasoning) : null),
+    [showToolActivity, message.blocks, showReasoning],
+  );
   const visibleBlocks = renderableMessageBlocks(blocks, showToolActivity);
+  // Its steps and thinking stand above the reply, not inside it.
+  const bodyBlocks = showToolActivity ? withoutWork(visibleBlocks) : visibleBlocks;
   const replyAt = visibleReplyStamp(
     { ...message, blocks: visibleBlocks },
     { previousAt, separated },
@@ -392,41 +398,55 @@ export const MessageView = memo(function MessageView({
       />
     </>
   );
+  const workOnly = isNarration && bodyBlocks.length === 0;
+  const timeline = work ? (
+    <div className={workOnly ? "relative" : "relative mb-1.5"}>
+      <WorkTimeline
+        work={work}
+        live={isLive}
+        replying={isLive && replyUnderway(message.blocks)}
+        finishedAt={message.createdAt}
+        face={
+          hideSenderLabel || !speakerName ? (
+            <BotAvatar
+              color={speakerBot?.color ?? FALLBACK_BOT_COLOR}
+              avatarSet={speakerBot?.avatarSet}
+              identity={message.botId}
+              size={22}
+            />
+          ) : undefined
+        }
+      />
+      {workOnly ? hoverActions : null}
+    </div>
+  ) : null;
+  // Both shapes of a message keep the timeline in the same place, so it stays mounted when a
+  // finished reply brings cards the live one did not have.
   if (isNarration) {
-    if (visibleBlocks.length === 0) return null;
-    if (isToolOnlyNarration(message.blocks, showToolActivity)) {
-      return (
+    if (workOnly) {
+      return work ? (
         <>
           {messageContext}
-          <div className="relative">
-            <ToolOnlyNarration blocks={visibleBlocks} live={isLive} />
-            {hoverActions}
-          </div>
+          {timeline}
         </>
-      );
+      ) : null;
     }
     return (
       <>
         {messageContext}
-        <div className="relative w-fit max-w-full [@media(hover:none)]:w-full">
+        {timeline}
+        <ReplyReveal
+          enabled={startedLive && Boolean(work)}
+          delay={isLive ? 0 : 250}
+          className="relative w-fit max-w-full [@media(hover:none)]:w-full"
+        >
           <div className="flex w-fit max-w-full justify-start gap-2 [@media(hover:none)]:w-full">
             <div
               data-testid="message-bot-bubble"
               className="max-w-full space-y-2.5 rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
               dir="auto"
             >
-              {visibleBlocks.map((block, i) => {
-                if (block.kind === "steps") {
-                  return (
-                    <ToolActivityDisclosure
-                      key={i}
-                      live={isLive}
-                      durationMs={block.durationMs}
-                      steps={block.steps}
-                      timing={stepsBlockTiming(block, isLive)}
-                    />
-                  );
-                }
+              {bodyBlocks.map((block, i) => {
                 if (block.kind === "text" || block.kind === "progress") {
                   return (
                     <div
@@ -436,7 +456,7 @@ export const MessageView = memo(function MessageView({
                       <TypedMarkdown
                         text={block.text}
                         streaming={block.kind === "progress"}
-                        typeIn={arrivedLive}
+                        typeIn={arrivedLive && !startedLive}
                         renderMention={renderMention}
                         onOpenPage={openPage}
                       />
@@ -454,7 +474,7 @@ export const MessageView = memo(function MessageView({
             ) : null}
           </div>
           {hoverActions}
-        </div>
+        </ReplyReveal>
         {pageCards}
       </>
     );
@@ -462,19 +482,13 @@ export const MessageView = memo(function MessageView({
   return (
     <>
       {messageContext}
-      <div className="relative flex flex-col gap-2">
+      {timeline}
+      <ReplyReveal
+        enabled={startedLive && Boolean(work)}
+        delay={isLive ? 0 : 250}
+        className="relative flex flex-col gap-2"
+      >
         {blocks.map((block, i) => {
-          if (block.kind === "steps" && shouldRenderToolCard(block, showToolActivity)) {
-            return (
-              <StandaloneToolActivity
-                key={i}
-                live={isLive}
-                steps={block.steps}
-                durationMs={block.durationMs}
-                timing={stepsBlockTiming(block, isLive)}
-              />
-            );
-          }
           if (isToolActivityBlock(block)) return null;
           if (block.kind === "handoff") {
             const from = memberName?.(block.fromBotId) ?? t`bot`;
@@ -583,7 +597,9 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "reasoning") {
-            return <ReasoningBlock key={i} reasoning={block.reasoning} live={isLive} />;
+            return showToolActivity ? null : (
+              <ReasoningBlock key={i} reasoning={block.reasoning} live={isLive} />
+            );
           }
           if (block.kind === "subagent") {
             const { botId } = message;
@@ -893,11 +909,35 @@ export const MessageView = memo(function MessageView({
           <StampTime at={replyAt} label={t`Replied at`} className="self-start text-label" />
         ) : null}
         {hoverAnchorIndex === -1 && !quotesOnly ? hoverActions : null}
-      </div>
+      </ReplyReveal>
       {pageCards}
     </>
   );
 });
+
+/** A message's body, which rises in once when it takes over from the steps above it. */
+function ReplyReveal({
+  enabled,
+  delay,
+  className,
+  children,
+}: {
+  enabled: boolean;
+  delay: number;
+  className: string;
+  children: ReactNode;
+}) {
+  const body = useRef<HTMLDivElement>(null);
+  const [first] = useState({ enabled, delay });
+  useLayoutEffect(() => {
+    if (first.enabled && body.current) revealReply(body.current, first.delay);
+  }, [first]);
+  return (
+    <div ref={body} className={className}>
+      {children}
+    </div>
+  );
+}
 
 /** A bot named inline in its color. A deleted, archived, or missing bot keeps only its name. */
 function BotMention({
@@ -947,7 +987,7 @@ function BotMention({
 /**
  * Reply text, typed out in a quick burst while it streams in, or once when a finished reply
  * arrives while the chat is open. Whether to type in is fixed when it first shows, so a reply
- * that has typed out never types again.
+ * that has typed out never types again, and one that was still typing when it finished goes on.
  */
 function TypedMarkdown({
   text,
@@ -961,7 +1001,7 @@ function TypedMarkdown({
   typeIn?: boolean;
 } & Pick<ComponentProps<typeof ChatMarkdown>, "renderMention" | "onOpenPage">) {
   const typingEffect = typingEffectPreference.use();
-  const [typesIn] = useState(typeIn);
+  const [typesIn] = useState(typeIn || streaming);
   const shown = useTypedText(text, typingEffect && (streaming || typesIn));
   return (
     <ChatMarkdown

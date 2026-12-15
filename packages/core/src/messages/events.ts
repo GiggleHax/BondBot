@@ -22,7 +22,7 @@ import {
 import type { LiveMessageUpdate } from "./live-tool-events.js";
 import { liveToolCalled, liveToolFinished, withCallFinished } from "./live-tool-events.js";
 import { payloadAuthor } from "./message-replies.js";
-import { isMidTurnCardMessage } from "./message-text.js";
+import { isMidTurnCardMessage, liveStepsAfterMessage } from "./message-text.js";
 import type { SecretMatcher } from "./secret-matcher.js";
 import { createSecretMatcher } from "./secret-matcher.js";
 
@@ -90,7 +90,12 @@ export function projectMessages(
     if (event.type === "thread.message.created") {
       const role = (payload.role as ThreadMessage["role"]) ?? "bot";
       const blocks = (payload.blocks as MessageBlock[]) ?? [];
-      if (!isMidTurnCardMessage(blocks)) clearLive(event);
+      if (!isMidTurnCardMessage(blocks)) {
+        const live = event.runId ? liveById.get(progressMessageId(event)) : undefined;
+        const kept = live ? liveStepsAfterMessage(live.blocks, payload) : [];
+        if (live && kept.length > 0) live.blocks = kept;
+        else clearLive(event);
+      }
       for (const block of blocks) {
         if (block.kind === "subagent") {
           durableSubagents.add(block.agentId);
@@ -411,6 +416,10 @@ export function reduceLiveMessageBlocks(
     update.type === "progress"
       ? update.payload?.shown === true
       : tail?.kind === "progress" && tail.shown === true;
+  const note =
+    update.type === "progress"
+      ? update.payload?.note === true
+      : tail?.kind === "progress" && tail.note === true;
 
   if (pendingToolNames.length > 0 && endsSentence(tailText)) {
     let next = activity ? [...segments] : appendTextSegment(segments, tailText);
@@ -427,6 +436,7 @@ export function reduceLiveMessageBlocks(
       text: tailText,
       ...(activity ? { activity: true as const } : {}),
       ...(shown ? { shown: true as const } : {}),
+      ...(activity && note ? { note: true as const } : {}),
       ...(pendingToolNames.length > 0 ? { pendingToolNames } : {}),
       ...(pendingToolNames.length > 0 && pendingToolCalls ? { pendingToolCalls } : {}),
     },
@@ -482,6 +492,8 @@ export function withToolStepOutcomes(
     /** When the call started and ended (ISO), when recorded. */
     startedAt?: string;
     finishedAt?: string;
+    title?: string;
+    detail?: string;
   }[],
 ): MessageBlock[] {
   let next = 0;
@@ -507,9 +519,11 @@ export function withToolStepOutcomes(
         callTimes: _callTimes,
         ...rest
       } = step;
-      const callTimes = own.map(({ startedAt, finishedAt }) => ({
+      const callTimes = own.map(({ startedAt, finishedAt, title, detail }) => ({
         ...(startedAt ? { startedAt } : {}),
         ...(finishedAt ? { finishedAt } : {}),
+        ...(title ? { title } : {}),
+        ...(detail ? { detail } : {}),
       }));
       // Calls are kept for a step only when every one of them was, all of the same tool.
       const tool = own[0]?.tool;

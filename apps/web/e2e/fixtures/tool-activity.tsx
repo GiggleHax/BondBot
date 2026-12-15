@@ -24,19 +24,25 @@ const STEP_LABELS = [
   "Check time zones",
   "Compare calendars",
   "Draft invite",
-  "Check conflicts",
+  "Find a room",
 ];
+const COMMAND =
+  "calendar-cli conflicts --from 2026-08-18T13:00 --to 2026-08-18T17:00 --people owner,anna --include-tentative --format table";
 
 const NOTE_TEXT = "Anna is free all Tuesday afternoon.";
 
 const stepsBlock: MessageBlock = {
   kind: "steps",
-  steps: STEP_LABELS.map((label) => ({
-    label,
-    count: 1,
-    // A finished reply keeps what the bot wrote before a step on that step.
-    ...(!live && label === "Check conflicts" ? { note: NOTE_TEXT } : {}),
-  })),
+  steps: [
+    ...STEP_LABELS.map((label) => ({ label, count: 1 })),
+    {
+      label: "Shell",
+      count: 1,
+      callTimes: [{ title: "Check for conflicts", detail: COMMAND }],
+      // A finished reply keeps what the bot wrote before a step on that step.
+      ...(live ? {} : { note: NOTE_TEXT }),
+    },
+  ],
   ...(live ? {} : { durationMs: 12_400 }),
 };
 
