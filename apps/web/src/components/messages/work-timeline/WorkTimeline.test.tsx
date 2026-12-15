@@ -80,6 +80,34 @@ describe("WorkTimeline", () => {
     expect(step.querySelector("pre")?.textContent).toBe(command);
   });
 
+  it("highlights shell words without changing the command text", async () => {
+    const view = mount();
+    const command = `git log --oneline -- ./src | head -12; git grep -l '<tag>' 2>/dev/null
+echo "$HOME" \\$NO`;
+    view.render([tools(call("Shell", 0, undefined, "Inspect changes", command))], true);
+    const block = row(view, "Inspect changes").querySelector("pre")!;
+    const words = (kind: string) =>
+      [...block.querySelectorAll(`[data-shell-token="${kind}"]`)].map((token) => token.textContent);
+
+    await vi.waitFor(() => expect(words("command")).toEqual(["git", "head", "git", "echo"]));
+    expect(block.textContent).toBe(command);
+    expect(block.querySelector("tag")).toBeNull();
+    expect(words("subcommand")).toEqual(["log", "grep"]);
+    expect(words("flag")).toEqual(["--oneline", "-12", "-l"]);
+    expect(words("path")).toEqual(["./src", "/dev/null"]);
+    expect(words("string")).toEqual(["'<tag>'", '"', '"']);
+    expect(words("variable")).toEqual(["$HOME"]);
+  });
+
+  it("leaves non-shell details as plain text", () => {
+    const view = mount();
+    const detail = "git log --oneline";
+    view.render([tools(call("Find tool", 0, undefined, "Find a tool", detail))], true);
+    const block = row(view, "Find a tool").querySelector("pre")!;
+    expect(block.textContent).toBe(detail);
+    expect(block.querySelector("[data-shell-token]")).toBeNull();
+  });
+
   it("formats structured arguments and results without rewriting plain text", async () => {
     const view = mount();
     const detail = "First paragraph.\n\nSecond paragraph.";
