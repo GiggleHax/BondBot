@@ -13,11 +13,17 @@ it("aligns independent call details to their rows past the model's replay limit"
     [{ kind: "steps", steps: [{ label: "Shell", count: 41 }] }],
     calls,
     captured,
+    [],
   );
   expect(history?.groups[0]?.[0]).toHaveLength(41);
   expect(history?.groups[0]?.[0]?.[40]).toEqual({ arguments: "call-40" });
   expect(
-    toolUsageForReply([{ kind: "steps", steps: [{ label: "Other", count: 41 }] }], calls, captured),
+    toolUsageForReply(
+      [{ kind: "steps", steps: [{ label: "Other", count: 41 }] }],
+      calls,
+      captured,
+      [],
+    ),
   ).toBeUndefined();
 });
 
@@ -32,4 +38,21 @@ it("never keeps secret-tool arguments and redacts values and credential-like key
   expect(captured?.arguments).toContain("echo");
   expect(captured?.arguments).not.toContain(value);
   expect(captured?.arguments).not.toContain("credential-test-value");
+});
+
+it("redacts secrets learned after a display call was captured", () => {
+  const secret = "a-secret-learned-later";
+  const captured = new Map([
+    ["call-1", { arguments: `command ${secret}`, result: `output ${secret}` }],
+  ]);
+  const history = toolUsageForReply(
+    [{ kind: "steps", steps: [{ label: "Shell", count: 1 }] }],
+    [{ label: "Shell", executionId: "call-1" }],
+    captured,
+    [secret],
+  );
+  const call = history?.groups[0]?.[0]?.[0];
+  expect(call?.arguments).toContain("command");
+  expect(call?.result).toContain("output");
+  expect(JSON.stringify(call)).not.toContain(secret);
 });

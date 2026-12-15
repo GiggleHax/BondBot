@@ -1,5 +1,6 @@
 import type { AgentToolCompletion } from "@rakazo/adapter-kit";
 import type { MessageBlock, ToolUsageCall, ToolUsageHistory } from "@rakazo/contracts";
+import { redactSecrets } from "@rakazo/core";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import { READ_TOOL_RESULT } from "../../runtime/context/tool-result-recovery.tool-definition.js";
 import type { ReplyState } from "../assembly/run-context.js";
@@ -39,6 +40,7 @@ export function toolUsageForReply(
   blocks: readonly MessageBlock[],
   calls: readonly Pick<ReplyState["toolCalls"][number], "label" | "executionId">[],
   captured: ReadonlyMap<string, ToolUsageCall> | undefined,
+  secrets: string[],
 ): ToolUsageHistory | undefined {
   if (!captured?.size) return undefined;
   const groups: ToolUsageHistory["groups"] = [];
@@ -54,9 +56,16 @@ export function toolUsageForReply(
       index += step.count;
       group.push(
         span.map(({ executionId }) => {
-          const call = captured.get(executionId) ?? null;
-          any ||= call !== null;
-          return call;
+          const call = captured.get(executionId);
+          if (!call) return null;
+          any = true;
+          return {
+            ...call,
+            ...(call.arguments === undefined
+              ? {}
+              : { arguments: redactSecrets(call.arguments, secrets) }),
+            ...(call.result === undefined ? {} : { result: redactSecrets(call.result, secrets) }),
+          };
         }),
       );
     }

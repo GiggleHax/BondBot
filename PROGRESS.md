@@ -63,3 +63,5 @@
 ### 2026-12-15 — Expand tool usage history
 
 Added per-tool disclosure and a group Expand all control. A separate protected message field retains redacted call details without changing model replay. The owner-scoped reader leaves details out of snapshots and live events. Passed 22 focused tests, 327 repository checks, changed-file Biome, and web and adapter typechecks. The API typecheck was killed locally; the PostgreSQL privacy regression and browser suite await CI.
+
+Re-redact displayed arguments and results at finalization against secrets learned later in the turn. All three capture tests passed with the new regression.
