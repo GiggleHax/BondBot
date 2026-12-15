@@ -84,26 +84,41 @@ export async function hasComputerRepairConflict(
   return conflict !== null;
 }
 
+type DisplayedComputer = {
+  scope: string;
+  bots: { id: string; name: string }[];
+  memberBot?: { id: string; name: string } | null;
+};
+
+function computerBots(computer: DisplayedComputer) {
+  return computer.memberBot ? [computer.memberBot] : computer.bots;
+}
+
+/** The name and mode a computer shows under; no bot id means the computer's first bot. */
+export function computerDisplay(
+  computer: DisplayedComputer,
+  botId: string | null,
+): { name: string; mode: "team" | "dedicated" } {
+  const bots = computerBots(computer);
+  const bot = botId === null ? bots[0] : bots.find((candidate) => candidate.id === botId);
+  return { name: bot?.name ?? "", mode: computer.scope === "team" ? "team" : "dedicated" };
+}
+
 export function computerUpdateView(row: {
   action: string;
   id: string;
   botId: string;
   status: string;
   stage: string;
-  computer: {
-    scope: string;
-    bots: { id: string; name: string }[];
-    memberBot?: { id: string; name: string } | null;
-  };
+  computer: DisplayedComputer;
 }): ComputerUpdate {
-  const bots = row.computer.memberBot ? [row.computer.memberBot] : row.computer.bots;
+  const bots = computerBots(row.computer);
   return ComputerUpdateSchema.parse({
     canReleaseReservation: false,
     action: row.action,
     id: row.id,
     botId: bots.some((bot) => bot.id === row.botId) ? row.botId : (bots[0]?.id ?? row.botId),
-    name: bots.find((bot) => bot.id === row.botId)?.name ?? "",
-    mode: row.computer.scope === "team" ? "team" : "dedicated",
+    ...computerDisplay(row.computer, row.botId),
     status: row.status,
     stage: row.stage,
   });
