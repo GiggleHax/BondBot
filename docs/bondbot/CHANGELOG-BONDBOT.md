@@ -3,6 +3,18 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.35.4 / 1.37.4 (2026-12-15)  Shell Syntax Highlighting
+
+- **Easier-to-scan commands**: the Work Timeline colors shell syntax without changing command text or what you can copy.
+
+## v0.35.3 / 1.37.3 (2026-12-15)  Steady Working View
+
+- **No more bouncing**: while a bot works, the chat no longer drops down when a step finishes and jumps back up when the next one starts. The steps list only grows, and it grows smoothly.
+
+## v0.35.2 / 1.37.2 (2026-12-15)  Brighter Logo
+
+- **Brighter logo**: the BONDBOT lettering at the top left of the sidebar, its version number and the single B of the collapsed sidebar are now close to white in dark themes, and solid black with a soft grey shadow in the light theme. Same size and lettering as before.
+
 ## v0.35.1 / 1.37.1 (2026-12-15)  macOS CI on the Self-Hosted Mac
 
 - **CI**: the macOS leg of the Native computer check runs on the self-hosted Mac for pull requests from this repo. Pull requests from forks still use GitHub's macOS runner, so outside code never runs on the self-hosted Mac. No app changes.

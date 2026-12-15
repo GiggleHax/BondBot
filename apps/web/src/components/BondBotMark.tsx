@@ -30,7 +30,7 @@ export function BondBotMark({ mini = false }: { mini?: boolean }) {
 
   const markContent = (
     <>
-      <style>{`.bb-mark{filter:brightness(.55)}html[data-theme="dark"] .bb-mark{filter:brightness(1.7)}.bb-ver{opacity:.75}`}</style>
+      <style>{`.bb-mark{filter:invert(1) brightness(.6) contrast(6.4)}html[data-theme="dark"] .bb-mark{filter:brightness(2.1) contrast(1.115)}.bb-ver{opacity:.75}`}</style>
       <div
         className="relative flex w-fit select-none flex-col gap-1"
         title={label}
