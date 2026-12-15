@@ -112,3 +112,5 @@ Review follow-up: Withhold display arguments and results when recognizable cooki
 
 - Completed Work Timeline rows used to hide the shell command as soon as Arguments loaded. Shell rows now keep the existing command block and highlighting alongside Arguments and Result. Non-shell rows are unchanged.
 - The component regression reproduced the missing command with loaded usage, then passed with the fix. All 18 timeline tests, web and web E2E typechecks, changed-file Biome, and `git diff --check` passed. Browser E2E was not run.
+
+- Release follow-up: bumped web and desktop to `0.35.5` and API to `1.37.5`. Verified version files, changelog, and changed-file Biome.
