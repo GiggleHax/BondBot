@@ -6,12 +6,21 @@ import { formatCompactDuration, toolActivityStamp, toolCallStamp } from "@rakazo
 import { CopyTextFallback, useCopyText } from "@rakazo/ui-web";
 import { Check, ChevronRight, Copy } from "lucide-react";
 import type { ReactNode } from "react";
-import { Component, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Component,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { webLogoAvatarActivity } from "../../../lib/bots/logo-avatar-activity";
 import type { ToolKind } from "../../../lib/chat/tool-kind";
 import { typingEffectPreference } from "../../../lib/preferences/chat-style-prefs";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { StampTime, stampClockText } from "../StampTime";
+import type { ShellToken } from "./shell-tokens";
 import type { FoldStart } from "./work-motion";
 import { captureFold, clearFold, playFold } from "./work-motion";
 import type { Work, WorkStep } from "./work-steps";
@@ -142,8 +151,53 @@ export function WorkTimeline({
         </span>
       ) : null}
       <div ref={setPanel} id={panelId}>
-        <Steps work={work} live={live} loadUsage={loadUsage} latestRun={latestRun} />
+        <GrowOnly active={live && !replying && open}>
+          <Steps work={work} live={live} loadUsage={loadUsage} latestRun={latestRun} />
+        </GrowOnly>
       </div>
+    </div>
+  );
+}
+
+/**
+ * While the bot works, the steps only ever take more room, and take it gradually. A finished step
+ * closing, or the thinking line giving way to a command, would otherwise shrink and regrow the
+ * list, and the chat that follows its end would jump down and up with it.
+ */
+function GrowOnly({ active, children }: { active: boolean; children: ReactNode }) {
+  const outer = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const frame = outer.current;
+    const content = inner.current;
+    if (!active || !frame || !content || typeof ResizeObserver === "undefined") return;
+    let tallest = 0;
+    const hold = () => {
+      const measured = content.getBoundingClientRect().height;
+      if (measured <= tallest) return;
+      const hadHeight = tallest > 0;
+      tallest = measured;
+      frame.style.height = `${tallest}px`;
+      if (!hadHeight) {
+        frame.style.overflowY = "clip";
+        // Commit the initial height before arming the transition so the first paint never eases from 0.
+        void frame.offsetHeight;
+        frame.style.transition = "height 280ms cubic-bezier(.22,1,.36,1)";
+      }
+    };
+    hold();
+    const observer = new ResizeObserver(hold);
+    observer.observe(content);
+    return () => {
+      observer.disconnect();
+      frame.style.height = "";
+      frame.style.transition = "";
+      frame.style.overflowY = "";
+    };
+  }, [active]);
+  return (
+    <div ref={outer}>
+      <div ref={inner}>{children}</div>
     </div>
   );
 }
@@ -407,8 +461,8 @@ function StepRow({
     usage?.status === "loaded"
       ? usage.steps[step.source.step]?.slice(step.source.from, step.source.from + step.count)
       : undefined;
-  // The call's own arguments say the same, and in full.
-  const command = calls?.some((call) => call?.arguments) ? undefined : stepCommand(step);
+  const showDetail = step.kind === "shell" || !calls?.some((call) => call?.arguments);
+  const command = showDetail ? stepCommand(step) : undefined;
   const open = running || shown;
   const said = note ?? step.note;
   const stamp = step.count === 1 ? toolCallStamp(step, now) : null;
@@ -473,9 +527,9 @@ function StepRow({
             <pre
               data-testid="tool-step-command"
               dir="ltr"
-              className="mt-1.5 max-h-56 overflow-y-auto rounded-lg bg-[color-mix(in_oklab,var(--step)_10%,transparent)] px-3 py-2 font-mono text-body-sm leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap text-(--step)"
+              className="work-step-command mt-1.5 max-h-56 overflow-y-auto rounded-lg bg-[color-mix(in_oklab,var(--step)_10%,transparent)] px-3 py-2 font-mono text-body-sm leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap text-(--step)"
             >
-              {command}
+              {step.kind === "shell" ? <ShellCommandText command={command} /> : command}
             </pre>
           </>
         ) : null}
@@ -483,6 +537,41 @@ function StepRow({
       </Row>
     </>
   );
+}
+
+const MAX_HIGHLIGHT_CHARS = 8_192;
+
+function ShellCommandText({ command }: { command: string }) {
+  const [highlight, setHighlight] = useState<{ command: string; tokens: ShellToken[] }>();
+  useEffect(() => {
+    if (command.length > MAX_HIGHLIGHT_CHARS) return;
+    let current = true;
+    void import("./shell-tokens")
+      .then(({ tokenizeShell }) => tokenizeShell(command))
+      .then((tokens) => {
+        if (current && tokens) setHighlight({ command, tokens });
+      })
+      .catch(() => {
+        if (current) setHighlight(undefined);
+      });
+    return () => {
+      current = false;
+    };
+  }, [command]);
+
+  if (highlight?.command !== command) return command;
+  let offset = 0;
+  return highlight.tokens.map(({ kind, text }) => {
+    const start = offset;
+    offset += text.length;
+    return kind === "plain" ? (
+      text
+    ) : (
+      <span key={start} data-shell-token={kind}>
+        {text}
+      </span>
+    );
+  });
 }
 
 /** What each call of a finished step was given and returned. */

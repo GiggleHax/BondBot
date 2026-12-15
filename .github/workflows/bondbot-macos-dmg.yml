@@ -2,21 +2,71 @@ name: BondBot Ad Hoc macOS DMG
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing BondBot release tag (vX.Y.Z)
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build ad hoc macOS DMG
+  resolve:
+    name: Verify release tag
     # This public repo must not run PR code on the self-hosted Mac.
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.release.outputs.commit }}
+    steps:
+      - name: Resolve a published release on main
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          MAIN_SHA: ${{ github.sha }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a release tag of the form vX.Y.Z." >&2
+            exit 1
+          fi
+          published=$(gh release view "$TAG" --repo "$REPO" --json isDraft,isImmutable --jq '(.isDraft or .isImmutable) | not')
+          if [[ "$published" != true ]]; then
+            echo "The release must be published and allow asset uploads." >&2
+            exit 1
+          fi
+          commit=$(gh api "repos/$REPO/commits/refs/tags/$TAG" --jq .sha)
+          status=$(gh api "repos/$REPO/compare/$commit...$MAIN_SHA" --jq .status)
+          if [[ "$status" != identical && "$status" != ahead ]]; then
+            echo "The release commit must be on main." >&2
+            exit 1
+          fi
+          printf 'commit=%s\n' "$commit" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ad hoc macOS DMG
+    needs: resolve
     runs-on: [self-hosted, macOS]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          ref: ${{ needs.resolve.outputs.commit }}
           persist-credentials: false
+      - name: Check desktop version matches the release tag
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          version=$(jq -er '.version' apps/desktop/package.json)
+          if [[ "v$version" != "$TAG" ]]; then
+            echo "The desktop version does not match the release tag." >&2
+            exit 1
+          fi
       - uses: ./.github/actions/setup-workspace
       - name: Build web renderer and desktop app
         env:
@@ -66,9 +116,38 @@ jobs:
           signature=$(codesign --display --verbose=2 "$app" 2>&1)
           printf '%s\n' "$signature"
           grep -Fxq 'Signature=adhoc' <<< "$signature"
+          cp "${images[0]}" "$RUNNER_TEMP/BondBot-arm64.dmg"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bondbot-ad-hoc-macos-dmg
-          path: apps/desktop/out/*.dmg
+          path: ${{ runner.temp }}/BondBot-arm64.dmg
           if-no-files-found: error
           retention-days: 7
+
+  publish:
+    name: Attach DMG to GitHub Release
+    needs: [resolve, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bondbot-ad-hoc-macos-dmg
+          path: release-artifacts
+      - name: Upload the verified DMG to the selected release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          BUILT_COMMIT: ${{ needs.resolve.outputs.commit }}
+        run: |
+          current_commit=$(gh api "repos/$REPO/commits/refs/tags/$TAG" --jq .sha)
+          if [[ "$current_commit" != "$BUILT_COMMIT" ]]; then
+            echo "The tag moved after the DMG was built; refusing to upload." >&2
+            exit 1
+          fi
+          test -s release-artifacts/BondBot-arm64.dmg
+          gh release upload "$TAG" release-artifacts/BondBot-arm64.dmg --repo "$REPO"

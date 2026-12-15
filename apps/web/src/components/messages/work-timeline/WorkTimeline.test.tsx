@@ -80,6 +80,51 @@ describe("WorkTimeline", () => {
     expect(step.querySelector("pre")?.textContent).toBe(command);
   });
 
+  it("highlights shell words without changing the command text", async () => {
+    const view = mount();
+    const command = `git log --oneline -- ./src | head -12; git grep -l '<tag>' 2>/dev/null
+echo "$HOME" \\$NO`;
+    view.render([tools(call("Shell", 0, undefined, "Inspect changes", command))], true);
+    const block = row(view, "Inspect changes").querySelector("pre")!;
+    const words = (kind: string) =>
+      [...block.querySelectorAll(`[data-shell-token="${kind}"]`)].map((token) => token.textContent);
+
+    await vi.waitFor(() => expect(words("command")).toEqual(["git", "head", "git", "echo"]));
+    expect(block.textContent).toBe(command);
+    expect(block.querySelector("tag")).toBeNull();
+    expect(words("subcommand")).toEqual(["log", "grep"]);
+    expect(words("flag")).toEqual(["--oneline", "-12", "-l"]);
+    expect(words("path")).toEqual(["./src", "/dev/null"]);
+    expect(words("string")).toEqual(["'<tag>'", '"', '"']);
+    expect(words("variable")).toEqual(["$HOME"]);
+  });
+
+  it("keeps the highlighted shell command when completed usage loads", async () => {
+    const view = mount();
+    const command = "git log --oneline\nhead -12";
+    view.render([tools(call("Shell cmd on device", 0, 2, "Inspect changes", command))], false, {
+      loadUsage: async () => [[{ arguments: JSON.stringify({ command }), result: "output" }]],
+    });
+    view.click(view.header());
+    view.click(row(view, "Inspect changes").querySelector("button")!);
+    await vi.waitFor(() => expect(view.get("[data-testid=tool-usage-call]")).not.toBeNull());
+    const block = view.get("[data-testid=tool-step-command]");
+    expect(block?.textContent).toBe(command);
+    await vi.waitFor(() =>
+      expect(block?.querySelector('[data-shell-token="flag"]')?.textContent).toBe("--oneline"),
+    );
+    expect(view.get("[data-testid=tool-usage-call]")?.textContent).toContain("output");
+  });
+
+  it("leaves non-shell details as plain text", () => {
+    const view = mount();
+    const detail = "git log --oneline";
+    view.render([tools(call("Find tool", 0, undefined, "Find a tool", detail))], true);
+    const block = row(view, "Find a tool").querySelector("pre")!;
+    expect(block.textContent).toBe(detail);
+    expect(block.querySelector("[data-shell-token]")).toBeNull();
+  });
+
   it("formats structured arguments and results without rewriting plain text", async () => {
     const view = mount();
     const detail = "First paragraph.\n\nSecond paragraph.";
@@ -216,5 +261,72 @@ describe("WorkTimeline", () => {
     expect(stamps()).toEqual([at(400), at(190), at(400)]);
     view.render([tools({ label: "Shell", count: 1 })], false);
     expect(stamps()).toEqual([]);
+  });
+
+  it("only grows while live, ignores zero height, and releases height when replying", () => {
+    let observed: HTMLElement | null = null;
+    let notify: (() => void) | null = null;
+    let measured = 0;
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        const height = this === observed ? measured : 0;
+        return {
+          x: 0,
+          y: 0,
+          top: 0,
+          left: 0,
+          right: 300,
+          bottom: height,
+          width: 300,
+          height,
+          toJSON: () => ({}),
+        } as DOMRect;
+      });
+    const prevObserver = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(cb: ResizeObserverCallback) {
+        notify = () => cb([], this as unknown as ResizeObserver);
+      }
+      observe(target: Element) {
+        observed = target as HTMLElement;
+      }
+      unobserve() {}
+      disconnect() {}
+    };
+    try {
+      const view = mount();
+      const steps = [tools(call("Shell", 0, undefined, "Run command", "echo hi"))];
+      view.render(steps, true);
+      const frame = observed!.parentElement as HTMLElement;
+      // Zero-height initial layout must not lock the wrapper to 0px clipped.
+      expect(frame.style.height).toBe("");
+      expect(frame.style.transition).toBe("");
+
+      measured = 140;
+      notify!();
+      expect(frame.style.height).toBe("140px");
+      expect(frame.style.overflowY).toBe("clip");
+      expect(frame.style.transition).toContain("height 280ms");
+
+      // Shrinking content keeps the tallest height seen.
+      measured = 80;
+      notify!();
+      expect(frame.style.height).toBe("140px");
+
+      // Growing beyond the previous peak updates the held height.
+      measured = 210;
+      notify!();
+      expect(frame.style.height).toBe("210px");
+
+      // Starting the reply releases the height lock so the fold animation runs cleanly.
+      view.render(steps, true, { replying: true });
+      expect(frame.style.height).toBe("");
+      expect(frame.style.transition).toBe("");
+      expect(frame.style.overflowY).toBe("");
+    } finally {
+      globalThis.ResizeObserver = prevObserver;
+      rectSpy.mockRestore();
+    }
   });
 });

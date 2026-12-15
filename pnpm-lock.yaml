@@ -741,6 +741,15 @@ importers:
       '@sentry/react':
         specifier: 11.11.0
         version: 11.11.0(react-router@7.18.5(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+      '@shikijs/core':
+        specifier: 4.6.1
+        version: 4.6.1
+      '@shikijs/engine-javascript':
+        specifier: 4.6.1
+        version: 4.6.1
+      '@shikijs/langs':
+        specifier: 4.6.1
+        version: 4.6.1
       '@simplewebauthn/browser':
         specifier: 13.3.0
         version: 13.3.0
