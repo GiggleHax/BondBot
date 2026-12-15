@@ -99,6 +99,44 @@
   --step: var(--destructive);
 }
 
+/* Fast Syntax Highlighting-inspired syntax colors, separate from tool status. */
+[data-step-kind="shell"] .work-step-command {
+  color: var(--foreground);
+  --shell-command: #4ade80;
+  --shell-flag: #67e8f9;
+  --shell-string: #fde047;
+  --shell-path: #f0abfc;
+  --shell-variable: #bef264;
+}
+
+:is([data-theme="light"], [data-chat-surface="light"]) [data-step-kind="shell"] .work-step-command {
+  --shell-command: #166534;
+  --shell-flag: #155e75;
+  --shell-string: #854d0e;
+  --shell-path: #86198f;
+  --shell-variable: #3f6212;
+}
+
+[data-shell-token="command"] {
+  color: var(--shell-command);
+}
+
+[data-shell-token="flag"] {
+  color: var(--shell-flag);
+}
+
+:is([data-shell-token="string"], [data-shell-token="subcommand"]) {
+  color: var(--shell-string);
+}
+
+[data-shell-token="path"] {
+  color: var(--shell-path);
+}
+
+[data-shell-token="variable"] {
+  color: var(--shell-variable);
+}
+
 /* The rail runs from a step's dot to the next one's. */
 .work-row:not(:last-child)::before {
   position: absolute;

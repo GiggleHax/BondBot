@@ -6,12 +6,21 @@ import { formatCompactDuration, toolActivityStamp, toolCallStamp } from "@rakazo
 import { CopyTextFallback, useCopyText } from "@rakazo/ui-web";
 import { Check, ChevronRight, Copy } from "lucide-react";
 import type { ReactNode } from "react";
-import { Component, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Component,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { webLogoAvatarActivity } from "../../../lib/bots/logo-avatar-activity";
 import type { ToolKind } from "../../../lib/chat/tool-kind";
 import { typingEffectPreference } from "../../../lib/preferences/chat-style-prefs";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { StampTime, stampClockText } from "../StampTime";
+import type { ShellToken } from "./shell-tokens";
 import type { FoldStart } from "./work-motion";
 import { captureFold, clearFold, playFold } from "./work-motion";
 import type { Work, WorkStep } from "./work-steps";
@@ -518,9 +527,9 @@ function StepRow({
             <pre
               data-testid="tool-step-command"
               dir="ltr"
-              className="mt-1.5 max-h-56 overflow-y-auto rounded-lg bg-[color-mix(in_oklab,var(--step)_10%,transparent)] px-3 py-2 font-mono text-body-sm leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap text-(--step)"
+              className="work-step-command mt-1.5 max-h-56 overflow-y-auto rounded-lg bg-[color-mix(in_oklab,var(--step)_10%,transparent)] px-3 py-2 font-mono text-body-sm leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap text-(--step)"
             >
-              {command}
+              {step.kind === "shell" ? <ShellCommandText command={command} /> : command}
             </pre>
           </>
         ) : null}
@@ -528,6 +537,41 @@ function StepRow({
       </Row>
     </>
   );
+}
+
+const MAX_HIGHLIGHT_CHARS = 8_192;
+
+function ShellCommandText({ command }: { command: string }) {
+  const [highlight, setHighlight] = useState<{ command: string; tokens: ShellToken[] }>();
+  useEffect(() => {
+    if (command.length > MAX_HIGHLIGHT_CHARS) return;
+    let current = true;
+    void import("./shell-tokens")
+      .then(({ tokenizeShell }) => tokenizeShell(command))
+      .then((tokens) => {
+        if (current && tokens) setHighlight({ command, tokens });
+      })
+      .catch(() => {
+        if (current) setHighlight(undefined);
+      });
+    return () => {
+      current = false;
+    };
+  }, [command]);
+
+  if (highlight?.command !== command) return command;
+  let offset = 0;
+  return highlight.tokens.map(({ kind, text }) => {
+    const start = offset;
+    offset += text.length;
+    return kind === "plain" ? (
+      text
+    ) : (
+      <span key={start} data-shell-token={kind}>
+        {text}
+      </span>
+    );
+  });
 }
 
 /** What each call of a finished step was given and returned. */
