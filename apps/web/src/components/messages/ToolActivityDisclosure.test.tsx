@@ -252,3 +252,26 @@ it("interleaves progress while preserving the themed action markup", () => {
     [...before.querySelectorAll("[data-tool-kind]")].map((node) => node.outerHTML),
   );
 });
+
+it("opens an individual call history and expands or collapses all rows from the group header", () => {
+  const { render, details, summary, unmount } = mountCard();
+  try {
+    render(false);
+    const card = details()?.closest('[data-testid="tool-activity"]');
+    const find = (text: string) =>
+      [...(card?.querySelectorAll("button") ?? [])].find((button) =>
+        button.textContent?.includes(text),
+      );
+    expect(find("Expand all")).toBeUndefined();
+    flushSync(() => summary()?.click());
+    expect(find("Expand all")).toBeDefined();
+    flushSync(() => find("step-0")?.click());
+    expect(card?.querySelectorAll('[data-testid="tool-usage-call"]')).toHaveLength(1);
+    flushSync(() => find("Expand all")?.click());
+    expect(card?.querySelectorAll('[data-testid="tool-usage-call"]')).toHaveLength(2);
+    flushSync(() => find("Collapse all")?.click());
+    expect(card?.querySelectorAll('[data-testid="tool-usage-call"]')).toHaveLength(0);
+  } finally {
+    unmount();
+  }
+});

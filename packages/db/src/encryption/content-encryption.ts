@@ -70,6 +70,7 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     fields: {
       blocks: { plainKeys: MESSAGE_BLOCK_PLAIN_KEYS },
       toolHistory: { hidden: true },
+      toolUsage: { hidden: true },
       replyQuotes: { plainKeys: NO_PLAINTEXT_KEYS },
     },
     space: { parent: "threads" },

@@ -20,6 +20,7 @@ import {
   ExternalConversationPolicySchema,
   UpdateExternalConversationPolicyInput,
 } from "./external-conversations.js";
+import { ToolUsageHistorySchema } from "./message-blocks.js";
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
@@ -90,6 +91,9 @@ export const threadsRpc = {
         }),
       )
       .output(ThreadMessagePageSchema),
+    toolUsage: oc
+      .input(threadTarget.safeExtend({ messageId: Id }))
+      .output(ToolUsageHistorySchema.nullable()),
     /** The whole chat as a Markdown file, for anyone who can read it. */
     exportMarkdown: oc
       .input(threadTarget)

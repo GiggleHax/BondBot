@@ -13,12 +13,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadMessagePage } from "./thread-message-pages.js";
 import { threadSnapshot } from "./thread-snapshot.js";
 import { resolveThreadTarget } from "./thread-target.js";
+import { readToolUsage } from "./thread-tool-usage.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres =
   process.env.VERIFY_DATABASE === "1" && databaseUrl ? describe : describe.skip;
 
 const PRIVATE = "PRIVATE-TOOL-OUTPUT";
+const DISPLAY_ONLY = "DISPLAY-ONLY-TOOL-OUTPUT";
 
 describePostgres("a reply's kept tool calls (PostgreSQL)", () => {
   let prisma: PrismaClient;
@@ -103,6 +105,7 @@ describePostgres("a reply's kept tool calls (PostgreSQL)", () => {
       },
       { kind: "text", text: "Done." },
     ] as MessageBlock[];
+    const toolUsage = { groups: [[[{ result: DISPLAY_ONLY }]]] };
     await runAsTenant(actor, () =>
       finalizeRun(prisma, {
         spaceId,
@@ -115,13 +118,21 @@ describePostgres("a reply's kept tool calls (PostgreSQL)", () => {
         leaseFence: 1,
         outcome: "completed",
         blocks,
+        toolUsage,
       }),
     );
     const leaks = (value: unknown) => {
       const json = JSON.stringify(value);
-      return [PRIVATE, "cat notes.txt", "screenshot-1", '"calls"', '"tool"', "toolHistory"].filter(
-        (marker) => json.includes(marker),
-      );
+      return [
+        PRIVATE,
+        DISPLAY_ONLY,
+        "cat notes.txt",
+        "screenshot-1",
+        '"calls"',
+        '"tool"',
+        "toolHistory",
+        "toolUsage",
+      ].filter((marker) => json.includes(marker));
     };
 
     await runAsTenant(actor, async () => {
@@ -137,6 +148,12 @@ describePostgres("a reply's kept tool calls (PostgreSQL)", () => {
       // An ordinary read leaves the column out; only a read that asks for it gets it.
       const row = await prisma.message.findFirstOrThrow({ where: { runId: run.id } });
       expect(row).not.toHaveProperty("toolHistory");
+      expect(row).not.toHaveProperty("toolUsage");
+      await expect(readToolUsage(prisma, actor, threadId, row.id)).resolves.toEqual(toolUsage);
+      await expect(
+        readToolUsage(prisma, { ...actor, userId: "another-member" }, threadId, row.id),
+      ).resolves.toBeNull();
+      await expect(readToolUsage(prisma, actor, "another-thread", row.id)).resolves.toBeNull();
       expect(leaks(row)).toEqual([]);
       // The steps block keeps what the UI shows.
       expect((row.blocks as MessageBlock[])[0]).toEqual({
@@ -160,6 +177,7 @@ describePostgres("a reply's kept tool calls (PostgreSQL)", () => {
     );
     expect(theirs.find((message) => message.runId === run.id)?.toolHistory).toBeNull();
     expect(JSON.stringify(theirs)).not.toContain(PRIVATE);
+    expect(JSON.stringify(history)).not.toContain(DISPLAY_ONLY);
     const reply = history.find((message) => message.runId === run.id);
     expect(JSON.parse(reply!.toolHistory!)).toEqual({
       steps: [

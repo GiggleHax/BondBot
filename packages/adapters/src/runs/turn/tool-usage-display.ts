@@ -1,0 +1,66 @@
+import type { AgentToolCompletion } from "@rakazo/adapter-kit";
+import type { MessageBlock, ToolUsageCall, ToolUsageHistory } from "@rakazo/contracts";
+import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
+import { READ_TOOL_RESULT } from "../../runtime/context/tool-result-recovery.tool-definition.js";
+import type { ReplyState } from "../assembly/run-context.js";
+import { SECRET_TOOL, toolCompletionOutcome } from "./tool-completion-audit.js";
+import { bounded, keptToolArguments, keptToolResult } from "./tool-step-calls.js";
+
+const DISPLAY_TEXT_MAX = 4_000;
+
+export function displayToolCallArguments(
+  name: string,
+  args: unknown,
+  secrets: string[],
+): ToolUsageCall | undefined {
+  if (SECRET_TOOL.test(name) || name === READ_MEETING_TRANSCRIPT || name === READ_TOOL_RESULT)
+    return;
+  const text = keptToolArguments(args, secrets);
+  return text === undefined ? {} : { arguments: bounded(text, DISPLAY_TEXT_MAX, secrets) };
+}
+
+export function keepDisplayToolResult(
+  reply: Pick<ReplyState, "toolUsage">,
+  completion: AgentToolCompletion,
+  secrets: string[],
+) {
+  const call = reply.toolUsage?.get(completion.executionId);
+  if (!call || completion.paused) return;
+  const result = keptToolResult(completion, secrets, DISPLAY_TEXT_MAX);
+  const outcome = toolCompletionOutcome(completion);
+  reply.toolUsage?.set(completion.executionId, {
+    ...call,
+    ...(result === undefined ? {} : { result }),
+    ...(outcome === undefined ? {} : { outcome }),
+  });
+}
+
+export function toolUsageForReply(
+  blocks: readonly MessageBlock[],
+  calls: readonly Pick<ReplyState["toolCalls"][number], "label" | "executionId">[],
+  captured: ReadonlyMap<string, ToolUsageCall> | undefined,
+): ToolUsageHistory | undefined {
+  if (!captured?.size) return undefined;
+  const groups: ToolUsageHistory["groups"] = [];
+  let index = 0;
+  let any = false;
+  for (const block of blocks) {
+    if (block.kind !== "steps") continue;
+    const group: ToolUsageHistory["groups"][number] = [];
+    for (const step of block.steps) {
+      const span = calls.slice(index, index + step.count);
+      if (span.length !== step.count || span.some((call) => call.label !== step.label))
+        return undefined;
+      index += step.count;
+      group.push(
+        span.map(({ executionId }) => {
+          const call = captured.get(executionId) ?? null;
+          any ||= call !== null;
+          return call;
+        }),
+      );
+    }
+    groups.push(group);
+  }
+  return any && index === calls.length ? { groups } : undefined;
+}

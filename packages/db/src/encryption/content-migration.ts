@@ -167,6 +167,18 @@ const TABLES: TableSpec[] = [
       Prisma.sql`UPDATE messages SET "toolHistory" = ${row.toolHistory as string} WHERE id = ${id}`,
   },
   {
+    model: "Message",
+    delegate: "message",
+    columns: ["toolUsage"],
+    json: false,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT m.id, jsonb_build_array(m."toolUsage") AS values, t."spaceId", m."threadId" AS owner
+      FROM messages m JOIN threads t ON t.id = m."threadId"
+      WHERE m.id > ${cursor} AND m."toolUsage" IS NOT NULL ORDER BY m.id LIMIT ${limit}`,
+    writePlaintext: (id, row) =>
+      Prisma.sql`UPDATE messages SET "toolUsage" = ${row.toolUsage as string} WHERE id = ${id}`,
+  },
+  {
     model: "Event",
     delegate: "event",
     columns: ["payload"],
@@ -500,6 +512,9 @@ export async function contentEncryptionStatus(
     UNION ALL
     SELECT 'messages.toolHistory', count(*) FILTER (WHERE "toolHistory" IS NOT NULL),
       count(*) FILTER (WHERE "toolHistory" NOT LIKE 'rkz1:%') FROM messages
+    UNION ALL
+    SELECT 'messages.toolUsage', count(*) FILTER (WHERE "toolUsage" IS NOT NULL),
+      count(*) FILTER (WHERE "toolUsage" NOT LIKE 'rkz1:%') FROM messages
     UNION ALL
     SELECT 'events', count(*), count(*) FILTER (WHERE NOT CASE jsonb_typeof(payload)
       WHEN 'object' THEN jsonb_exists(payload, '$sealed')
