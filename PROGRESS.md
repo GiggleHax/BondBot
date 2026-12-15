@@ -83,3 +83,10 @@ Review follow-up: Withhold display arguments and results when recognizable cooki
 
 - Reproduced TS2345 in `@rakazo/testkit` on `main`. The exhaustive authorization fixture omitted `threads/toolUsage`, added in #86. Added it to the existing HTTP 401 matrix without changing production authorization or the exhaustiveness guard.
 - `pnpm --filter @rakazo/testkit check`, changed-file Biome, and `git diff --check` passed. The database-backed authorization run timed out locally; full lint and repository checks did not complete cleanly locally. CI still needs to run.
+
+## 2026-12-15 — Ad hoc signing for the manual macOS DMG
+
+- `mac.identity=null` skipped sealing the app bundle. The pinned electron-builder supports `-` as a fallback after keychain lookup, so the manual build signs the unpacked app explicitly with the locked `@electron/osx-sign` signer before making the DMG. Release signing and the main-only runner restriction are unchanged.
+- The manual workflow verifies the image checksum, logs SHA-256, mounts read-only, and checks that the mounted app is arm64 and passes strict/deep ad hoc signature verification before upload.
+- Built and verified `BondBot-0.35.0-arm64.dmg` on Apple Silicon using the workflow commands. Actionlint, Bash and Node syntax, changed-file Biome, a simulated gate rejection test, and `git diff --check` passed. The Linux repository check run reported 322 passes and the same three missing-dependency failures on the baseline and patch.
+- App launch and the main-only Actions run were not tested. No notarization or release publication.
