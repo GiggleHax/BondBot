@@ -65,6 +65,30 @@ it("shows a restart's step and progress only while one runs", async () => {
   );
 });
 
+// At the narrowest sidebar (256px) the strip has 214px inside, too little for four labelled buttons
+// (about 256px at their natural width), so they sit two by two until the strip has 20rem.
+it("lays the four buttons out so none can be pushed out of a narrow strip", async () => {
+  await render({ logMarker: true });
+  expect(host.querySelector('[data-testid="fleet-status-ticker"]')?.classList).toContain(
+    "@container",
+  );
+  const row = host.querySelector('[data-testid="fleet-ticker-actions"]');
+  expect([...(row?.classList ?? [])]).toEqual(
+    expect.arrayContaining(["grid", "grid-cols-2", "@min-[20rem]:grid-cols-4"]),
+  );
+  const buttons = [...(row?.querySelectorAll(":scope > button") ?? [])];
+  expect(buttons.map((button) => button.getAttribute("data-testid"))).toEqual([
+    "open-mission-control-btn",
+    "open-fleet-wall-btn",
+    "open-approvals-inbox-btn",
+    "open-computer-log-btn",
+  ]);
+  for (const button of buttons) {
+    expect(button.classList).toContain("min-w-0");
+    expect(button.querySelector("span")?.classList).toContain("truncate");
+  }
+});
+
 it("truncates a long computer name instead of widening the strip", async () => {
   await render({
     restarting: { name: "A".repeat(200), stepNumber: 1, totalSteps: 4, elapsedMs: 0 },
