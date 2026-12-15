@@ -63,6 +63,12 @@ body,
   animation-duration: 120ms;
   animation-timing-function: ease;
 }
+/* Changing the theme (lib/motion/theme-motion.ts). */
+.rk-theme-melting::view-transition-old(root),
+.rk-theme-melting::view-transition-new(root) {
+  animation-duration: 280ms;
+  animation-timing-function: ease-out;
+}
 ::view-transition-old(rk-space-main) {
   animation: rk-space-out 120ms ease both;
 }

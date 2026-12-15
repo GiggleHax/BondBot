@@ -12,6 +12,7 @@ import { PageLoading } from "../components/PageLoading";
 import { authClient } from "../lib/auth/auth";
 import { useScreenClipboard } from "../lib/computers/use-screen-clipboard";
 import { playBotCreateSounds } from "../lib/fx/bot-create-sounds";
+import { shrinkScreen } from "../lib/motion/screen-motion";
 import { PagesProvider, usePagesForChat } from "../lib/pages/pages";
 import { desktopBridge } from "../lib/platform/desktop";
 import { usePreloadRecoveryState } from "../lib/platform/preload-recovery";
@@ -299,7 +300,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   useBackLayer(multiviewOpen, () => multiviewOpenPreference.set(false), isMobileSidebar);
   // The chat list is the phone's home screen, so it is not a Back layer (see useMobileSidebar).
   useBackLayer(Boolean(panel), () => setPanel(null), isMobileSidebar);
-  useBackLayer(computerOpen, () => setComputerOpen(false), isMobileSidebar);
+  useBackLayer(computerOpen, () => shrinkScreen(() => setComputerOpen(false)), isMobileSidebar);
   useReportedUiLocale(rpc, bootstrapMe?.locale);
   useScreenClipboard();
   const dialogs = useShellDialogs();

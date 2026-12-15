@@ -233,6 +233,7 @@ function ComputerPreview({
       <div className="relative rounded-xl">
         <div
           data-testid="computer-preview"
+          data-screen-preview=""
           data-state={
             computer?.state === "running" && !runsOnUserMachine(computer) ? "running" : undefined
           }

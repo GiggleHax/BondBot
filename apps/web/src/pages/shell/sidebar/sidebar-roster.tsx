@@ -40,6 +40,8 @@ import {
 } from "../../../lib/chat/roster-status";
 import { useExternalFileDrag } from "../../../lib/composer/use-external-file-drag";
 import { ASLEEP_AVATAR_CLASS, ASLEEP_LABEL, isBotAsleep } from "../../../lib/computers/bot-asleep";
+import { glideHighlight } from "../../../lib/motion/highlight-motion";
+import { useOnChange } from "../../../lib/motion/use-motion";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
 import type { ChatMenuState } from "../chat/chat-context-menu";
@@ -51,8 +53,10 @@ import type { ComputerVpnController } from "../use-computer-vpn";
 import { isBotVpnBroken } from "../use-computer-vpn";
 import type { sidebarGroupsForSpaces } from "./space-sidebar";
 import { StopAllButton } from "./stop-all-button";
-import { UnreadBadge } from "./unread-badge";
+import { PreviewLine, UnreadBadge } from "./unread-badge";
 import type { BulkBotSelection } from "./use-bulk-bot-selection";
+
+const rosterRowKey = (kind: "bot" | "group", id: string) => `${kind}:${id}`;
 
 export function SidebarRoster({
   sidebarGroups,
@@ -124,6 +128,17 @@ export function SidebarRoster({
   mini?: boolean;
 }) {
   useRedrawAtMidnight();
+  // Several open Multiview tiles are all highlighted, and a highlight cannot glide to two places.
+  const openBotId = !inGroup && selectedBotIds.size === 1 ? [...selectedBotIds][0] : undefined;
+  const openRow =
+    inGroup && activeGroup
+      ? rosterRowKey("group", activeGroup.id)
+      : openBotId
+        ? rosterRowKey("bot", openBotId)
+        : null;
+  useOnChange(openRow, (was) => {
+    if (was && openRow) glideHighlight(was, openRow);
+  });
   const [fileDropKey, setFileDropKey] = useState<string | null>(null);
   const fileDropKeyRef = useRef<string | null>(null);
   const updateFileDropKey = useCallback((next: string | null) => {
@@ -374,6 +389,7 @@ export function SidebarRoster({
                     data-roster-bot-id={item.kind === "bot" ? item.chat.id : undefined}
                     data-roster-group-row={item.kind === "group" ? item.chat.id : undefined}
                     data-roster-bulk-selected={bulkSelected ? "true" : undefined}
+                    data-roster-row={rosterRowKey(item.kind, item.chat.id)}
                     data-roster-unread={item.chat.unread ? "true" : undefined}
                     data-roster-error={rowError && (compact || mini || tiles) ? "true" : undefined}
                     aria-current={selected ? "page" : undefined}
@@ -526,19 +542,18 @@ export function SidebarRoster({
                             {compactStatusLabel}
                           </span>
                         ) : null}
+                        <UnreadBadge
+                          unread={item.chat.unread}
+                          count={item.chat.unreadCount}
+                          className="absolute -end-1 -top-0.5 ring-2 ring-sidebar"
+                        />
                         {item.chat.unread ? (
-                          <>
-                            <UnreadBadge
-                              count={item.chat.unreadCount}
-                              className="absolute -end-1 -top-0.5 ring-2 ring-sidebar"
-                            />
-                            <span
-                              id={`roster-unread-${item.kind}-${item.chat.id}`}
-                              className="sr-only"
-                            >
-                              <Trans> (unread)</Trans>
-                            </span>
-                          </>
+                          <span
+                            id={`roster-unread-${item.kind}-${item.chat.id}`}
+                            className="sr-only"
+                          >
+                            <Trans> (unread)</Trans>
+                          </span>
                         ) : null}
                       </span>
                     ) : (
@@ -602,8 +617,11 @@ export function SidebarRoster({
                                 {formatRosterTime(item.chat.updatedAt)}
                               </span>
                             ) : null}
-                            {item.chat.unread && compact ? (
-                              <UnreadBadge count={item.chat.unreadCount} />
+                            {compact ? (
+                              <UnreadBadge
+                                unread={item.chat.unread}
+                                count={item.chat.unreadCount}
+                              />
                             ) : null}
                           </div>
                         </div>
@@ -632,7 +650,8 @@ export function SidebarRoster({
                           ) : null
                         ) : (
                           <div className="mt-1 flex items-center gap-2">
-                            <div
+                            <PreviewLine
+                              arrived={item.chat.unread ? (item.chat.unreadCount ?? 0) : 0}
                               dir="auto"
                               data-roster-preview={
                                 !workStatusLabel && !vpnBroken ? "true" : undefined
@@ -655,10 +674,8 @@ export function SidebarRoster({
                                   ? "VPN stopped working"
                                   : "VPN dropped"
                                 : rosterLine}
-                            </div>
-                            {item.chat.unread ? (
-                              <UnreadBadge count={item.chat.unreadCount} />
-                            ) : null}
+                            </PreviewLine>
+                            <UnreadBadge unread={item.chat.unread} count={item.chat.unreadCount} />
                           </div>
                         )}
                       </div>

@@ -253,13 +253,14 @@ export function ShellSidebar({
         )}
         <div
           ref={scrollRef}
+          data-roster-list=""
           onScroll={resetFadeWhenUnscrollable}
           onPointerDown={
             bulk && !mini && !showSpaceSearch
               ? (event) => bulk.handleContainerPointerDown(event, event.currentTarget)
               : undefined
           }
-          className={`rk-scroll scroll-fade-y scroll-fade-12 relative flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pb-2.5 ${
+          className={`rk-scroll scroll-fade-y scroll-fade-12 relative isolate flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pb-2.5 ${
             bulk?.marqueeRect ? "select-none" : ""
           }`}
         >

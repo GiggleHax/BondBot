@@ -1,5 +1,6 @@
 // Local addition (BondBot, 2026-11-21): the live screen docked above the chat, with a draggable
 // divider, a full screen view and a way to close it. Phone only until 2026-11-28, now every width.
+
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { Bot, ComputerReleaseReason, ComputerStatus } from "@rakazo/contracts";
 import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
@@ -8,10 +9,11 @@ import { Button } from "@rakazo/ui-web";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { Maximize2, MessageSquare, RefreshCw, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ScreenFpsBadge, useScreenFps } from "../../components/computers/ScreenFpsBadge";
 import { ScreenBackdrop } from "../../components/screen-backdrop/ScreenBackdrop";
 import { screenFrames, screenIframeSandbox } from "../../lib/computers/computer-screen";
+import { growScreen, rememberPreview, shrinkScreen } from "../../lib/motion/screen-motion";
 import {
   clampDockHeight,
   defaultDockHeight,
@@ -99,7 +101,12 @@ export function DockedScreen({
   useTimeout(() => setRefreshing(false), refreshing ? 6000 : null);
   const drag = useRef<{ startY: number; startHeight: number } | null>(null);
   // The Back gesture leaves full screen first.
-  useBackLayer(full, () => setFull(false));
+  const leaveFull = () => shrinkScreen(() => setFull(false));
+  useBackLayer(full, leaveFull);
+  const fullScreen = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (full) growScreen(fullScreen.current);
+  }, [full]);
   const height = clampDockHeight(chosen || defaultDockHeight(viewport, phone), viewport);
   // The newest height, so letting go saves what the last drag step set even before it has rendered.
   const latest = useRef(height);
@@ -373,7 +380,7 @@ export function DockedScreen({
   }, [bot.id, full, showing, controlling, applyZoom]);
 
   useEventListener(full ? window : null, "keydown", (event) => {
-    if (event.key === "Escape") setFull(false);
+    if (event.key === "Escape") leaveFull();
   });
 
   const { fps, ref: trackedFrameRef } = useScreenFps({
@@ -544,21 +551,27 @@ export function DockedScreen({
   if (full) {
     return (
       <div
+        ref={fullScreen}
         data-testid="docked-screen"
-        className="fixed inset-0 z-[80] flex flex-col bg-background"
+        data-screen-full=""
+        className="fixed inset-0 z-[80] flex flex-col"
         style={{
           paddingTop: "env(safe-area-inset-top)",
           paddingBottom: "env(safe-area-inset-bottom)",
         }}
       >
-        <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+        <div data-screen-backdrop="" className="absolute inset-0 -z-10 bg-background" />
+        <div
+          data-screen-bar=""
+          className="flex items-center justify-between gap-2 border-b border-border px-3 py-2"
+        >
           <div className="flex min-w-0 items-center gap-2">
             <Button
               type="button"
               variant="secondary"
               size="sm"
               data-testid="docked-screen-chat"
-              onClick={() => setFull(false)}
+              onClick={leaveFull}
             >
               <MessageSquare className="size-4" aria-hidden="true" />
               Chat
@@ -594,6 +607,7 @@ export function DockedScreen({
           ref={attachView}
           data-testid="docked-screen-view"
           data-full=""
+          data-screen-box=""
           data-control-ring={controlling ? "" : undefined}
           onPointerDown={onZoomDown}
           onPointerMove={onZoomMove}
@@ -620,6 +634,7 @@ export function DockedScreen({
         <div
           ref={attachView}
           data-testid="docked-screen-view"
+          data-screen-preview=""
           onPointerDown={onZoomDown}
           onPointerMove={onZoomMove}
           onPointerUp={onZoomUp}
@@ -676,6 +691,7 @@ export function DockedScreen({
             data-testid="docked-screen-full"
             onClick={() => {
               if (!phone && onOpenFullWindow) return onOpenFullWindow();
+              rememberPreview();
               setFull(true);
               requestControl();
             }}

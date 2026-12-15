@@ -73,7 +73,7 @@
   "apps/web/src/pages/shell/multiview/MultiviewMiniChat.tsx": 1,
   "apps/web/src/pages/shell/multiview/MultiviewTile.tsx": 3,
   "apps/web/src/pages/shell/sidebar/sidebar-footer.tsx": 1,
-  "apps/web/src/pages/shell/sidebar/sidebar-roster.tsx": 3,
+  "apps/web/src/pages/shell/sidebar/sidebar-roster.tsx": 2,
   "apps/web/src/pages/shell/sidebar/stop-all-button.tsx": 1,
   "apps/web/src/pages/shell/timezone-prompt.tsx": 1,
   "apps/web/src/pages/space/Artifacts.tsx": 1,

@@ -6,6 +6,7 @@ import { IncomingCall } from "../../components/call/IncomingCall";
 import { useComputerUpdateWatch } from "../../components/computers/use-computer-update-watch";
 import { PageViewHost } from "../../components/pages/PageViewHost";
 import { GlobalVpnSwitchPrompts } from "../../components/vpn/VpnSwitchPromptBanner";
+import { shrinkScreen } from "../../lib/motion/screen-motion";
 import { desktopBridge } from "../../lib/platform/desktop";
 import type { SpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
@@ -304,7 +305,7 @@ export function ShellModalsHost({
           onTakeControl={() => void openComputer(computerBot.id, true)}
           onStart={() => void openComputer(computerBot.id)}
           onRefreshTeaching={refreshActiveTeaching}
-          onClose={() => setComputerOpen(false)}
+          onClose={() => shrinkScreen(() => setComputerOpen(false))}
         />
       ) : null}
     </>

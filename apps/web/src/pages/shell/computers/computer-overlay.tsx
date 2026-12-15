@@ -6,6 +6,7 @@ import { computerLabel } from "@rakazo/i18n/computer-usage";
 import { BotAvatar, Button } from "@rakazo/ui-web";
 import { Loader2, RotateCcw, X } from "lucide-react";
 import type { ReactNode } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { SaveScreenshotButton } from "../../../components/computers/SaveScreenshotButton";
 import { ScreenFpsBadge, useScreenFps } from "../../../components/computers/ScreenFpsBadge";
 import { ScreenBackdrop } from "../../../components/screen-backdrop/ScreenBackdrop";
@@ -17,6 +18,7 @@ import {
 } from "../../../components/teach/TeachRecordingChrome";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { screenFrames, screenIframeSandbox } from "../../../lib/computers/computer-screen";
+import { growScreen } from "../../../lib/motion/screen-motion";
 import {
   DARWIN_WINDOW_CONTROLS_WIDTH_PX,
   desktopBridge,
@@ -108,11 +110,14 @@ export function ComputerOverlay({
     screenUrl: embeddedScreenUrl,
     externalRef: screenFrameRef,
   });
+  const screen = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => growScreen(screen.current), []);
   return (
-    <div className="fixed inset-0 z-30 animate-in bg-background fade-in-0 duration-150 motion-reduce:animate-none">
+    <div ref={screen} data-screen-full="" className="fixed inset-0 z-30">
+      <div data-screen-backdrop="" className="absolute inset-0 bg-background" />
       <div
         data-testid="computer-viewport"
-        className="fixed inset-x-0 top-0 flex flex-col bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"
+        className="fixed inset-x-0 top-0 flex flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"
         style={{
           height: computerViewport ? `${computerViewport.height}px` : "100dvh",
           top: computerViewport ? `${computerViewport.offsetTop}px` : undefined,
@@ -120,6 +125,7 @@ export function ComputerOverlay({
       >
         <div
           data-testid="computer-chrome"
+          data-screen-bar=""
           className="app-no-drag flex items-center justify-between gap-4 border-b border-sidebar-border px-[18px] py-3.5"
           style={
             windowChromeKind(desktopBridge()) === "darwin"
@@ -278,6 +284,7 @@ export function ComputerOverlay({
           </div>
         ) : null}
         <div
+          data-screen-box=""
           data-testid={
             !recordingSkill && hasControl && showingScreen
               ? "computer-overlay-control-ring"

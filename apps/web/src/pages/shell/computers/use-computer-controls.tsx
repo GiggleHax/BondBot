@@ -24,6 +24,7 @@ import { ComputerMaintenanceActions } from "../../../components/computers/Comput
 import { computersAreUnavailable } from "../../../components/computers/ComputersUnavailableHint";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { bootComputerOnce, embeddableScreenUrl } from "../../../lib/computers/computer-screen";
+import { rememberPreview, shrinkScreen } from "../../../lib/motion/screen-motion";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import {
   computerBusyWithRun,
@@ -380,7 +381,7 @@ export function useComputerControls({
       event.keyCode !== 229
     ) {
       event.preventDefault();
-      setComputerOpen(false);
+      shrinkScreen(() => setComputerOpen(false));
     }
   });
 
@@ -471,6 +472,7 @@ export function useComputerControls({
     const bootInFlight = bootsInFlight.current.has(id) || targetComputer?.state === "booting";
     // The docked screen wakes the computer where it is, without opening the full window.
     if (!inPlace) {
+      rememberPreview();
       setComputerOpen(true);
       computerOpenRef.current = true;
       computerVisible.current = true;
