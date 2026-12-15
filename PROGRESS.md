@@ -90,3 +90,13 @@ Review follow-up: Withhold display arguments and results when recognizable cooki
 - The job only runs on pull requests (it needs the PR-only `changes` job), so there is no push case. Editing `ci.yml` sets `native=true`, so this PR exercises the self-hosted leg.
 - Verified: actionlint reports no new findings (the same three existing `concurrency.queue` findings as main) and `git diff --check` passes. The self-hosted run result is on the PR.
 - Released as BondBot v0.35.1 / API 1.37.1 (patch bump plus changelog entry, committed with `[ci skip]`).
+## 2026-12-15 — Ad hoc signing for the manual macOS DMG
+
+- `mac.identity=null` skipped sealing the app bundle. The pinned electron-builder supports `-` as a fallback after keychain lookup, so the manual build signs the unpacked app explicitly with the locked `@electron/osx-sign` signer before making the DMG. Release signing and the main-only runner restriction are unchanged.
+- The manual workflow verifies the image checksum, logs SHA-256, mounts read-only, and checks that the mounted app is arm64 and passes strict/deep ad hoc signature verification before upload.
+- Built and verified `BondBot-0.35.0-arm64.dmg` on Apple Silicon using the workflow commands. Actionlint, Bash and Node syntax, changed-file Biome, a simulated gate rejection test, and `git diff --check` passed. The Linux repository check run reported 322 passes and the same three missing-dependency failures on the baseline and patch.
+- App launch and the main-only Actions run were not tested. No notarization or release publication.
+## 2026-12-15 — Format expanded tool-call JSON
+
+- Display JSON objects and arrays in the existing Work Timeline Arguments and Result blocks with two-space indentation. Plain text and incomplete JSON keep their original display. No changes to the live command path, stored data or access controls.
+- The regression reproduced the compact display before the change. All 14 Work Timeline tests, changed-file Biome, and `git diff --check` passed. Full lint and repository checks timed out locally; browser E2E was left to CI.
