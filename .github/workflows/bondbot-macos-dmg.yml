@@ -1,4 +1,4 @@
-name: BondBot Unsigned macOS DMG
+name: BondBot Ad Hoc macOS DMG
 
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   build:
-    name: Build unsigned macOS DMG
+    name: Build ad hoc macOS DMG
     # This public repo must not run PR code on the self-hosted Mac.
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, macOS]
@@ -24,22 +24,51 @@ jobs:
         run: |
           pnpm --filter @rakazo/web build
           pnpm --filter @rakazo/desktop build
-      - name: Package and verify unsigned DMG
+      - name: Package and verify ad hoc DMG
+        shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           CSC_LINK: ""
           CSC_KEY_PASSWORD: ""
           CSC_NAME: ""
         run: |
+          pnpm --filter @rakazo/desktop exec electron-builder --mac --arm64 --dir --publish never \
+            -c.mac.identity=null -c.mac.notarize=false
+          pnpm --filter @rakazo/desktop exec node scripts/sign-macos-ad-hoc.mjs out/mac-arm64/BondBot.app
           pnpm --filter @rakazo/desktop exec electron-builder --mac dmg --arm64 --publish never \
-            -c.mac.identity=null -c.mac.notarize=false -c.dmg.sign=false
+            --prepackaged out/mac-arm64/BondBot.app -c.mac.identity=null -c.mac.notarize=false -c.dmg.sign=false
+
+          shopt -s nullglob
           images=(apps/desktop/out/*.dmg)
           test "${#images[@]}" -eq 1
           test -s "${images[0]}"
           hdiutil verify "${images[0]}"
+          shasum -a 256 "${images[0]}"
+
+          mount=$(mktemp -d)
+          mounted=false
+          cleanup() {
+            if "$mounted"; then
+              hdiutil detach "$mount" -quiet || return 1
+            fi
+            rmdir "$mount"
+          }
+          trap cleanup EXIT
+          hdiutil attach "${images[0]}" -readonly -nobrowse -mountpoint "$mount"
+          mounted=true
+
+          app="$mount/BondBot.app"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          archs=$(lipo -archs "$app/Contents/MacOS/$executable")
+          echo "App architecture: $archs"
+          test "$archs" = arm64
+          codesign --verify --deep --strict --verbose=2 "$app"
+          signature=$(codesign --display --verbose=2 "$app" 2>&1)
+          printf '%s\n' "$signature"
+          grep -Fxq 'Signature=adhoc' <<< "$signature"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: bondbot-unsigned-macos-dmg
+          name: bondbot-ad-hoc-macos-dmg
           path: apps/desktop/out/*.dmg
           if-no-files-found: error
           retention-days: 7
