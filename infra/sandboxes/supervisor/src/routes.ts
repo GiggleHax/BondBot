@@ -66,6 +66,7 @@ import {
   supervisorToken,
 } from "./context.js";
 import { computerEgressMode, computerEgressReport, ensureComputerEgress } from "./egress.js";
+import { EgressNotEnforced } from "./egress-probe.js";
 import { applyContainerActions, observeContainer, runContainerCommand } from "./exec.js";
 import { registerFileRoutes } from "./file-routes.js";
 import { assertComputerHomeWritable } from "./home-ownership.js";
@@ -455,7 +456,14 @@ app.post("/computers", async (c) => {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     logRequestFailure(error);
-    return c.json({ error: message }, 500);
+    // `code` comes first: the API reads only the start of an error body.
+    return c.json(
+      {
+        ...(error instanceof EgressNotEnforced ? { code: "SANDBOX_EGRESS_NOT_ENFORCED" } : {}),
+        error: message,
+      },
+      500,
+    );
   }
 });
 

@@ -21,6 +21,7 @@ import type {
 import {
   INVALID_BROWSER_REQUEST,
   SandboxDamagedError,
+  SandboxEgressNotEnforcedError,
   SandboxFileTooLargeError,
   SandboxRequestRejectedError,
   SandboxUnavailableError,
@@ -218,6 +219,10 @@ export class DockerSandboxProvider implements SandboxProvider {
       const limitError = detail.match(/Computer limit reached for space \(max: \d+\)/i)?.[0];
       if (res.status === 429 && limitError) {
         throw new Error(limitError);
+      }
+      // The supervisor puts `code` first, so it survives the 200-character cut of `detail`.
+      if (detail.startsWith('{"code":"SANDBOX_EGRESS_NOT_ENFORCED"')) {
+        throw new SandboxEgressNotEnforcedError();
       }
       throw new Error(`sandbox provision failed: ${res.status} ${detail}`.trim());
     }
