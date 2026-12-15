@@ -238,6 +238,15 @@ export const MessageView = memo(function MessageView({
         block.kind === "reasoning",
     );
   const isLive = message.id.startsWith("progress:");
+  const usageForBlock = (block: Extract<MessageBlock, { kind: "steps" }>) => {
+    if (isLive || !message.runId) return undefined;
+    const group = message.blocks.filter((candidate) => candidate.kind === "steps").indexOf(block);
+    if (group === -1) return undefined;
+    return async () => {
+      const usage = await rpc.threads.toolUsage({ ...artifactTarget, messageId: message.id });
+      return usage?.groups[group] ?? null;
+    };
+  };
   const quoteMessageId = message.id.includes(":") ? undefined : message.id;
 
   // Only what is drawn names the mentioned bots; copy, quote, and speech keep the original text.
@@ -399,7 +408,7 @@ export const MessageView = memo(function MessageView({
         <>
           {messageContext}
           <div className="relative">
-            <ToolOnlyNarration blocks={visibleBlocks} live={isLive} />
+            <ToolOnlyNarration blocks={visibleBlocks} live={isLive} usageForBlock={usageForBlock} />
             {hoverActions}
           </div>
         </>
@@ -424,6 +433,7 @@ export const MessageView = memo(function MessageView({
                       durationMs={block.durationMs}
                       steps={block.steps}
                       timing={stepsBlockTiming(block, isLive)}
+                      loadUsage={usageForBlock(block)}
                     />
                   );
                 }
@@ -472,6 +482,7 @@ export const MessageView = memo(function MessageView({
                 steps={block.steps}
                 durationMs={block.durationMs}
                 timing={stepsBlockTiming(block, isLive)}
+                loadUsage={usageForBlock(block)}
               />
             );
           }

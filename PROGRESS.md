@@ -59,3 +59,11 @@
 - Fixed the four skill-pack ratchets with scoped `useSave`, shared headings, separate mobile metadata, and library tests that run without native module mocks. Removed the now-unused mobile mock allowance.
 - Updated the image publication workflow test to require retained queued builds while validation jobs still replace waiting runs. The production workflow was not changed.
 - `pnpm checks` (327), targeted Vitest (35), `pnpm lint`, mobile typecheck, and `git diff --check` passed. Web typecheck reproduced all 59 diagnostics from clean main with the same dependency cache. The full Vitest run and native/browser smoke were not run.
+
+### 2026-12-15 — Expand tool usage history
+
+Added per-tool disclosure and a group Expand all control. A separate protected message field retains redacted call details without changing model replay. The owner-scoped reader leaves details out of snapshots and live events. Passed 22 focused tests, 327 repository checks, changed-file Biome, and web and adapter typechecks. The API typecheck was killed locally; the PostgreSQL privacy regression and browser suite await CI.
+
+Re-redact displayed arguments and results at finalization against secrets learned later in the turn. All three capture tests passed with the new regression.
+
+Review follow-up: Withhold display arguments and results when recognizable cookie or authentication headers are present, suppressing marked results before the display size limit. Model replay is unchanged. Exercised the authenticated tool-usage RPC through its router on PostgreSQL 18.7 using the runtime role: the run owner receives saved details, and a second Space member can read the reply but not those details. The five privacy regressions failed before the fix; 45 focused tests, the PostgreSQL test, 327 repository checks, the adapters typecheck, changed-file Biome and `git diff --check` passed.
