@@ -8,6 +8,7 @@ import type {
   SandboxStopDetail,
 } from "@rakazo/adapter-kit";
 import { isSandboxProviderOutage } from "@rakazo/adapter-kit";
+import type { COMPUTER_STOP_REASONS } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, stoppedComputer, truncatePlainText } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
@@ -16,12 +17,13 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withTransactionRetry,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { activeCodingAgent } from "../cloud-agents/coding-agent-activity.js";
 import { automated } from "../messaging/automated-messages.prompt.js";
 import { notificationIdentity } from "../notifications/notification-identity.js";
 import { publishChatAlert } from "../runs/lifecycle/run-notifications.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
+import { recordComputerEvent } from "./computer-events.js";
 import type { probeBackgroundWork } from "./computer-idle.js";
 import { postComputerNote } from "./computer-notes.js";
 import { announceComputerStatus } from "./computer-status-events.js";
@@ -34,6 +36,8 @@ const RECONCILE_BATCH_SIZE = 50;
 const RECONCILE_IDLE_PROBE_WINDOW_MS = 10 * 60_000;
 const NOTIFICATION_BODY_MAX_CHARS = 180;
 const RESUME_QUEUED_DELAY_WHEN_BUSY_MS = 5_000;
+
+type ComputerStopReason = (typeof COMPUTER_STOP_REASONS)[number];
 
 const REMOTE_SANDBOX_KINDS = sandboxKindsWhere((capabilities) => !capabilities.runsOnUserMachine);
 
@@ -435,6 +439,37 @@ async function claimAndWakeWorkItem(
   return { woken: true };
 }
 
+const STOP_REASONS: Record<string, ComputerStopReason> = {
+  container_not_found: "container_missing",
+  auto_recovery: "unresponsive",
+  restarted_in_place: "restarted",
+};
+
+function stopReason(detail?: SandboxStopDetail | null): ComputerStopReason {
+  return (detail?.error && STOP_REASONS[detail.error]) || "unknown";
+}
+
+/** Logs a stop nobody asked for. A redelivery of the same stop logs nothing new. */
+export async function recordComputerStop(
+  deps: { prisma: PrismaClient; events?: Pick<ThreadEvents, "publishSpaceChange"> },
+  computer: Pick<RestartComputerRecord, "id" | "spaceId" | "memberBotId">,
+  occurredAt: Date,
+  reason: ComputerStopReason,
+): Promise<void> {
+  await recordComputerEvent(deps.prisma, {
+    computerId: computer.id,
+    spaceId: computer.spaceId,
+    botId: computer.memberBotId ?? null,
+    operationId: `stop:${computer.id}:${occurredAt.getTime()}`,
+    kind: "stopped",
+    reason,
+  });
+  await bestEffort(
+    "announce a computer stop",
+    deps.events?.publishSpaceChange?.(computer.spaceId, "computerUpdates"),
+  );
+}
+
 /**
  * Records an unexpected computer restart or stop, posts a visible thread notice and banner update,
  * alerts the user, and wakes any bot whose background work was interrupted on that computer.
@@ -476,6 +511,10 @@ export async function handleUnexpectedComputerRestart(
       restartDismissedAt: null,
     },
   });
+  // The idle stop logs a computer it stopped at its active limit itself.
+  if (options.stopDetail?.error !== "active_limit") {
+    await recordComputerStop(deps, computer, occurredAt, stopReason(options.stopDetail));
+  }
 
   const suppressSet = new Set(options.suppressWakeBotIds ?? []);
   const wakeAllowed = options.wakeInterruptedBots !== false;

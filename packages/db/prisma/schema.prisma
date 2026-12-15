@@ -992,6 +992,7 @@ model Space {
   invites                     SpaceInvite[]
   bots                        Bot[]
   vpnSwitchPrompts            VpnSwitchPrompt[]
+  computerEvents              ComputerEvent[]
   computerBackgroundWork      ComputerBackgroundWork[]
   botSections                 BotSection[]
   botDeletions                BotDeletion[]
@@ -2519,6 +2520,28 @@ model ComputerUpdate {
   @@map("computer_updates")
 }
 
+/// One thing that happened to a computer: an update, recovery or boot step, or an unexpected stop.
+model ComputerEvent {
+  id          String   @id @default(cuid())
+  computerId  String
+  computer    Computer @relation(fields: [computerId], references: [id], onDelete: Cascade)
+  spaceId     String
+  space       Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  botId       String?
+  operationId String
+  kind        String
+  action      String?
+  /// Empty when the event has no stage, so the unique key still dedupes (nulls are distinct).
+  stage       String   @default("")
+  reason      String?
+  at          DateTime @default(now())
+
+  @@unique([operationId, kind, stage])
+  @@index([spaceId, at])
+  @@index([at])
+  @@map("computer_events")
+}
+
 model Computer {
   screenGeneration Int @default(0)
   id                      String                   @id @default(cuid())
@@ -2589,6 +2612,7 @@ model Computer {
   executionLeases         ComputerExecutionLease[]
   maintenanceId           String?
   updates                 ComputerUpdate[]
+  events                  ComputerEvent[]
   homeDeletionNotice      HomeDeletionNotice?
   homeVersions            ComputerHomeVersion[]
   vpnSwitchPrompts        VpnSwitchPrompt[]

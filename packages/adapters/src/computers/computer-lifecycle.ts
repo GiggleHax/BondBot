@@ -51,6 +51,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { resolveAgentHomePath } from "../storage/home.js";
 import { ObjectAgentHomeStore, unwrapObjectAgentHomeStore } from "../storage/home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
+import { failureReason, recordComputerEvent } from "./computer-events.js";
 import { handleUnexpectedComputerRestart } from "./computer-restart.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import {
@@ -814,6 +815,7 @@ export async function provisionComputer(
         : undefined;
     const parked = damaged && !rollbackError;
     let released = false;
+    let failureStored = false;
     try {
       await deps.prisma.$transaction(async (tx) => {
         const recorded = await tx.computer.updateMany({
@@ -846,7 +848,8 @@ export async function provisionComputer(
             ...(parked ? RELEASED_CONTROL : {}),
           },
         });
-        released = parked && recorded.count === 1;
+        failureStored = recorded.count === 1;
+        released = parked && failureStored;
         // Stored, so its record goes too. One this write did not store keeps its record.
         if (kept && recorded.count === 1)
           await deps.jobs.cancelIn(tx, machineCleanupJobKey(kept.kind, kept.providerRef));
@@ -855,6 +858,23 @@ export async function provisionComputer(
       throw new AggregateError(
         [error, ...(rollbackError ? [rollbackError] : []), recordError],
         "Computer provisioning failed and its failure could not be recorded",
+      );
+    }
+    // A failure under an update or recovery is that operation's own failure, logged there. A start
+    // that lost the computer to another one has nothing of its own to log.
+    if (failureStored && !existing.maintenanceId) {
+      await recordComputerEvent(deps.prisma, {
+        computerId,
+        spaceId: existing.spaceId,
+        botId: context.botId ?? null,
+        operationId: `boot:${computerId}:${claimStamp.getTime()}`,
+        kind: "failed",
+        action: "boot",
+        reason: failureReason(error),
+      });
+      await bestEffort(
+        "announce a failed computer start",
+        deps.events?.publishSpaceChange?.(existing.spaceId, "computerUpdates"),
       );
     }
     if (released)

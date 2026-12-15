@@ -19,6 +19,8 @@ import {
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { draftRecordingsOfLeaseInTransaction, runsOnComputer, spaceTakesWork } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import type { NewComputerEvent } from "./computer-events.js";
+import { failureReason, pruneComputerEvents, recordComputerEvent } from "./computer-events.js";
 import { announceUnsavedHome, scheduleComputerSleep } from "./computer-idle.js";
 import {
   ComputerBusyError,
@@ -38,6 +40,7 @@ const STALE_MS = 10 * 60_000;
 // Far longer than any provider call should run. Past it, reconciliation assumes an
 // interrupted worker's provider calls have ended.
 const ABANDONED_MS = 60 * 60_000;
+const EVENT_RETENTION_MS = 30 * 24 * 60 * 60_000;
 // reserving: claimed, provider release not started. revoking: call not returned.
 // revoked: provider release returned, lease write still missing.
 const UNCONFIRMED_HANDBACK_STATUSES = ["reserving", "revoking"] as const;
@@ -81,26 +84,41 @@ export async function hasComputerRepairConflict(
   return conflict !== null;
 }
 
+type DisplayedComputer = {
+  scope: string;
+  bots: { id: string; name: string }[];
+  memberBot?: { id: string; name: string } | null;
+};
+
+function computerBots(computer: DisplayedComputer) {
+  return computer.memberBot ? [computer.memberBot] : computer.bots;
+}
+
+/** The name and mode a computer shows under; no bot id means the computer's first bot. */
+export function computerDisplay(
+  computer: DisplayedComputer,
+  botId: string | null,
+): { name: string; mode: "team" | "dedicated" } {
+  const bots = computerBots(computer);
+  const bot = botId === null ? bots[0] : bots.find((candidate) => candidate.id === botId);
+  return { name: bot?.name ?? "", mode: computer.scope === "team" ? "team" : "dedicated" };
+}
+
 export function computerUpdateView(row: {
   action: string;
   id: string;
   botId: string;
   status: string;
   stage: string;
-  computer: {
-    scope: string;
-    bots: { id: string; name: string }[];
-    memberBot?: { id: string; name: string } | null;
-  };
+  computer: DisplayedComputer;
 }): ComputerUpdate {
-  const bots = row.computer.memberBot ? [row.computer.memberBot] : row.computer.bots;
+  const bots = computerBots(row.computer);
   return ComputerUpdateSchema.parse({
     canReleaseReservation: false,
     action: row.action,
     id: row.id,
     botId: bots.some((bot) => bot.id === row.botId) ? row.botId : (bots[0]?.id ?? row.botId),
-    name: bots.find((bot) => bot.id === row.botId)?.name ?? "",
-    mode: row.computer.scope === "team" ? "team" : "dedicated",
+    ...computerDisplay(row.computer, row.botId),
     status: row.status,
     stage: row.stage,
   });
@@ -566,9 +584,22 @@ async function recordTakeoverHandback(
 export async function performComputerUpdate(deps: Deps, updateId: string) {
   const target = await deps.prisma.computerUpdate.findUnique({
     where: { id: updateId },
-    select: { computer: { select: { spaceId: true } } },
+    select: {
+      computerId: true,
+      botId: true,
+      action: true,
+      computer: { select: { spaceId: true } },
+    },
   });
   if (!target) return;
+  const log = (event: Pick<NewComputerEvent, "kind" | "action" | "stage" | "reason">) =>
+    recordComputerEvent(deps.prisma, {
+      computerId: target.computerId,
+      spaceId: target.computer.spaceId,
+      botId: target.botId,
+      operationId: updateId,
+      ...event,
+    });
   // A Space being deleted gets no maintenance; its computers go with it. Its lock comes before
   // the update row, so a claim committing meanwhile is seen.
   const claimed = await deps.prisma.$transaction(async (tx) =>
@@ -582,11 +613,15 @@ export async function performComputerUpdate(deps: Deps, updateId: string) {
   if (claimed.count !== 1) return; // Never replay a destructive operation on job redelivery.
   const announce = () =>
     deps.events.publishSpaceChange?.(target.computer.spaceId, "computerUpdates");
+  // A run of an update sent back to the queue logs the same rows again, which the log keeps once.
+  await log({ kind: "started", action: target.action === "recover" ? "recover" : "update" });
+  await log({ kind: "stage_entered", stage: "preparing" });
   await announce();
   const update = await deps.prisma.computerUpdate.findUniqueOrThrow({
     where: { id: updateId },
     include: { computer: true },
   });
+  let stage = update.stage as ComputerUpdate["stage"];
   const controller = new AbortController();
   const heartbeat = setInterval(() => {
     void deps.prisma.computerUpdate
@@ -615,17 +650,21 @@ export async function performComputerUpdate(deps: Deps, updateId: string) {
         signal: controller.signal,
       },
       "none",
-      async (stage) => {
+      async (next) => {
         controller.signal.throwIfAborted();
+        const shown = update.action === "recover" && next === "saving" ? "preparing" : next;
         const result = await deps.prisma.computerUpdate.updateMany({
           where: { id: updateId, status: "running" },
-          data: { stage: update.action === "recover" && stage === "saving" ? "preparing" : stage },
+          data: { stage: shown },
         });
         if (result.count !== 1) throw new Error("Computer update interrupted");
+        if (shown !== stage) await log({ kind: "stage_entered", stage: shown });
+        stage = shown;
         await announce();
       },
     );
-    await finishUpdate(deps.prisma, updateId, update.computerId, "completed");
+    if (await finishUpdate(deps.prisma, updateId, update.computerId, "completed"))
+      await log({ kind: "completed" });
   } catch (error) {
     if (error instanceof ComputerSpaceDeletingError) {
       // Refused before any teardown: the update waits for the deletion to end, and if it is called
@@ -693,7 +732,8 @@ export async function performComputerUpdate(deps: Deps, updateId: string) {
         getLogger().error("computer update failed", error, failureContext);
       }
       // Provider errors may contain credentials or private URLs. Expose only the failed stage.
-      await finishUpdate(deps.prisma, updateId, update.computerId, "failed");
+      if (await finishUpdate(deps.prisma, updateId, update.computerId, "failed"))
+        await log({ kind: "failed", stage, reason: failureReason(error) });
     }
   } finally {
     clearInterval(heartbeat);
@@ -703,22 +743,24 @@ export async function performComputerUpdate(deps: Deps, updateId: string) {
   scheduleComputerSleep(deps.jobs, update.computerId);
 }
 
+/** Ends the update and returns whether this call ended it. */
 async function finishUpdate(
   prisma: PrismaClient,
   id: string,
   computerId: string,
   status: "completed" | "failed",
-) {
-  await prisma.$transaction(async (tx) => {
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
     const finished = await tx.computerUpdate.updateMany({
       where: { id, status: { in: ["running", "interrupted"] } },
       data: { status },
     });
-    if (finished.count !== 1) return;
+    if (finished.count !== 1) return false;
     await tx.computer.updateMany({
       where: { id: computerId, maintenanceId: id },
       data: { maintenanceId: null },
     });
+    return true;
   });
 }
 
@@ -756,6 +798,10 @@ export async function reconcileComputerUpdates(
     for (const spaceId of changedSpaces)
       await deps.events?.publishSpaceChange?.(spaceId, "computerUpdates");
   }
+  await bestEffort(
+    "prune the computer activity log",
+    pruneComputerEvents(deps.prisma, new Date(Date.now() - EVENT_RETENTION_MS)),
+  );
 }
 
 async function reconcile(
@@ -829,7 +875,18 @@ async function reconcile(
         await tx.computer.updateMany({ where: reserved, data: { maintenanceId: null } });
         return true;
       });
-      if (released) scheduleComputerSleep(deps.jobs, update.computerId);
+      if (released) {
+        await recordComputerEvent(deps.prisma, {
+          computerId: update.computerId,
+          spaceId: update.computer.spaceId,
+          botId: update.botId,
+          operationId: update.id,
+          kind: "failed",
+          stage: update.stage as ComputerUpdate["stage"],
+          reason: "interrupted",
+        });
+        scheduleComputerSleep(deps.jobs, update.computerId);
+      }
     } else {
       await deps.prisma.$transaction(async (tx) => {
         const stale = await tx.computerUpdate.updateMany({

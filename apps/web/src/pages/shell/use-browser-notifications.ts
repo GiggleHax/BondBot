@@ -1,6 +1,7 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
 import { chatAlertNeedsAttention } from "@rakazo/contracts";
-import { chatSnoozed, followStream } from "@rakazo/core";
+import { chatSnoozed, followStream, refreshQueriesAfterSignal } from "@rakazo/core";
+import type { QueryFilters } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
 import { chatIsWatched } from "../../lib/chat/watched-chats";
@@ -13,6 +14,7 @@ import {
 } from "../../lib/platform/browser-notifications";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { notificationIcon, prepareNotificationIcons } from "../../lib/platform/notification-icon";
+import { queryClient } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { isReadChangeKind, spaceChanged } from "../../lib/query/space-changes";
 import { chatSoundForAlert } from "../../lib/sounds/chat-sound-events";
@@ -32,6 +34,12 @@ type PendingBrowserNotification = {
 };
 
 type SnoozableChat = { id: string; snoozedUntil?: string | null };
+
+/** The computer log in every user and Space scope, matched by its procedure path. */
+const COMPUTER_LOG_READS: QueryFilters = {
+  predicate: ({ queryKey: [path] }) =>
+    Array.isArray(path) && path.slice(-2).join(".") === "computer.log",
+};
 
 type ChatAlertOptions = {
   rpc: Pick<RpcClient, "notifications">;
@@ -185,8 +193,11 @@ export function useBrowserNotifications(
           void organizationsChanged();
           // A new role can change which shared skills and plugins the person manages.
           void spaceChanged("capabilities");
-        } else if (frame.type === "computerUpdates") computerUpdates.signalled();
-        else if (frame.type === "voiceNotes") voiceNotes.serverChanged();
+        } else if (frame.type === "computerUpdates") {
+          computerUpdates.signalled();
+          // The computer log is written with the same changes, so it reads again on this signal.
+          void refreshQueriesAfterSignal(queryClient, COMPUTER_LOG_READS);
+        } else if (frame.type === "voiceNotes") voiceNotes.serverChanged();
         else if (isReadChangeKind(frame.type)) void spaceChanged(frame.type);
         else if (frame.alert) show(frame.alert);
       },

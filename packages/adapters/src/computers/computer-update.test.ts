@@ -1,5 +1,6 @@
 import {
   SandboxAllowanceUsedError,
+  SandboxEgressNotEnforcedError,
   SandboxProviderAccountError,
   SandboxRateLimitError,
   SandboxUnavailableError,
@@ -12,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as ComputerIdleModule from "./computer-idle.js";
 import { announceUnsavedHome } from "./computer-idle.js";
 import type * as ComputerLifecycleModule from "./computer-lifecycle.js";
-import { replaceComputer } from "./computer-lifecycle.js";
+import { ComputerSpaceDeletingError, replaceComputer } from "./computer-lifecycle.js";
 import {
   computerUpdateView,
   performComputerUpdate,
@@ -94,19 +95,136 @@ function fixture(status = "queued") {
       return { count: 1 };
     }),
   };
+  // The log rows as the unique key keeps them, and whether each was written inside a transaction.
+  const logged: (Record<string, unknown> & { inTransaction: boolean })[] = [];
+  let inTransaction = false;
+  const computerEvent = {
+    createMany: vi.fn(async ({ data }: { data: Record<string, unknown>[] }) => {
+      const fresh = data.filter(
+        (event) =>
+          !logged.some(
+            (each) =>
+              each.operationId === event.operationId &&
+              each.kind === event.kind &&
+              each.stage === event.stage,
+          ),
+      );
+      logged.push(...fresh.map((event) => ({ ...event, inTransaction })));
+      return { count: fresh.length };
+    }),
+    deleteMany: vi.fn(async () => ({ count: 0 })),
+  };
   const prisma = {
     $queryRaw: vi.fn(async () => []),
     space: { findUnique: vi.fn(async () => null) },
     computer,
     bot: { findFirst: vi.fn(async () => ({ userId: "user" })) },
     computerUpdate,
-    $transaction: vi.fn(async (fn) => fn(prisma)),
+    computerEvent,
+    $transaction: vi.fn(async (fn) => {
+      inTransaction = true;
+      try {
+        return await fn(prisma);
+      } finally {
+        inTransaction = false;
+      }
+    }),
   };
   const jobs = { enqueue: vi.fn(async () => {}) };
   const events = { publishSpaceChange: vi.fn(async (_spaceId: string, _kind: string) => {}) };
   const deps = { prisma, jobs, events } as unknown as Parameters<typeof performComputerUpdate>[0];
-  return { row, rows, computer, computerUpdate, deps, jobs, events };
+  return { row, rows, computer, computerUpdate, computerEvent, logged, deps, jobs, events };
 }
+
+const steps = (logged: Record<string, unknown>[]) =>
+  logged.map((event) => [event.kind, event.stage, event.action ?? null, event.reason ?? null]);
+
+describe("computer activity log", () => {
+  it.each([
+    ["update", ["preparing", "saving", "recreating", "restoring", "reconnecting"]],
+    ["recover", ["preparing", "recreating", "restoring", "reconnecting"]],
+  ])("logs a successful %s step by step, outside any transaction", async (action, stages) => {
+    const { row, logged, deps } = fixture();
+    row.action = action;
+    replacement.mockImplementationOnce(async (_deps, _id, _mode, _ctx, _holder, progress) => {
+      for (const stage of ["saving", "recreating", "restoring", "reconnecting"] as const)
+        await progress?.(stage);
+      return {} as Awaited<ReturnType<typeof replaceComputer>>;
+    });
+    await performComputerUpdate(deps, row.id);
+    expect(steps(logged)).toEqual([
+      ["started", "", action, null],
+      ...stages.map((stage) => ["stage_entered", stage, null, null]),
+      ["completed", "", null, null],
+    ]);
+    for (const event of logged)
+      expect(event).toMatchObject({
+        operationId: row.id,
+        computerId: row.computerId,
+        spaceId: "space",
+        botId: row.botId,
+        inTransaction: false,
+      });
+  });
+  it("logs the stage and a fixed reason of a failure, never the error's text", async () => {
+    const { row, logged, deps } = fixture();
+    replacement.mockImplementationOnce(async (_deps, _id, _mode, _ctx, _holder, progress) => {
+      await progress?.("saving");
+      await progress?.("recreating");
+      throw new SandboxEgressNotEnforcedError();
+    });
+    await performComputerUpdate(deps, row.id);
+    expect(row.status).toBe("failed");
+    expect(steps(logged).at(-1)).toEqual(["failed", "recreating", null, "host_firewall"]);
+    expect(logged.at(-1)?.inTransaction).toBe(false);
+    expect(JSON.stringify(logged)).not.toContain(new SandboxEgressNotEnforcedError().message);
+    expect(JSON.stringify(row)).not.toContain(new SandboxEgressNotEnforcedError().message);
+  });
+  it("logs one start when the job is delivered again", async () => {
+    const { row, logged, deps } = fixture();
+    replacement.mockResolvedValueOnce({} as Awaited<ReturnType<typeof replaceComputer>>);
+    await performComputerUpdate(deps, row.id);
+    row.status = "queued";
+    replacement.mockResolvedValueOnce({} as Awaited<ReturnType<typeof replaceComputer>>);
+    await performComputerUpdate(deps, row.id);
+    expect(logged.filter((event) => event.kind === "started")).toHaveLength(1);
+  });
+  it("logs nothing when a Space being deleted sends the update back to the queue", async () => {
+    const { row, logged, deps } = fixture();
+    replacement.mockRejectedValueOnce(new ComputerSpaceDeletingError());
+    await performComputerUpdate(deps, row.id);
+    expect(row.status).toBe("queued");
+    expect(logged.map((event) => event.kind)).not.toContain("failed");
+    expect(logged.map((event) => event.kind)).not.toContain("completed");
+  });
+  it("logs an abandoned update as interrupted at its stage, and nothing while it may still run", async () => {
+    const { row, logged, deps, events } = fixture("running");
+    row.stage = "restoring";
+    await reconcileComputerUpdates(deps);
+    expect(row.status).toBe("interrupted");
+    expect(logged.filter((event) => event.kind === "failed")).toEqual([]);
+    await reconcileComputerUpdates(deps);
+    expect(row.status).toBe("failed");
+    expect(steps(logged.filter((event) => event.kind === "failed"))).toEqual([
+      ["failed", "restoring", null, "interrupted"],
+    ]);
+    expect(logged.at(-1)?.inTransaction).toBe(false);
+    expect(events.publishSpaceChange).toHaveBeenLastCalledWith("space", "computerUpdates");
+  });
+  it("logs nothing for a takeover handback that reconciliation gives back", async () => {
+    const { logged, deps } = fixture("revoking");
+    await reconcileComputerUpdates(deps);
+    expect(logged).toEqual([]);
+  });
+  it("deletes log entries older than 30 days on each reconciliation pass", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-15T12:00:00.000Z") });
+    const { computerEvent, deps } = fixture();
+    await reconcileComputerUpdates(deps);
+    expect(computerEvent.deleteMany).toHaveBeenCalledExactlyOnceWith({
+      where: { at: { lt: new Date("2026-11-15T12:00:00.000Z") } },
+    });
+  });
+});
 describe("computerUpdateView", () => {
   it("names a member's own computer after its private bot", () => {
     expect(

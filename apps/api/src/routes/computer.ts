@@ -78,6 +78,7 @@ import {
   withViewOnly,
 } from "../computers/computer-control.js";
 import { scrollPoint } from "../computers/computer-input.js";
+import { computerLogPage } from "../computers/computer-log.js";
 import { computerVpnRoutes } from "./computer-vpn-routes.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
@@ -86,6 +87,9 @@ const MAX_COMPUTER_TEXT_FILE_BYTES = 2 * 1024 * 1024;
 
 /** Each command writes a running and a done event, so this keeps about 100 commands. */
 const COMPUTER_COMMAND_HISTORY_EVENTS = 200;
+
+const COMPUTER_LOG_PAGE_SIZE = 50;
+const COMPUTER_LOG_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The store that keeps earlier versions of this computer's home. A computer that works in a copy
@@ -387,6 +391,39 @@ export function computerRoutes(ctx: RouterContext) {
           orderBy: { createdAt: "desc" },
         });
         return rows.map((row) => computerUpdateView(row));
+      }),
+      log: authed.computer.log.handler(async ({ context, input }) => {
+        const limit = input.limit ?? COMPUTER_LOG_PAGE_SIZE;
+        const visible = {
+          spaceId: context.actor.spaceId,
+          computer: { spaceId: context.actor.spaceId, ...updatesVisibleTo(context.actor) },
+        };
+        const since = { gte: new Date(Date.now() - COMPUTER_LOG_WINDOW_MS) };
+        const [rows, restarts, failures] = await Promise.all([
+          deps.prisma.computerEvent.findMany({
+            where: { ...visible, ...(input.cursor ? { at: { lt: new Date(input.cursor) } } : {}) },
+            include: {
+              computer: {
+                include: {
+                  bots: { where: { archivedAt: null }, select: { id: true, name: true } },
+                  memberBot: { select: { id: true, name: true } },
+                },
+              },
+            },
+            orderBy: [{ at: "desc" }, { id: "desc" }],
+            take: limit + 1,
+          }),
+          deps.prisma.computerEvent.count({
+            where: {
+              ...visible,
+              kind: "started",
+              action: { in: ["update", "recover"] },
+              at: since,
+            },
+          }),
+          deps.prisma.computerEvent.count({ where: { ...visible, kind: "failed", at: since } }),
+        ]);
+        return computerLogPage(rows, limit, { restarts, failures });
       }),
       releaseInterrupted: authed.computer.releaseInterrupted.handler(() => {
         throw new ORPCError("FORBIDDEN");

@@ -40,6 +40,15 @@ export class SandboxAllowanceUsedError extends Error {
   }
 }
 
+/** The host could not enforce the computer's network limits, so the computer does not start. */
+export class SandboxEgressNotEnforcedError extends Error {
+  readonly code = "SANDBOX_EGRESS_NOT_ENFORCED";
+  constructor() {
+    super("The computer's network limits could not be enforced");
+    this.name = "SandboxEgressNotEnforcedError";
+  }
+}
+
 /**
  * The provider could not be reached, failed on its side, or gave up waiting for the sandbox to
  * answer. It is not resent; background work skips this attempt and tries again later.

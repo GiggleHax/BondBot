@@ -1,6 +1,7 @@
 import type { ProcessEvent } from "@rakazo/adapter-kit";
 import {
   SandboxDamagedError,
+  SandboxEgressNotEnforcedError,
   SandboxFileTooLargeError,
   SandboxRequestRejectedError,
   SandboxUnavailableError,
@@ -737,6 +738,33 @@ describe("Docker sandbox", () => {
     await expect(
       provider.provision({ botId: "bot", homePath: "/tmp/bot" }, context),
     ).rejects.toThrow("Computer limit reached for space (max: 5)");
+  });
+
+  it("names the missing host firewall rules even when the supervisor message is long", async () => {
+    const error = "a computer bridge reached the host ".repeat(9);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ code: "SANDBOX_EGRESS_NOT_ENFORCED", error }, { status: 500 }),
+      ),
+    );
+    const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
+
+    await expect(
+      provider.provision({ botId: "bot", homePath: "/tmp/bot" }, context),
+    ).rejects.toBeInstanceOf(SandboxEgressNotEnforcedError);
+  });
+
+  it("keeps the generic provision error for any other 500", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ error: "boom" }, { status: 500 })),
+    );
+    const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
+
+    await expect(
+      provider.provision({ botId: "bot", homePath: "/tmp/bot" }, context),
+    ).rejects.toThrow(/^sandbox provision failed: 500 /);
   });
 
   it("refuses a file over a read's size limit by type and returns one at the limit", async () => {

@@ -770,7 +770,12 @@ describe("restricted egress rekeying", () => {
 
     const response = await provision();
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: "rules missing" });
+    const text = await response.text();
+    expect(text.startsWith('{"code":"SANDBOX_EGRESS_NOT_ENFORCED"')).toBe(true);
+    expect(JSON.parse(text)).toEqual({
+      code: "SANDBOX_EGRESS_NOT_ENFORCED",
+      error: "rules missing",
+    });
     expect(existing.start).not.toHaveBeenCalled();
     expect(mocks.docker.createContainer).not.toHaveBeenCalled();
     expect(mocks.docker.createNetwork).not.toHaveBeenCalled();

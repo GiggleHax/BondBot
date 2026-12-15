@@ -225,6 +225,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   // Computers
   computers: bySpace,
   computer_updates: { space: `"computerId" IN (${SPACE_COMPUTERS})` },
+  computer_events: bySpace,
   computer_home_versions: { space: `"computerId" IN (${SPACE_COMPUTERS})` },
   home_deletion_notices: { space: `"computerId" IN (${SPACE_COMPUTERS})` },
   computer_runs: bySpace,

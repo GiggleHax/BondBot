@@ -2208,20 +2208,31 @@ describe("the record of a machine a start created", () => {
   const key = machineCleanupJobKey("e2b", "machine-1");
 
   /** One stopped computer, and the order of the writes a start makes to it and to the queue. */
-  function start(options: { activates?: boolean; prepare?: () => Promise<void> } = {}) {
+  function start(
+    options: { activates?: boolean; prepare?: () => Promise<void>; maintenanceId?: string } = {},
+  ) {
     const row = {
       id: "computer-1",
+      spaceId: "workspace-1",
       homeKey: "bot-1",
       providerRef: null as string | null,
       kind: "e2b",
       scope: "dedicated",
       state: "stopped",
       controlLeaseId: null,
+      maintenanceId: options.maintenanceId ?? null,
       updatedAt: new Date("2024-01-01T00:00:00.000Z"),
     };
     const writes: string[] = [];
+    const logged: Record<string, unknown>[] = [];
     let open = false;
     const client = {
+      computerEvent: {
+        createMany: vi.fn(async ({ data }: { data: Record<string, unknown>[] }) => {
+          logged.push(...data.map((event) => ({ ...event, inTransaction: open })));
+          return { count: data.length };
+        }),
+      },
       computer: {
         findUniqueOrThrow: vi.fn(async () => ({ ...row })),
         updateMany: vi.fn(async (args: { data: { state?: string; providerRef?: string } }) => {
@@ -2246,6 +2257,7 @@ describe("the record of a machine a start created", () => {
         }
       },
     };
+    const events = { publishSpaceChange: vi.fn(async () => undefined) };
     const jobs = jobQueue();
     jobs.cancelIn.mockImplementation(async (tx, cancelled) => {
       const inside = open && (tx as unknown) === client;
@@ -2270,7 +2282,7 @@ describe("the record of a machine a start created", () => {
             sandbox,
             home: new LocalAgentHomeStore(dataDir),
             jobs,
-            events: {} as ThreadEvents,
+            events: events as unknown as ThreadEvents,
             dataDir,
           },
           "computer-1",
@@ -2280,7 +2292,7 @@ describe("the record of a machine a start created", () => {
         await rm(dataDir, { recursive: true, force: true });
       }
     };
-    return { row, writes, jobs, sandbox, run };
+    return { row, writes, logged, events, jobs, sandbox, run };
   }
 
   it("is dropped in the transaction that stores the machine and leaves booting", async () => {
@@ -2302,6 +2314,41 @@ describe("the record of a machine a start created", () => {
     expect(sandbox.destroy).toHaveBeenCalledExactlyOnceWith(ref, context);
     expect(row).toMatchObject({ state: "error", providerRef: null });
     expect(jobs.cancelIn).not.toHaveBeenCalled();
+  });
+
+  it("logs a failed start with a fixed reason after recording it, and signals the Space", async () => {
+    const { logged, events, run } = start({
+      prepare: () => Promise.reject(new Error("setup-private-detail")),
+    });
+
+    await expect(run()).rejects.toThrow("setup-private-detail");
+
+    expect(logged).toEqual([
+      expect.objectContaining({
+        computerId: "computer-1",
+        spaceId: "workspace-1",
+        botId: "bot-1",
+        operationId: expect.stringMatching(/^boot:computer-1:\d+$/),
+        kind: "failed",
+        action: "boot",
+        stage: "",
+        reason: "unknown",
+        inTransaction: false,
+      }),
+    ]);
+    expect(JSON.stringify(logged)).not.toContain("setup-private-detail");
+    expect(events.publishSpaceChange).toHaveBeenCalledWith("workspace-1", "computerUpdates");
+  });
+
+  it("logs no failed start while an update holds the computer; the update logs its own failure", async () => {
+    const { logged, run } = start({
+      maintenanceId: context.operationId,
+      prepare: () => Promise.reject(new Error("setup failed")),
+    });
+
+    await expect(run()).rejects.toThrow("setup failed");
+
+    expect(logged).toEqual([]);
   });
 
   it("stays when the start lost its claim, so the machine it could not store is still deleted", async () => {

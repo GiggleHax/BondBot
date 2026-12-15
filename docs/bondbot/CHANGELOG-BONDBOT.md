@@ -3,6 +3,10 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.35.5 / 1.37.5 (2026-12-15)  Completed Shell Commands
+
+- **Work Timeline**: expanded shell calls retain their highlighted command after completion, above Arguments and Result.
+
 ## v0.35.4 / 1.37.4 (2026-12-15)  Shell Syntax Highlighting
 
 - **Easier-to-scan commands**: the Work Timeline colors shell syntax without changing command text or what you can copy.

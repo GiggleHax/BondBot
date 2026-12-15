@@ -1180,6 +1180,26 @@ describe("maximum active lifetime", () => {
     expect(harness.prisma.computerRun.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ endReason: "active_limit" }) }),
     );
+    expect(harness.prisma.computerEvent.createMany).toHaveBeenCalledExactlyOnceWith({
+      data: [
+        expect.objectContaining({
+          computerId: harness.computer.id,
+          spaceId: "workspace",
+          operationId: expect.stringMatching(/^stop:computer-id:\d+$/),
+          kind: "stopped",
+          stage: "",
+          reason: "active_limit",
+        }),
+      ],
+      skipDuplicates: true,
+    });
+  });
+
+  it("logs no stop when an idle computer goes to sleep", async () => {
+    const harness = idleHarness();
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+    expect(harness.sandbox.stop).toHaveBeenCalledOnce();
+    expect(harness.prisma.computerEvent.createMany).not.toHaveBeenCalled();
   });
 
   it("keeps a billed computer past the limit while a coding agent works", async () => {
@@ -1689,6 +1709,10 @@ describe("monthly computer allowance", () => {
     expect(harness.prisma.computerRun.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ endReason: "allowance" }) }),
     );
+    expect(harness.prisma.computerEvent.createMany).toHaveBeenCalledExactlyOnceWith({
+      data: [expect.objectContaining({ kind: "stopped", reason: "allowance_used" })],
+      skipDuplicates: true,
+    });
     expect(harness.prisma.message.create).toHaveBeenCalledOnce();
     expect(harness.prisma.message.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2254,6 +2278,7 @@ function idleHarness(
     computerExecutionLease: { findMany: vi.fn().mockResolvedValue([]) },
     agentHome: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     computerRun: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    computerEvent: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
     $executeRaw: vi.fn().mockResolvedValue(1),
     bot: {
       findMany: vi.fn().mockResolvedValue([{ id: "bot", thread: { id: "thread" } }]),

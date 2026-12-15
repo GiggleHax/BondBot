@@ -1,6 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
-import { Id } from "../ids.js";
+import { Id, IsoDate } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import { SettingsScopeSchema } from "../settings-scope.js";
 import {
@@ -28,6 +28,7 @@ import {
   VpnTestResultSchema,
 } from "./computer.js";
 import { ComputerCommandSchema } from "./computer-command.js";
+import { ComputerLogSchema } from "./computer-events.js";
 
 const repairTarget = botId.extend({ expectedComputerId: Id.optional() });
 
@@ -95,6 +96,15 @@ export const computersRpc = {
     reset: oc.input(repairTarget).output(ComputerStatusSchema),
     update: oc.input(botId).output(ComputerUpdateSchema),
     updates: oc.output(z.array(ComputerUpdateSchema)),
+    /** The Space's computer events, newest first, with the last day's restart and failure counts. */
+    log: oc
+      .input(
+        z.object({
+          cursor: IsoDate.optional(),
+          limit: z.number().int().min(1).max(100).optional(),
+        }),
+      )
+      .output(ComputerLogSchema),
     releaseInterrupted: oc
       .input(z.object({ id: Id, workersStopped: z.literal(true) }))
       .output(z.object({ ok: z.literal(true) })),
