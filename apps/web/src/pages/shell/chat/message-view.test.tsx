@@ -6,6 +6,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { webLogoAvatarActivity } from "../../../lib/bots/logo-avatar-activity";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import { typingEffectPreference } from "../../../lib/preferences/chat-style-prefs";
 import { rpc } from "../../../lib/query/rpc";
@@ -608,4 +609,57 @@ it.each([
   expect(panel?.querySelector("code")?.textContent).toBe("sample");
   expect(panel?.textContent).toContain("Diagram");
   expect(panel?.querySelector("img, a")).toBeNull();
+});
+
+it("shimmers only the latest reasoning item while this run is thinking", () => {
+  const reasoning = typingEffectPreference.get();
+  typingEffectPreference.set(false);
+  const activity = {
+    id: "thinking-event",
+    spaceId: "space",
+    threadId: "thread",
+    botId: "bot",
+    runId: "run",
+    createdAt: "2026-12-15T06:00:00Z",
+  };
+  const latest = () => container.querySelectorAll("[data-reasoning-shimmer]");
+  try {
+    webLogoAvatarActivity.hydrate("chat", {
+      threadId: "thread",
+      botId: "bot",
+      cursor: 1,
+      run: { id: "run", botId: "bot", status: "running", trigger: "user" },
+    });
+    const blocks: ThreadMessage["blocks"] = [
+      { kind: "reasoning", reasoning: "Earlier item" },
+      { kind: "reasoning", reasoning: "Previous paragraph\n\nLatest paragraph" },
+    ];
+    renderView("bot", blocks, {
+      message: { ...activity, id: "progress:run", role: "bot", seq: 1, blocks },
+    });
+    expect(latest()).toHaveLength(0);
+    act(() =>
+      webLogoAvatarActivity.apply("chat", {
+        ...activity,
+        seq: 0,
+        ephemeral: true,
+        type: "thread.meta",
+        payload: { activity: { thinking: true } },
+      }),
+    );
+    expect(latest()).toHaveLength(1);
+    expect(latest()[0]?.textContent).toContain("Latest paragraph");
+    act(() =>
+      webLogoAvatarActivity.apply("chat", {
+        ...activity,
+        seq: 3,
+        type: "agent.tool.called",
+        payload: { name: "read_file", executionId: "call" },
+      }),
+    );
+    expect(latest()).toHaveLength(0);
+  } finally {
+    act(() => webLogoAvatarActivity.clear());
+    act(() => typingEffectPreference.set(reasoning));
+  }
 });

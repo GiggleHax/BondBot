@@ -36,7 +36,15 @@ import {
 } from "@rakazo/ui-web";
 import { Check, ChevronRight, Copy, UserRound } from "lucide-react";
 import type { ComponentProps } from "react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
@@ -58,6 +66,7 @@ import { PageBlockCard } from "../../../components/pages/PageBlockCard";
 import { PhoneCallCard } from "../../../components/phone-calls/PhoneCallCard";
 import { SkillDraftCard } from "../../../components/teach/SkillDraftCard";
 import { authClient } from "../../../lib/auth/auth";
+import { webLogoAvatarActivity } from "../../../lib/bots/logo-avatar-activity";
 import {
   isToolOnlyNarration,
   renderableMessageBlocks,
@@ -444,7 +453,23 @@ export const MessageView = memo(function MessageView({
                   );
                 }
                 if (block.kind === "reasoning") {
-                  return <ReasoningBlock key={i} reasoning={block.reasoning} live={isLive} />;
+                  return (
+                    <ReasoningBlock
+                      key={i}
+                      reasoning={block.reasoning}
+                      live={isLive}
+                      latestRun={
+                        i ===
+                          visibleBlocks.findLastIndex(
+                            (candidate) => candidate.kind === "reasoning",
+                          ) &&
+                        isLive &&
+                        message.runId
+                          ? { threadId: message.threadId, runId: message.runId }
+                          : undefined
+                      }
+                    />
+                  );
                 }
                 return null;
               })}
@@ -583,7 +608,20 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "reasoning") {
-            return <ReasoningBlock key={i} reasoning={block.reasoning} live={isLive} />;
+            return (
+              <ReasoningBlock
+                key={i}
+                reasoning={block.reasoning}
+                live={isLive}
+                latestRun={
+                  i === blocks.findLastIndex((candidate) => candidate.kind === "reasoning") &&
+                  isLive &&
+                  message.runId
+                    ? { threadId: message.threadId, runId: message.runId }
+                    : undefined
+                }
+              />
+            );
           }
           if (block.kind === "subagent") {
             const { botId } = message;
@@ -974,8 +1012,23 @@ function TypedMarkdown({
   );
 }
 
+const subscribeToNoRun = () => () => {};
+
 /** The model's reasoning for a turn: small grey text, open by default, tap the heading to fold it (local addition). */
-function ReasoningBlock({ reasoning, live = false }: { reasoning: string; live?: boolean }) {
+function ReasoningBlock({
+  reasoning,
+  live = false,
+  latestRun,
+}: {
+  reasoning: string;
+  live?: boolean;
+  latestRun?: { threadId: string; runId: string };
+}) {
+  const thinking = useSyncExternalStore(
+    latestRun ? webLogoAvatarActivity.subscribe : subscribeToNoRun,
+    () => !!latestRun && webLogoAvatarActivity.isRunThinking(latestRun.threadId, latestRun.runId),
+    () => false,
+  );
   const { t } = useLingui();
   const show = reasoningPreference.use();
   const typingEffect = typingEffectPreference.use();
@@ -1019,7 +1072,8 @@ function ReasoningBlock({ reasoning, live = false }: { reasoning: string; live?:
           ref={box}
           dir="auto"
           data-chat-part-body
-          className="mt-0.5 max-h-[50vh] overflow-y-auto border-s-2 border-border ps-3 text-body-sm leading-relaxed text-muted-foreground"
+          data-reasoning-shimmer={thinking || undefined}
+          className="mt-0.5 max-h-[50vh] overflow-y-auto border-s-2 border-border ps-3 text-body-sm leading-relaxed text-muted-foreground data-[reasoning-shimmer]:[&_.rk-chat-markdown>:last-child]:text-shimmer"
         >
           <ChatReasoningMarkdown>{shown}</ChatReasoningMarkdown>
         </div>

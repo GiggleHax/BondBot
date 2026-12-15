@@ -59,3 +59,7 @@
 - Fixed the four skill-pack ratchets with scoped `useSave`, shared headings, separate mobile metadata, and library tests that run without native module mocks. Removed the now-unused mobile mock allowance.
 - Updated the image publication workflow test to require retained queued builds while validation jobs still replace waiting runs. The production workflow was not changed.
 - `pnpm checks` (327), targeted Vitest (35), `pnpm lint`, mobile typecheck, and `git diff --check` passed. Web typecheck reproduced all 59 diagnostics from clean main with the same dependency cache. The full Vitest run and native/browser smoke were not run.
+
+### 2026-12-15 — Latest reasoning shimmer
+
+Web chat animates only the latest reasoning paragraph for the same active run, using the existing reduced-motion-aware shimmer. The activity store now accepts transient thinking markers without moving the durable event cursor. The regression failed before the fix; 164 focused tests passed after it. Browser CI is not yet verified.
