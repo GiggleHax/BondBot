@@ -3,6 +3,10 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.35.2 / 1.37.2 (2026-12-15)  Steady Working View
+
+- **No more bouncing**: while a bot works, the chat no longer drops down when a step finishes and jumps back up when the next one starts. The steps list only grows, and it grows smoothly.
+
 ## v0.35.1 / 1.37.1 (2026-12-15)  macOS CI on the Self-Hosted Mac
 
 - **CI**: the macOS leg of the Native computer check runs on the self-hosted Mac for pull requests from this repo. Pull requests from forks still use GitHub's macOS runner, so outside code never runs on the self-hosted Mac. No app changes.
