@@ -1,10 +1,30 @@
-import type { Bot } from "@rakazo/contracts";
-import { Suspense, useCallback, useState } from "react";
+import { useNow } from "@rakazo/chat-ui/hooks";
+import type { Bot, ComputerUpdate } from "@rakazo/contracts";
+import { computerUpdateStages } from "@rakazo/core";
+import { useQuery } from "@tanstack/react-query";
+import type { ComponentProps } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useReducer,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import {
+  hasUnseenFailure,
+  readSeen,
+  seenKey,
+  writeSeen,
+} from "../../../lib/computers/computer-log-seen";
+import { computerUpdates } from "../../../lib/computers/computer-updates";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { multiviewOpenPreference } from "../../../lib/preferences/multiview-pref";
+import { useQueryUserId, useSpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { MultiviewTiles } from "../multiview/use-multiview-tiles";
 import type { ComputerVpnController } from "../use-computer-vpn";
+import { useComputerLogCopy } from "./computer-log-copy";
 import { FleetStatusTicker } from "./FleetStatusTicker";
 import { useFleetInbox } from "./use-fleet-inbox";
 import { useFleetOverview } from "./use-fleet-overview";
@@ -15,6 +35,39 @@ const MissionControlModal = lazyComponent(() =>
 const ApprovalsInboxDrawer = lazyComponent(() =>
   import("./ApprovalsInboxDrawer").then((module) => module.ApprovalsInboxDrawer),
 );
+const ComputerLogDrawer = lazyComponent(() =>
+  import("./ComputerLogDrawer").then((module) => module.ComputerLogDrawer),
+);
+
+/** The strip with the running restart's elapsed time, ticking here so the shell does not re-render. */
+function LiveFleetStatusTicker({
+  update,
+  startedAt,
+  ...props
+}: Omit<ComponentProps<typeof FleetStatusTicker>, "restarting"> & {
+  update: ComputerUpdate | null;
+  /** When the log recorded the update's start; null until it has. */
+  startedAt: string | null;
+}) {
+  const copy = useComputerLogCopy();
+  const now = useNow(update && startedAt ? 1000 : null);
+  const stages = update ? computerUpdateStages(update.action) : [];
+  return (
+    <FleetStatusTicker
+      {...props}
+      restarting={
+        update
+          ? {
+              name: copy.computer(update),
+              stepNumber: Math.max(1, stages.indexOf(update.stage) + 1),
+              totalSteps: stages.length,
+              elapsedMs: startedAt ? now - Date.parse(startedAt) : null,
+            }
+          : null
+      }
+    />
+  );
+}
 
 /**
  * Coordinates Fleet Mission Control, Fleet Wall shortcut, and the Needs You Inbox
@@ -39,9 +92,46 @@ export function useFleetShell({
 }) {
   const [missionOpen, setMissionOpen] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
+  const [logOpen, setLogOpenState] = useState(false);
 
   const fleet = useFleetOverview({ enabled: missionOpen, bots, vpn });
   const inbox = useFleetInbox({ enabled: inboxOpen });
+
+  const userId = useQueryUserId();
+  // The same read as the open log's, so the marker and the cards agree.
+  const log = useQuery(useSpaceQueries().computer.log.queryOptions({ input: {} }));
+  const { updates, openId } = useSyncExternalStore(
+    computerUpdates.subscribe,
+    computerUpdates.getSnapshot,
+  );
+  const seen = userId && currentSpaceId ? seenKey(userId, currentSpaceId) : null;
+  // Storage is read on every render; this only asks for one after the log is opened or closed.
+  const [, seenChanged] = useReducer((count: number) => count + 1, 0);
+  const logMarker = seen ? hasUnseenFailure(log.data?.events ?? [], readSeen(seen)) : false;
+  // Whatever the open log showed has been seen, including failures that arrived while it was open.
+  const setLogOpen = useCallback(
+    (open: boolean) => {
+      if (seen) {
+        writeSeen(seen, Date.now());
+        seenChanged();
+      }
+      setLogOpenState(open);
+    },
+    [seen],
+  );
+  // An update or recovery the person starts opens the log, as its dialog used to; failures never do.
+  useEffect(() => {
+    if (openId === null) return;
+    setLogOpen(true);
+    computerUpdates.open(null);
+  }, [openId, setLogOpen]);
+  const restarting =
+    updates.find((update) => update.status === "running" || update.status === "queued") ?? null;
+  const restartStartedAt = restarting
+    ? (log.data?.events.find(
+        (event) => event.operationId === restarting.id && event.kind === "started",
+      )?.at ?? null)
+    : null;
 
   const openFleetWall = useCallback(() => {
     multiview.updateConfig((prev) => ({
@@ -93,12 +183,16 @@ export function useFleetShell({
   );
 
   const ticker = (
-    <FleetStatusTicker
+    <LiveFleetStatusTicker
       overview={fleet.overview}
       inboxCount={inbox.items.length}
       onOpenMissionControl={() => setMissionOpen(true)}
       onOpenFleetWall={openFleetWall}
       onOpenInbox={() => setInboxOpen(true)}
+      onOpenLog={() => setLogOpen(true)}
+      logMarker={logMarker}
+      update={restarting}
+      startedAt={restartStartedAt}
     />
   );
 
@@ -108,6 +202,8 @@ export function useFleetShell({
     setMissionOpen,
     inboxOpen,
     setInboxOpen,
+    logOpen,
+    setLogOpen,
     fleet,
     inbox,
     jumpToChat,
@@ -153,6 +249,9 @@ export function FleetOverlays({
           }}
           onTakeoverBot={fleetShell.takeoverBot}
         />
+      ) : null}
+      {fleetShell.logOpen ? (
+        <ComputerLogDrawer open={fleetShell.logOpen} onOpenChange={fleetShell.setLogOpen} />
       ) : null}
     </Suspense>
   );

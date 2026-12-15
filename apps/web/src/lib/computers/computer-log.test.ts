@@ -167,6 +167,7 @@ describe("groupLog", () => {
       kind: "stop",
       computerId: "computer-1",
       name: "Ada",
+      mode: "dedicated",
       reason: "host_restarted",
       at: second(50),
     });

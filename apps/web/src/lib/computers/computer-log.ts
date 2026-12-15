@@ -29,6 +29,7 @@ export type LogStop = {
   kind: "stop";
   computerId: string;
   name: string;
+  mode: "team" | "dedicated";
   reason: string;
   at: string;
 };
@@ -135,6 +136,7 @@ export function groupLog(
           kind: "stop",
           computerId: event.computerId,
           name: event.name,
+          mode: event.mode,
           reason: event.reason ?? "unknown",
           at: event.at,
         },

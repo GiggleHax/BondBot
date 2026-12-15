@@ -30,7 +30,7 @@ export const COMPUTER_STOP_REASONS = [
 ] as const;
 
 /** One thing that happened to a computer during an update, recovery, boot or unexpected stop. */
-export const ComputerEventSchema = z.object({
+const ComputerEventSchema = z.object({
   id: Id,
   computerId: Id,
   botId: Id.nullable(),
