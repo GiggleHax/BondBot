@@ -20,6 +20,7 @@ import type {
   ReplyMode,
   ToolStepCall,
   ToolStepName,
+  ToolUsageCall,
 } from "@rakazo/contracts";
 import type { ToolStepOutcome } from "@rakazo/core";
 import { createStreamingRedactor, toolResultTaintsRun } from "@rakazo/core";
@@ -177,6 +178,7 @@ export interface ReplyState {
   toolFinishedAt: Map<string, string>;
   /** What each call that shows as its own step was called with and returned, by execution id. */
   toolStepCalls: Map<string, ToolStepCall>;
+  toolUsage?: Map<string, ToolUsageCall>;
   /** Characters of results the reply has kept so far, against its budget. */
   keptResultChars: number;
   /** Calls that finished before their call event was handled, kept once it is. */

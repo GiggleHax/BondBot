@@ -1,11 +1,13 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useNow, useTypedText } from "@rakazo/chat-ui/hooks";
 import { ChatMarkdown, ChatReasoningMarkdown } from "@rakazo/chat-ui/web";
+import type { ToolUsageCall } from "@rakazo/contracts";
 import { formatCompactDuration, toolActivityStamp, toolCallStamp } from "@rakazo/core";
 import { CopyTextFallback, useCopyText } from "@rakazo/ui-web";
 import { Check, ChevronRight, Copy } from "lucide-react";
 import type { ReactNode } from "react";
-import { Component, useId, useLayoutEffect, useRef, useState } from "react";
+import { Component, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { webLogoAvatarActivity } from "../../../lib/bots/logo-avatar-activity";
 import type { ToolKind } from "../../../lib/chat/tool-kind";
 import { typingEffectPreference } from "../../../lib/preferences/chat-style-prefs";
 import { useEventListener } from "../../../lib/use-event-listener";
@@ -20,6 +22,32 @@ export const LIVE_STEP_WINDOW = 8;
 
 /** How much of an untitled command stands in for its title. */
 const HEADING_MAX_CHARS = 100;
+
+/** What each call of each tool step was given and returned. */
+type StepUsage = readonly (readonly (ToolUsageCall | null)[])[];
+type LoadUsage = () => Promise<StepUsage | null>;
+type UsageState =
+  | { status: "unloaded" | "loading" | "unavailable" | "failed" }
+  | { status: "loaded"; steps: StepUsage };
+
+const subscribeToNoRun = () => () => {};
+
+/** Whether the run is thinking now, as opposed to running a tool or writing. */
+function useRunThinking(run?: { threadId: string; runId: string }) {
+  return useSyncExternalStore(
+    run ? webLogoAvatarActivity.subscribe : subscribeToNoRun,
+    () => !!run && webLogoAvatarActivity.isRunThinking(run.threadId, run.runId),
+    () => false,
+  );
+}
+
+/** A short command without a title is its own heading; a longer one is cut there and shown below. */
+function stepCommand(step: WorkStep): string | undefined {
+  const { detail } = step;
+  return detail && (step.title || detail.length > HEADING_MAX_CHARS || detail.includes("\n"))
+    ? detail
+    : undefined;
+}
 
 /** Reads the layout just before React changes it, which a function component cannot do. */
 class BeforeFold extends Component<{ open: boolean; capture: () => void }> {
@@ -44,6 +72,8 @@ export function WorkTimeline({
   replying = false,
   finishedAt,
   face,
+  loadUsage,
+  latestRun,
 }: {
   work: Work;
   live: boolean;
@@ -53,6 +83,10 @@ export function WorkTimeline({
   finishedAt?: string;
   /** The working bot, where no name stands above the message. */
   face?: ReactNode;
+  /** Fetches what each of a finished reply's tool steps was given and returned. */
+  loadUsage?: LoadUsage;
+  /** While live: the run, to tell when it is thinking. */
+  latestRun?: { threadId: string; runId: string };
 }) {
   const { t } = useLingui();
   const root = useRef<HTMLDivElement>(null);
@@ -108,7 +142,7 @@ export function WorkTimeline({
         </span>
       ) : null}
       <div ref={setPanel} id={panelId}>
-        <Steps work={work} live={live} />
+        <Steps work={work} live={live} loadUsage={loadUsage} latestRun={latestRun} />
       </div>
     </div>
   );
@@ -213,12 +247,35 @@ function KindDots({ steps }: { steps: readonly WorkStep[] }) {
   );
 }
 
-function Steps({ work, live }: { work: Work; live: boolean }) {
+function Steps({
+  work,
+  live,
+  loadUsage,
+  latestRun,
+}: {
+  work: Work;
+  live: boolean;
+  loadUsage?: LoadUsage;
+  latestRun?: { threadId: string; runId: string };
+}) {
   const { steps, note } = work;
   const typing = typingEffectPreference.use();
   const reasoning = useTypedText(work.reasoning, typing && live);
+  const thinking = useRunThinking(latestRun);
   const [all, setAll] = useState(false);
+  const [shown, setShown] = useState<ReadonlySet<number>>(() => new Set());
+  const [usage, setUsage] = useState<UsageState>({ status: "unloaded" });
   const now = useNow(live ? 1_000 : null);
+
+  const requestUsage = () => {
+    if (!loadUsage || (usage.status !== "unloaded" && usage.status !== "failed")) return;
+    setUsage({ status: "loading" });
+    void loadUsage().then(
+      (loaded) =>
+        setUsage(loaded ? { status: "loaded", steps: loaded } : { status: "unavailable" }),
+      () => setUsage({ status: "failed" }),
+    );
+  };
 
   const { timing } = work;
   const busy = live && steps.some((step) => step.startedAt && !step.finishedAt);
@@ -243,6 +300,20 @@ function Steps({ work, live }: { work: Work; live: boolean }) {
   const headerStamp = !live && steps.length === 1 && timing ? toolActivityStamp(timing) : null;
   const headerClock = headerStamp ? stampClockText(headerStamp.at) : undefined;
 
+  const openable = (step: WorkStep, index: number) =>
+    !running(step, index) &&
+    Boolean(stepCommand(step) || thoughtsBefore(index) || (loadUsage && !live));
+  const openableRows = steps.flatMap((step, index) => (openable(step, index) ? [index] : []));
+  const allOpen = openableRows.length > 0 && openableRows.every((index) => shown.has(index));
+  const toggle = (index: number) => {
+    if (!shown.has(index)) requestUsage();
+    setShown((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(index)) next.add(index);
+      return next;
+    });
+  };
+
   return (
     <div className="pt-1 pb-1.5" data-testid="tool-rows">
       {!live && work.reasoning ? (
@@ -256,6 +327,18 @@ function Steps({ work, live }: { work: Work; live: boolean }) {
           className="ms-6 rounded-md py-0.5 text-body-sm text-muted-foreground hover:text-foreground"
         >
           <Plural value={hidden} one="+# earlier step" other="+# earlier steps" />
+        </button>
+      ) : null}
+      {!live && loadUsage && openableRows.length > 1 ? (
+        <button
+          type="button"
+          onClick={() => {
+            if (!allOpen) requestUsage();
+            setShown(allOpen ? new Set() : new Set(openableRows));
+          }}
+          className="ms-6 rounded-md py-0.5 text-body-sm text-muted-foreground hover:text-foreground"
+        >
+          {allOpen ? <Trans>Collapse all</Trans> : <Trans>Expand all</Trans>}
         </button>
       ) : null}
       <ol>
@@ -272,6 +355,9 @@ function Steps({ work, live }: { work: Work; live: boolean }) {
               thoughts={thoughtsBefore(index)}
               headerClock={headerClock}
               note={index === newest ? note : undefined}
+              open={shown.has(index)}
+              onToggle={openable(step, index) ? () => toggle(index) : undefined}
+              usage={live ? undefined : usage}
             />
           );
         })}
@@ -282,7 +368,7 @@ function Steps({ work, live }: { work: Work; live: boolean }) {
             // Before the first step the header already says so.
             title={steps.length > 0 ? <Trans>Thinking…</Trans> : undefined}
           >
-            <Thoughts text={thoughtsBefore(steps.length)} />
+            <Thoughts text={thoughtsBefore(steps.length)} shimmer={thinking} />
           </Row>
         ) : null}
       </ol>
@@ -298,6 +384,9 @@ function StepRow({
   thoughts,
   note,
   headerClock,
+  open: shown,
+  onToggle,
+  usage,
 }: {
   step: WorkStep;
   now: number;
@@ -306,17 +395,20 @@ function StepRow({
   thoughts: string;
   note?: string;
   headerClock?: string;
+  open: boolean;
+  onToggle?: () => void;
+  usage?: UsageState;
 }) {
   const { t } = useLingui();
-  const [shown, setShown] = useState(false);
   const duration = stepDurationMs(step, now);
   const elapsed = running && duration !== null ? Math.floor(duration / 1_000) * 1_000 : duration;
   const { detail } = step;
-  // A short command without a title is its own heading; a longer one is cut there and shown below.
-  const command =
-    detail && (step.title || detail.length > HEADING_MAX_CHARS || detail.includes("\n"))
-      ? detail
+  const calls =
+    usage?.status === "loaded"
+      ? usage.steps[step.source.step]?.slice(step.source.from, step.source.from + step.count)
       : undefined;
+  // The call's own arguments say the same, and in full.
+  const command = calls?.some((call) => call?.arguments) ? undefined : stepCommand(step);
   const open = running || shown;
   const said = note ?? step.note;
   const stamp = step.count === 1 ? toolCallStamp(step, now) : null;
@@ -346,7 +438,7 @@ function StepRow({
         mono={!step.title && Boolean(detail)}
         title={
           <>
-            {step.title || !command || stepHeading(step).length <= HEADING_MAX_CHARS
+            {step.title || !stepCommand(step) || stepHeading(step).length <= HEADING_MAX_CHARS
               ? stepHeading(step)
               : `${stepHeading(step).slice(0, HEADING_MAX_CHARS)}…`}
             {step.count > 1 ? ` ×${step.count}` : ""}
@@ -369,7 +461,7 @@ function StepRow({
             <StampTime at={stamp} label={step.finishedAt ? t`Finished at` : t`Started at`} />
           ) : null
         }
-        onToggle={(command || thoughts) && !running ? () => setShown(!shown) : undefined}
+        onToggle={onToggle}
         open={open}
       >
         {thoughts ? <Thoughts text={thoughts} /> : null}
@@ -387,8 +479,64 @@ function StepRow({
             </pre>
           </>
         ) : null}
+        {open && usage ? <UsageCalls step={step} calls={calls} status={usage.status} /> : null}
       </Row>
     </>
+  );
+}
+
+/** What each call of a finished step was given and returned. */
+function UsageCalls({
+  step,
+  calls,
+  status,
+}: {
+  step: WorkStep;
+  calls?: readonly (ToolUsageCall | null)[];
+  status: UsageState["status"];
+}) {
+  const { t } = useLingui();
+  return (
+    <ol className="mt-1.5 space-y-1.5 text-body-sm text-muted-foreground">
+      {calls?.map((call, index) =>
+        call ? (
+          // Calls only ever come in the order they were made.
+          <li key={index} data-testid="tool-usage-call" className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2">
+              {step.count > 1 ? <Trans>Call {index + 1}</Trans> : null}
+              {call.outcome === "succeeded" ? <Trans>Succeeded</Trans> : null}
+              {call.outcome === "failed" ? <Trans>Failed</Trans> : null}
+            </div>
+            {call.arguments ? <UsageText label={t`Arguments`} text={call.arguments} /> : null}
+            {call.result ? <UsageText label={t`Result`} text={call.result} /> : null}
+          </li>
+        ) : null,
+      )}
+      {status === "loading" ? (
+        <li>
+          <Trans>Loading call details…</Trans>
+        </li>
+      ) : null}
+      {status === "failed" ? (
+        <li>
+          <Trans>Could not load call details. Reopen to retry.</Trans>
+        </li>
+      ) : null}
+    </ol>
+  );
+}
+
+function UsageText({ label, text }: { label: string; text: string }) {
+  return (
+    <div className="mt-1">
+      <div>{label}</div>
+      <pre
+        dir="auto"
+        className="max-h-40 overflow-auto rounded-lg bg-muted px-3 py-2 font-mono text-body-sm leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap text-foreground/85"
+      >
+        {text}
+      </pre>
+    </div>
   );
 }
 
@@ -475,7 +623,7 @@ function Row({
 }
 
 /** The thinking behind the current step, following its newest line. */
-function Thoughts({ text }: { text: string }) {
+function Thoughts({ text, shimmer = false }: { text: string; shimmer?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (box.current && text) box.current.scrollTop = box.current.scrollHeight;
@@ -487,7 +635,8 @@ function Thoughts({ text }: { text: string }) {
         ref={box}
         dir="auto"
         data-chat-part-body
-        className="max-h-60 overflow-y-auto border-s-2 border-border ps-3 text-body-sm leading-relaxed text-muted-foreground"
+        data-reasoning-shimmer={shimmer || undefined}
+        className="max-h-60 overflow-y-auto border-s-2 border-border ps-3 text-body-sm leading-relaxed text-muted-foreground data-[reasoning-shimmer]:[&_.rk-chat-markdown>:last-child]:text-shimmer"
       >
         <ChatReasoningMarkdown>{text}</ChatReasoningMarkdown>
       </div>

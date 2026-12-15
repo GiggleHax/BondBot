@@ -20,6 +20,50 @@ import {
 } from "./thread-snapshot-events.js";
 
 describe("thread event reduction", () => {
+  it("retains streamed reasoning across a persisted live work update", () => {
+    const initial = snapshot([]);
+    const base = {
+      spaceId: "space-1",
+      botId: "bot-1",
+      threadId: initial.threadId,
+      runId: "run-1",
+      createdAt: "2026-12-15T06:00:00Z",
+    };
+    const events: ProductEvent[] = [
+      {
+        ...base,
+        id: "think-1",
+        seq: 4,
+        type: "thread.progress",
+        payload: { reasoning: "Earlier", retainReasoning: true },
+      },
+      {
+        ...base,
+        id: "update",
+        seq: 5,
+        type: "thread.message.created",
+        payload: {
+          messageId: "update",
+          role: "bot",
+          blocks: [{ kind: "text", text: "An update" }],
+        },
+      },
+      {
+        ...base,
+        id: "think-2",
+        seq: 6,
+        type: "thread.progress",
+        payload: { reasoning: "\n\nLatest", retainReasoning: true },
+      },
+    ];
+    const expected = [{ kind: "reasoning", reasoning: "Earlier\n\nLatest", retainedLive: true }];
+    expect(
+      events.reduce<LiveThreadSnapshot | null>(reduceThreadSnapshot, initial)?.messages.at(-1)
+        ?.blocks,
+    ).toEqual(expected);
+    expect(projectMessages(events).at(-1)?.blocks).toEqual(expected);
+  });
+
   it.each([false, true])("keeps call times and milestones (finish first: %s)", (finishFirst) => {
     const initial = snapshot([]);
     const startedAt = "2026-12-11T05:30:00.000Z";

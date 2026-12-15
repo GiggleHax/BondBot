@@ -22,7 +22,7 @@ import {
 import type { LiveMessageUpdate } from "./live-tool-events.js";
 import { liveToolCalled, liveToolFinished, withCallFinished } from "./live-tool-events.js";
 import { payloadAuthor } from "./message-replies.js";
-import { isMidTurnCardMessage, liveStepsAfterMessage } from "./message-text.js";
+import { isMidTurnCardMessage } from "./message-text.js";
 import type { SecretMatcher } from "./secret-matcher.js";
 import { createSecretMatcher } from "./secret-matcher.js";
 
@@ -92,7 +92,7 @@ export function projectMessages(
       const blocks = (payload.blocks as MessageBlock[]) ?? [];
       if (!isMidTurnCardMessage(blocks)) {
         const live = event.runId ? liveById.get(progressMessageId(event)) : undefined;
-        const kept = live ? liveStepsAfterMessage(live.blocks, payload) : [];
+        const kept = live ? liveBlocksAfterMessage(live.blocks, payload, blocks) : [];
         if (live && kept.length > 0) live.blocks = kept;
         else clearLive(event);
       }
@@ -363,7 +363,13 @@ export function reduceLiveMessageBlocks(
     const reasoning =
       (known?.kind === "reasoning" ? known.reasoning : "") + update.payload.reasoning;
     return [
-      { kind: "reasoning", reasoning },
+      {
+        kind: "reasoning",
+        reasoning,
+        ...(update.payload.retainReasoning === true || known?.retainedLive
+          ? { retainedLive: true }
+          : {}),
+      },
       ...current.filter((block) => block.kind !== "reasoning"),
     ];
   }
@@ -471,6 +477,34 @@ export function liveActivityLine(
   const live = messages.findLast((message) => message.id.startsWith("progress:"));
   const tail = live?.blocks.at(-1);
   return (tail?.kind === "progress" && tail.activity && tail.text.trim()) || undefined;
+}
+
+/** A narration message replaces streamed text, not the run's retained reasoning. */
+export function reasoningAfterInterimMessage(
+  live: readonly MessageBlock[],
+  saved: readonly MessageBlock[],
+) {
+  return saved.some((block) => block.kind === "reasoning")
+    ? []
+    : live.filter((block) => block.kind === "reasoning" && block.retainedLive);
+}
+
+/**
+ * What the live view keeps when the bot posts a text update mid-turn: the steps so far, which go
+ * on below it, and the reasoning. A finished reply brings its own steps and keeps only reasoning
+ * retained for it.
+ */
+export function liveBlocksAfterMessage(
+  live: readonly MessageBlock[],
+  posted: Record<string, unknown>,
+  saved: readonly MessageBlock[],
+): MessageBlock[] {
+  const retained = reasoningAfterInterimMessage(live, saved);
+  if (posted.midTurn !== true || !live.some((block) => block.kind === "steps")) return retained;
+  const hasOwnReasoning = saved.some((block) => block.kind === "reasoning");
+  return live.filter(
+    (block) => block.kind === "steps" || (block.kind === "reasoning" && !hasOwnReasoning),
+  );
 }
 
 export type ToolStepOutcome = "succeeded" | "failed" | "stopped";

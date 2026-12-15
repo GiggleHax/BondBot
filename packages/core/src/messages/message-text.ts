@@ -23,19 +23,6 @@ export function isMidTurnCardMessage(blocks: readonly MessageBlock[]): boolean {
   );
 }
 
-/**
- * What the live view keeps when the bot posts a text update mid-turn: the steps so far, which go
- * on below it. A finished reply brings its own steps, so it keeps nothing.
- */
-export function liveStepsAfterMessage(
-  live: readonly MessageBlock[],
-  posted: Record<string, unknown>,
-): MessageBlock[] {
-  if (posted.midTurn !== true) return [];
-  if (!live.some((block) => block.kind === "steps")) return [];
-  return live.filter((block) => block.kind === "steps" || block.kind === "reasoning");
-}
-
 /** The message text available for selection, including receipt references. */
 export function selectableMessageText(message: { blocks: readonly MessageBlock[] }): string {
   return message.blocks

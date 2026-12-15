@@ -35,7 +35,16 @@ import {
 } from "@rakazo/ui-web";
 import { Check, ChevronRight, Copy, UserRound } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
@@ -59,6 +68,7 @@ import { PageBlockCard } from "../../../components/pages/PageBlockCard";
 import { PhoneCallCard } from "../../../components/phone-calls/PhoneCallCard";
 import { SkillDraftCard } from "../../../components/teach/SkillDraftCard";
 import { authClient } from "../../../lib/auth/auth";
+import { webLogoAvatarActivity } from "../../../lib/bots/logo-avatar-activity";
 import { renderableMessageBlocks } from "../../../lib/chat/tool-activity-view";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
@@ -238,6 +248,16 @@ export const MessageView = memo(function MessageView({
   // The row keeps its place from the first step to the finished reply (useRowKeys).
   const [startedLive] = useState(isLive);
   const showReasoning = reasoningPreference.use();
+  // What a finished reply's calls were given and returned, fetched when a step is opened.
+  const loadUsage =
+    !isLive && message.runId
+      ? async () => {
+          const usage = await rpc.threads.toolUsage({ ...artifactTarget, messageId: message.id });
+          return usage?.groups.flat() ?? null;
+        }
+      : undefined;
+  const latestRun =
+    isLive && message.runId ? { threadId: message.threadId, runId: message.runId } : undefined;
   const quoteMessageId = message.id.includes(":") ? undefined : message.id;
 
   // Only what is drawn names the mentioned bots; copy, quote, and speech keep the original text.
@@ -406,6 +426,8 @@ export const MessageView = memo(function MessageView({
         live={isLive}
         replying={isLive && replyUnderway(message.blocks)}
         finishedAt={message.createdAt}
+        loadUsage={loadUsage}
+        latestRun={latestRun}
         face={
           hideSenderLabel || !speakerName ? (
             <BotAvatar
@@ -464,7 +486,19 @@ export const MessageView = memo(function MessageView({
                   );
                 }
                 if (block.kind === "reasoning") {
-                  return <ReasoningBlock key={i} reasoning={block.reasoning} live={isLive} />;
+                  return (
+                    <ReasoningBlock
+                      key={i}
+                      reasoning={block.reasoning}
+                      live={isLive}
+                      latestRun={
+                        i ===
+                        bodyBlocks.findLastIndex((candidate) => candidate.kind === "reasoning")
+                          ? latestRun
+                          : undefined
+                      }
+                    />
+                  );
                 }
                 return null;
               })}
@@ -598,7 +632,16 @@ export const MessageView = memo(function MessageView({
           }
           if (block.kind === "reasoning") {
             return showToolActivity ? null : (
-              <ReasoningBlock key={i} reasoning={block.reasoning} live={isLive} />
+              <ReasoningBlock
+                key={i}
+                reasoning={block.reasoning}
+                live={isLive}
+                latestRun={
+                  i === blocks.findLastIndex((candidate) => candidate.kind === "reasoning")
+                    ? latestRun
+                    : undefined
+                }
+              />
             );
           }
           if (block.kind === "subagent") {
@@ -1014,8 +1057,23 @@ function TypedMarkdown({
   );
 }
 
+const subscribeToNoRun = () => () => {};
+
 /** The model's reasoning for a turn: small grey text, open by default, tap the heading to fold it (local addition). */
-function ReasoningBlock({ reasoning, live = false }: { reasoning: string; live?: boolean }) {
+function ReasoningBlock({
+  reasoning,
+  live = false,
+  latestRun,
+}: {
+  reasoning: string;
+  live?: boolean;
+  latestRun?: { threadId: string; runId: string };
+}) {
+  const thinking = useSyncExternalStore(
+    latestRun ? webLogoAvatarActivity.subscribe : subscribeToNoRun,
+    () => !!latestRun && webLogoAvatarActivity.isRunThinking(latestRun.threadId, latestRun.runId),
+    () => false,
+  );
   const { t } = useLingui();
   const show = reasoningPreference.use();
   const typingEffect = typingEffectPreference.use();
@@ -1059,7 +1117,8 @@ function ReasoningBlock({ reasoning, live = false }: { reasoning: string; live?:
           ref={box}
           dir="auto"
           data-chat-part-body
-          className="mt-0.5 max-h-[50vh] overflow-y-auto border-s-2 border-border ps-3 text-body-sm leading-relaxed text-muted-foreground"
+          data-reasoning-shimmer={thinking || undefined}
+          className="mt-0.5 max-h-[50vh] overflow-y-auto border-s-2 border-border ps-3 text-body-sm leading-relaxed text-muted-foreground data-[reasoning-shimmer]:[&_.rk-chat-markdown>:last-child]:text-shimmer"
         >
           <ChatReasoningMarkdown>{shown}</ChatReasoningMarkdown>
         </div>

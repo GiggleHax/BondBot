@@ -4,6 +4,7 @@ import { BACKGROUND_HELPER_TRIGGER, isAppConnectionFollowUp, redactSecrets } fro
 import { isDatabaseUnavailable, recordUsage } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
+import { clearReasoningBuffer } from "../../reasoning-capture.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
 import { backgroundHelpersAllowed, HELPER_RUN_LIMITS } from "../../tasks/background-helpers.js";
@@ -39,6 +40,7 @@ import { claimRunSteering } from "./run-turn-images.js";
 import { appendToolCompletionAudit, toolCompletionOutcome } from "./tool-completion-audit.js";
 import { toolResultFingerprint } from "./tool-loop.js";
 import { keepToolStepResult } from "./tool-step-calls.js";
+import { keepDisplayToolResult } from "./tool-usage-display.js";
 
 export async function runModelTurn(
   services: RunExecutorServices,
@@ -104,6 +106,8 @@ export async function runModelTurn(
       ownCredential: resolved.ownCredential,
       active: activeModel,
     });
+  } finally {
+    clearReasoningBuffer(runId);
   }
 }
 
@@ -410,6 +414,7 @@ function modelTurnRequest(
       if (outcome) state.reply.toolOutcomes.set(completion.executionId, outcome);
       if (finishedAt) state.reply.toolFinishedAt.set(completion.executionId, finishedAt);
       keepToolStepResult(state.reply, completion, runSecrets);
+      keepDisplayToolResult(state.reply, completion, runSecrets);
       const audited = appendToolCompletionAudit(
         deps,
         {

@@ -1,4 +1,10 @@
-import type { MessageAuthor, MessageBlock, ReplyQuote, ToolHistory } from "@rakazo/contracts";
+import type {
+  MessageAuthor,
+  MessageBlock,
+  ReplyQuote,
+  ToolHistory,
+  ToolUsageHistory,
+} from "@rakazo/contracts";
 import { CHAT_MOVED_ERROR_CODE, ReplyQuotesSchema } from "@rakazo/contracts";
 import { ClientError, splitToolHistory } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
@@ -347,6 +353,7 @@ export interface CreateThreadMessageInput {
   blocks: MessageBlock[];
   /** A bot reply's tool calls as sent and returned, for its later runs only. */
   toolHistory?: ToolHistory;
+  toolUsage?: ToolUsageHistory;
   botId?: string;
   /** The signed-in person who wrote a user message; null when the sender is not a known user. */
   authorUserId?: string;
@@ -414,6 +421,7 @@ export async function createThreadMessageInTransaction(
         role: input.role,
         blocks: split.blocks as Prisma.InputJsonValue,
         ...(toolHistory ? { toolHistory: JSON.stringify(toolHistory) } : {}),
+        ...(input.toolUsage ? { toolUsage: JSON.stringify(input.toolUsage) } : {}),
         botId: input.botId,
         authorUserId: input.authorUserId,
         replyToMessageId: input.replyToMessageId,

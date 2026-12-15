@@ -2,11 +2,7 @@ import type { AgentRuntimeEvent } from "@rakazo/adapter-kit";
 import { isBackgroundRunTrigger, redactSecrets, redactSecretsAfter } from "@rakazo/core";
 import { RunHistoryWriteError, recordUsage, runLeaseTopic } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import {
-  clearReasoningBuffer,
-  reasoningEnabledFor,
-  takeReasoningChunk,
-} from "../../reasoning-capture.js";
+import { reasoningEnabledFor, takeReasoningChunk } from "../../reasoning-capture.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { withRuntimeCleanup } from "../../runtime/runtime-stream.js";
 import { snapshotReply } from "../assembly/reply-snapshot.js";
@@ -104,7 +100,10 @@ export async function consumeRunEvents(
         type: "thread.progress",
         runId,
         ephemeral: true,
-        payload: { reasoning: redactSecrets(chunk, ctx.secrets) },
+        payload: {
+          reasoning: redactSecrets(chunk, ctx.secrets),
+          ...(ctx.liveCommentary ? { retainReasoning: true } : {}),
+        },
       });
     } catch (error) {
       if (!(error instanceof RunHistoryWriteError)) throw error;
@@ -151,7 +150,6 @@ export async function consumeRunEvents(
   // until the next event or heartbeat.
   let watching = true;
   const watch = watchRunLease(ctx, () => watching);
-  let finishedNormally = false;
   try {
     for await (const event of withRuntimeCleanup(events, ctx.abortController)) {
       await settleTailFlush();
@@ -260,7 +258,6 @@ export async function consumeRunEvents(
         }
       }
     }
-    finishedNormally = true;
     return false;
   } finally {
     watching = false;
@@ -268,7 +265,6 @@ export async function consumeRunEvents(
     await settleTailFlush();
     stopReasoningTimer();
     await reasoningChain;
-    if (!finishedNormally) clearReasoningBuffer(runId);
     // Run completion clears thinking too; never let this replace the turn's own outcome.
     await publishThinking(false).catch(() => {});
   }

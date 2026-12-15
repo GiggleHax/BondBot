@@ -1,5 +1,11 @@
 import type { ProductAnalytics, RealtimeFanout } from "@rakazo/adapter-kit";
-import type { ChatAlert, MessageBlock, ProductEvent, SpaceChangeKind } from "@rakazo/contracts";
+import type {
+  ChatAlert,
+  MessageBlock,
+  ProductEvent,
+  SpaceChangeKind,
+  ToolUsageHistory,
+} from "@rakazo/contracts";
 import {
   AnalyticsTrigger,
   hasThinkingActivityMarker,
@@ -215,6 +221,7 @@ export type FinalizeRunInput = FinalizeRunBase &
         routineItemNotes?: readonly RoutineItemNote[];
         /** The runtime's record of the turn as sent, kept with the reply's tool history. */
         transcript?: string;
+        toolUsage?: ToolUsageHistory;
       }
     | {
         outcome: "failed";
@@ -1013,7 +1020,7 @@ async function finalizeRunOnce(
         botId: input.botId,
         runId: input.runId,
         ...(input.outcome === "completed"
-          ? { markUnread: input.markUnread }
+          ? { markUnread: input.markUnread, toolUsage: input.toolUsage }
           : { clientNonce: partialReplyClientNonce(input.runId) }),
       });
       const response = await appendEventInTransaction(tx, {

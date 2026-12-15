@@ -387,6 +387,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     /** The model's visible reasoning for the turn, shown collapsed (local addition: bots listed in /data/reasoning-bots.txt). */
     kind: z.literal("reasoning"),
     reasoning: z.string(),
+    retainedLive: z.literal(true).optional(),
   }),
   z.object({
     /** A note that the bot's model was switched (local addition). It has no text, so the model never reads it. */
@@ -574,6 +575,18 @@ export const ToolHistorySchema = z.object({
   transcript: z.string().optional(),
 });
 export type ToolHistory = z.infer<typeof ToolHistorySchema>;
+/** User-visible tool details, separate from model replay and never included in a message event. */
+export const ToolUsageCallSchema = z.object({
+  arguments: z.string().optional(),
+  result: z.string().optional(),
+  outcome: z.enum(["succeeded", "failed"]).optional(),
+});
+export type ToolUsageCall = z.infer<typeof ToolUsageCallSchema>;
+export const ToolUsageHistorySchema = z.object({
+  groups: z.array(z.array(z.array(ToolUsageCallSchema.nullable()))),
+});
+export type ToolUsageHistory = z.infer<typeof ToolUsageHistorySchema>;
+
 /** A step as a run replays it: what the UI shows, with its tool and kept calls when it has them. */
 export type HistoryToolStep = Extract<MessageBlock, { kind: "steps" }>["steps"][number] & {
   tool?: string;

@@ -3,6 +3,7 @@ import {
   storedImageMimeType,
   ToolStepCallSchema,
   ToolStepNameSchema,
+  ToolUsageCallSchema,
 } from "@rakazo/contracts";
 import { reportJsonColumnOnce, runTurnCheckpointRow } from "@rakazo/db";
 import { z } from "zod";
@@ -26,6 +27,7 @@ const ReplySnapshotSchema = z.object({
   ),
   toolOutcomes: z.array(z.tuple([z.string(), z.enum(["succeeded", "failed", "stopped"])])),
   toolStepCalls: z.array(z.tuple([z.string(), ToolStepCallSchema])),
+  toolUsage: z.array(z.tuple([z.string(), ToolUsageCallSchema])).optional(),
   keptResultChars: z.number(),
   latestScreenshot: z
     .object({ executionId: z.string(), mimeType: z.string(), data: z.string() })
@@ -67,6 +69,7 @@ export function snapshotReply(reply: ReplyState): ReplySnapshot {
     toolOutcomes: [...reply.toolOutcomes],
     toolFinishedAt: [...reply.toolFinishedAt],
     toolStepCalls: [...reply.toolStepCalls],
+    ...(reply.toolUsage ? { toolUsage: [...reply.toolUsage] } : {}),
     keptResultChars: reply.keptResultChars,
     ...(shot && {
       latestScreenshot: {
@@ -116,6 +119,7 @@ export function restoreReply(reply: ReplyState, saved: unknown, runId: string): 
     toolOutcomes,
     toolFinishedAt,
     toolStepCalls,
+    toolUsage,
     version: _,
     ...rest
   } = parsed.data;
@@ -123,6 +127,7 @@ export function restoreReply(reply: ReplyState, saved: unknown, runId: string): 
   reply.toolOutcomes = new Map(toolOutcomes);
   reply.toolFinishedAt = new Map(toolFinishedAt);
   reply.toolStepCalls = new Map(toolStepCalls);
+  if (toolUsage) reply.toolUsage = new Map(toolUsage);
   const mimeType = latestScreenshot && storedImageMimeType(latestScreenshot.mimeType);
   if (latestScreenshot && mimeType)
     reply.latestScreenshot = {

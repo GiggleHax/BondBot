@@ -155,6 +155,18 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
   },
   {
     section: "bondbot",
+    label: "Sound style",
+    group: "Sounds",
+    words: "retro computer earlier all choose pick change sound set",
+  },
+  {
+    section: "bondbot",
+    label: "You typing",
+    group: "Sounds",
+    words: "key press keyboard keystroke hacker deck pulsar sound preview",
+  },
+  {
+    section: "bondbot",
     label: "Message sent",
     group: "Sounds",
     words: "sound audio preview",
@@ -163,13 +175,15 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     section: "bondbot",
     label: "Bot thinking",
     group: "Sounds",
-    words: "radar blip numbers station tritone cluster dead channel sound preview",
+    words:
+      "mainframe blips tape data radar blip numbers station tritone cluster dead channel murmur counting sound preview",
   },
   {
     section: "bondbot",
     label: "Bot typing",
     group: "Sounds",
-    words: "pin drop soft blip soft radar velvet deep soft sound preview",
+    words:
+      "pc speaker adventure text data drip pin drop soft blip soft radar velvet deep soft pulsar whistler sound preview",
   },
   {
     section: "bondbot",
@@ -181,7 +195,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     section: "bondbot",
     label: "Needs attention",
     group: "Sounds",
-    words: "alert sound preview",
+    words: "alert sound preview choose pick change",
   },
   {
     section: "bondbot",

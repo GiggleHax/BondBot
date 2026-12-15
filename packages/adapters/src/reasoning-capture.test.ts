@@ -93,6 +93,16 @@ describe("reasoning-capture", () => {
     clearReasoningBuffer("run-1");
   });
 
+  it("keeps the reasoning in the transcript when live work updates leave no final text", () => {
+    const dir = makeDir();
+    delete process.env.RAKAZO_REASONING_BOTS_FILE;
+    process.env.DATA_DIR = dir;
+    reasoningCapture("live-work").delta("Earlier reasoning");
+    expect(
+      appendReasoningBlock([], "live-work", "bot-1", (text) => text, { keepWithoutReply: true }),
+    ).toEqual([{ kind: "reasoning", reasoning: "Earlier reasoning" }]);
+  });
+
   it("always strips raw <think> tags even when reasoning capture is off or tags are whitespace-only", () => {
     const dir = makeDir();
     delete process.env.RAKAZO_REASONING_BOTS_FILE;

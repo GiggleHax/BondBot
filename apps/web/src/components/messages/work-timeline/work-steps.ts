@@ -16,6 +16,8 @@ export type WorkStep = {
   /** The whole command it ran. */
   detail?: string;
   count: number;
+  /** Which of the work's tool steps its calls come from, and where in it they start. */
+  source: { step: number; from: number };
   startedAt?: string;
   finishedAt?: string;
   /** Failures are counted for a whole tool step, so its last line tells how many of them. */
@@ -58,7 +60,7 @@ export function workOf(blocks: readonly MessageBlock[], showReasoning: boolean):
     (all, name, index) => appendToolStep(all, name, { call: waiting?.pendingToolCalls?.[index] }),
     groups.flatMap((block) => block.steps),
   );
-  const steps = tools.flatMap(rows);
+  const steps = tools.flatMap((step, index) => rows(step, index));
   const reasoning = showReasoning
     ? blocks
         .flatMap((block) => (block.kind === "reasoning" ? [block.reasoning] : []))
@@ -91,7 +93,7 @@ export function replyUnderway(blocks: readonly MessageBlock[]): boolean {
   return text.length >= REPLY_MIN_CHARS || /\n\s*\n/.test(text);
 }
 
-function rows(step: ToolStep): WorkStep[] {
+function rows(step: ToolStep, source: number): WorkStep[] {
   const { label, count, outcomes, milestone, note } = step;
   const own: WorkStep[] = [];
   for (let index = 0; index < count; index += 1) {
@@ -107,6 +109,7 @@ function rows(step: ToolStep): WorkStep[] {
         title: call?.title,
         detail: call?.detail,
         count: 1,
+        source: { step: source, from: index },
         startedAt: call?.startedAt,
         finishedAt: call?.finishedAt,
       });

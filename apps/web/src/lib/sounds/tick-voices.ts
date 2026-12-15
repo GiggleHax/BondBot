@@ -1,13 +1,34 @@
-/** A tiny synthesized sound played while a bot's text streams in. Pitches in Hz, times in seconds. */
-export type TickVoice = {
-  id: string;
-  name: string;
+import adventureTextUrl from "./assets/adventure-text.wav";
+import dataDripUrl from "./assets/data-drip.wav";
+import hackerDeckUrl from "./assets/hacker-deck.wav";
+import mainframeBlipsUrl from "./assets/mainframe-blips.wav";
+import pcSpeakerUrl from "./assets/pc-speaker.wav";
+import tapeDataUrl from "./assets/tape-data.wav";
+import type { RadioSound } from "./radio-sounds";
+import {
+  biquad,
+  MURMUR,
+  PULSAR,
+  PULSAR_KEY,
+  renderRadioSound,
+  THEY_ARE_COUNTING,
+  TINY_WHISTLER,
+} from "./radio-sounds";
+import type { StyledSounds } from "./sound-styles";
+
+type Patter = {
   /** Pitches for alternate ticks and tocks, so a patter never sounds like one note repeating. */
   ticks: number[];
   tocks: number[];
-  length: number;
   /** How loud it plays against the other voices. */
   level: number;
+};
+
+/** A tiny synthesized sound played as text appears. Pitches in Hz, times in seconds. */
+type ToneVoice = Patter & {
+  id: string;
+  name: string;
+  length: number;
   pulses: number[];
   pulseLength: number;
   shape: "soft" | "held";
@@ -18,7 +39,24 @@ export type TickVoice = {
   detunes?: number[];
 };
 
-const RADAR_BLIP: TickVoice = {
+type SynthVoice = ToneVoice | (Patter & RadioSound);
+
+/** A recorded voice: one file holding several takes of equal length, back to back. */
+export type RecordedVoice = {
+  id: string;
+  name: string;
+  url: string;
+  /** Seconds each take lasts. */
+  length: number;
+  level: number;
+  /** Playback speeds for alternate ticks and tocks; a slower one sounds lower. */
+  ticks: number[];
+  tocks: number[];
+};
+
+export type TickVoice = SynthVoice | RecordedVoice;
+
+const RADAR_BLIP: ToneVoice = {
   id: "radar-blip",
   name: "Radar blip",
   ticks: [600],
@@ -31,7 +69,7 @@ const RADAR_BLIP: TickVoice = {
   cutoff: 1_500,
 };
 
-const NUMBERS_STATION: TickVoice = {
+const NUMBERS_STATION: ToneVoice = {
   id: "numbers-station",
   name: "Numbers station",
   ticks: [440],
@@ -46,7 +84,7 @@ const NUMBERS_STATION: TickVoice = {
   cutoff: 1_200,
 };
 
-const TRITONE: TickVoice = {
+const TRITONE: ToneVoice = {
   ...NUMBERS_STATION,
   id: "tritone",
   name: "Tritone",
@@ -60,7 +98,7 @@ const TRITONE: TickVoice = {
   detunes: [Math.SQRT2 - 1],
 };
 
-const CLUSTER: TickVoice = {
+const CLUSTER: ToneVoice = {
   id: "cluster",
   name: "Cluster",
   ticks: [420],
@@ -75,7 +113,7 @@ const CLUSTER: TickVoice = {
   detunes: [0.06, -0.055],
 };
 
-const DEAD_CHANNEL: TickVoice = {
+const DEAD_CHANNEL: ToneVoice = {
   ...NUMBERS_STATION,
   id: "dead-channel",
   name: "Dead channel",
@@ -90,7 +128,7 @@ const DEAD_CHANNEL: TickVoice = {
   detunes: [0.015],
 };
 
-const PIN_DROP: TickVoice = {
+const PIN_DROP: ToneVoice = {
   id: "pin-drop",
   name: "Pin drop",
   ticks: [900],
@@ -103,7 +141,7 @@ const PIN_DROP: TickVoice = {
   cutoff: 1_400,
 };
 
-const SOFT_BLIP: TickVoice = {
+const SOFT_BLIP: ToneVoice = {
   ...PIN_DROP,
   id: "soft-blip",
   name: "Soft blip",
@@ -115,7 +153,7 @@ const SOFT_BLIP: TickVoice = {
   cutoff: 1_200,
 };
 
-const SOFT_RADAR: TickVoice = {
+const SOFT_RADAR: ToneVoice = {
   ...PIN_DROP,
   id: "soft-radar",
   name: "Soft radar",
@@ -128,7 +166,7 @@ const SOFT_RADAR: TickVoice = {
   cutoff: 1_200,
 };
 
-const VELVET: TickVoice = {
+const VELVET: ToneVoice = {
   ...PIN_DROP,
   id: "velvet",
   name: "Velvet",
@@ -141,7 +179,7 @@ const VELVET: TickVoice = {
   detunes: [0.01],
 };
 
-const DEEP_SOFT: TickVoice = {
+const DEEP_SOFT: ToneVoice = {
   ...PIN_DROP,
   id: "deep-soft",
   name: "Deep soft",
@@ -153,20 +191,77 @@ const DEEP_SOFT: TickVoice = {
   cutoff: 700,
 };
 
-export const THINKING_VOICES: readonly TickVoice[] = [
-  RADAR_BLIP,
-  NUMBERS_STATION,
-  TRITONE,
-  CLUSTER,
-  DEAD_CHANNEL,
-];
-export const TYPING_VOICES: readonly TickVoice[] = [
-  PIN_DROP,
-  SOFT_BLIP,
-  SOFT_RADAR,
-  VELVET,
-  DEEP_SOFT,
-];
+const PLAIN = { ticks: [1], tocks: [0.88] };
+/** Blips that jump between notes, like a machine working something out. */
+const BLIP_NOTES = [0.67, 0.75, 0.84, 1, 1.12];
+
+export const THINKING_VOICES: StyledSounds<TickVoice> = {
+  retro: [
+    {
+      id: "mainframe-blips",
+      name: "Mainframe blips",
+      url: mainframeBlipsUrl,
+      length: 0.07,
+      level: 1.26,
+      ticks: BLIP_NOTES,
+      tocks: BLIP_NOTES,
+    },
+    { ...PLAIN, id: "tape-data", name: "Tape data", url: tapeDataUrl, length: 0.085, level: 1.2 },
+  ],
+  earlier: [
+    RADAR_BLIP,
+    NUMBERS_STATION,
+    TRITONE,
+    CLUSTER,
+    DEAD_CHANNEL,
+    { ...MURMUR, ticks: [84], tocks: [78], level: 0.6 },
+    { ...THEY_ARE_COUNTING, ticks: [430], tocks: [340], level: 0.5 },
+  ],
+};
+export const TYPING_VOICES: StyledSounds<TickVoice> = {
+  retro: [
+    {
+      ...PLAIN,
+      id: "pc-speaker",
+      name: "PC speaker",
+      url: pcSpeakerUrl,
+      length: 0.032,
+      level: 1.79,
+    },
+    {
+      ...PLAIN,
+      id: "adventure-text",
+      name: "Adventure text",
+      url: adventureTextUrl,
+      length: 0.045,
+      level: 0.85,
+    },
+    { ...PLAIN, id: "data-drip", name: "Data drip", url: dataDripUrl, length: 0.045, level: 1.49 },
+  ],
+  earlier: [
+    PIN_DROP,
+    SOFT_BLIP,
+    SOFT_RADAR,
+    VELVET,
+    DEEP_SOFT,
+    { ...PULSAR, ticks: [330], tocks: [300], level: 0.7 },
+    { ...TINY_WHISTLER, ticks: [900], tocks: [800], level: 0.35 },
+  ],
+};
+/** Your own keys: letters are ticks; space, new line and delete are tocks. */
+export const KEY_VOICES: StyledSounds<TickVoice> = {
+  retro: [
+    {
+      ...PLAIN,
+      id: "hacker-deck",
+      name: "Hacker deck",
+      url: hackerDeckUrl,
+      length: 0.09,
+      level: 0.9,
+    },
+  ],
+  earlier: [{ ...PULSAR_KEY, ticks: [170], tocks: [135], level: 2.25 }],
+};
 
 const TAU = 2 * Math.PI;
 const PULSE_LEVELS = [1, 0.6];
@@ -175,39 +270,17 @@ const ENVELOPES = {
   held: (t: number, d: number) => (t < 0 || t > d ? 0 : Math.min(1, t / 0.003, (d - t) / 0.004)),
 };
 
-function lowpass(cutoff: number, rate: number) {
-  const w = (TAU * cutoff) / rate;
-  const cos = Math.cos(w);
-  const alpha = Math.sin(w) / Math.SQRT2;
-  const a0 = 1 + alpha;
-  const b0 = (1 - cos) / 2 / a0;
-  const b1 = (1 - cos) / a0;
-  const a1 = (-2 * cos) / a0;
-  const a2 = (1 - alpha) / a0;
-  let x1 = 0;
-  let x2 = 0;
-  let y1 = 0;
-  let y2 = 0;
-  return (x: number) => {
-    const y = b0 * x + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
-    x2 = x1;
-    x1 = x;
-    y2 = y1;
-    y1 = y;
-    return y;
-  };
-}
-
 /** One take of a voice at one pitch, peak-normalized. */
 export function renderVoice(
-  voice: TickVoice,
+  voice: SynthVoice,
   pitch: number,
   rate: number,
   random: () => number = Math.random,
 ): Float32Array<ArrayBuffer> {
+  if ("signal" in voice) return renderRadioSound(voice, pitch, rate, random);
   const length = Math.max(8, Math.round(rate * voice.length));
   const data = new Float32Array(length);
-  const filter = lowpass(voice.cutoff, rate);
+  const filter = biquad("lowpass", voice.cutoff, Math.SQRT1_2, rate);
   const envelope = ENVELOPES[voice.shape];
   const ratios = [1, ...(voice.detunes ?? []).map((detune) => 1 + detune)];
   const weight = ratios.length > 1 ? 0.6 : 1;

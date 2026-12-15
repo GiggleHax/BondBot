@@ -50,6 +50,7 @@ import {
   saveLatestStepScreenshot,
 } from "./tool-step-calls.js";
 import { toolStepDisplay } from "./tool-step-display.js";
+import { displayToolCallArguments, keepDisplayToolResult } from "./tool-usage-display.js";
 
 function showToolStep(ctx: RunContext, event: RuntimeEvent<"tool">, stepLabel?: string) {
   const { reply } = ctx.state;
@@ -67,6 +68,12 @@ function showToolStep(ctx: RunContext, event: RuntimeEvent<"tool">, stepLabel?: 
       arguments: keptToolArguments(event.args, ctx.secrets),
     });
     if (early) keepToolStepResult(reply, early, ctx.secrets);
+  }
+  const usage = displayToolCallArguments(event.name, event.args, ctx.secrets);
+  if (usage) {
+    reply.toolUsage ??= new Map();
+    reply.toolUsage.set(event.executionId, usage);
+    if (early) keepDisplayToolResult(reply, early, ctx.secrets);
   }
   // A call that finished before this event was handled started its measured duration earlier.
   const earlyEnd = early && Date.parse(reply.toolFinishedAt.get(event.executionId) ?? "");
@@ -196,6 +203,7 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
     if (outcome) reply.toolOutcomes.set(event.executionId, outcome);
     if (finishedAt) reply.toolFinishedAt.set(event.executionId, finishedAt);
     keepToolStepResult(reply, completion, ctx.secrets);
+    keepDisplayToolResult(reply, completion, ctx.secrets);
     await appendToolCompletionAudit(deps, audit, completion, ctx.secrets, finishedAt, {
       refused: refusalCode(result) !== undefined,
     });

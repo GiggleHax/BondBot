@@ -1,52 +1,92 @@
 // Local addition (BondBot): sound toggles with direct audition/preview buttons for every sound.
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import { Button, Label, Switch } from "@rakazo/ui-web";
+import { Button, Label, OptionSelect, Switch } from "@rakazo/ui-web";
 import { Play, Square, Volume2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
+import { attentionSoundPreference } from "../../lib/preferences/attention-sound-pref";
 import { useAccountChatPreferences } from "../../lib/preferences/chat-preferences";
 import type { ChatSoundKind } from "../../lib/preferences/chat-sound-mutes-pref";
 import {
   mutedChatSoundsPreference,
   setChatSoundMuted,
 } from "../../lib/preferences/chat-sound-mutes-pref";
+import { soundStylePreference } from "../../lib/preferences/sound-style-pref";
+import { ATTENTION_SOUNDS } from "../../lib/sounds/attention-sounds";
 import type { ChatSoundCue } from "../../lib/sounds/chat-sound-events";
 import { chatSounds } from "../../lib/sounds/chat-sounds";
-import { THINKING_VOICES, TYPING_VOICES } from "../../lib/sounds/tick-voices";
+import type { StyledSounds } from "../../lib/sounds/sound-styles";
+import { SOUND_STYLES, soundsIn } from "../../lib/sounds/sound-styles";
+import type { TickVoice } from "../../lib/sounds/tick-voices";
+import { KEY_VOICES, THINKING_VOICES, TYPING_VOICES } from "../../lib/sounds/tick-voices";
 
+type VoiceKind = "keys" | "thinking" | "typing";
 type CueRow = {
-  kind: Exclude<ChatSoundKind, "thinking" | "typing">;
-  cue: ChatSoundCue;
+  kind: Exclude<ChatSoundKind, VoiceKind>;
+  preview: () => Promise<number>;
   label: string;
   description: string;
 };
 
+const cue = (name: ChatSoundCue) => () => chatSounds.previewCue(name);
+
 const CUE_ROWS: readonly CueRow[] = [
   {
     kind: "sent",
-    cue: "sent",
+    preview: cue("sent"),
     label: "Message sent",
-    description: "Soft click when you send a message (4 variations).",
+    description: "Soft sound when you send a message.",
   },
   {
     kind: "tools",
-    cue: "working",
+    preview: cue("working"),
     label: "Tool activity",
-    description: "Subtle chime when a bot runs a tool (4 variations).",
+    description: "Subtle sound when a bot runs a tool.",
   },
   {
     kind: "attention",
-    cue: "attention",
+    preview: cue("attention"),
     label: "Needs attention",
-    description: "Alert tone when a bot asks a question or needs approval.",
+    description: "Plays when a bot asks a question or needs approval.",
   },
   {
     kind: "error",
-    cue: "error",
+    preview: cue("error"),
     label: "Error",
     description: "Distinct alert tone when a run fails.",
   },
 ];
+
+type VoiceRow = {
+  kind: VoiceKind;
+  label: string;
+  description: string;
+  voices: StyledSounds<TickVoice>;
+};
+
+const VOICE_ROWS: readonly VoiceRow[] = [
+  {
+    kind: "keys",
+    label: "You typing",
+    description: "Soft sound on each key you press in the message box.",
+    voices: KEY_VOICES,
+  },
+  {
+    kind: "thinking",
+    label: "Bot thinking",
+    description: "Quiet pulse while a bot reasons. The voice changes as it goes.",
+    voices: THINKING_VOICES,
+  },
+  {
+    kind: "typing",
+    label: "Bot typing",
+    description: "Soft patter while a bot writes its reply. The voice changes as it goes.",
+    voices: TYPING_VOICES,
+  },
+];
+
+const STYLE_OPTIONS = SOUND_STYLES.map(({ id, name }) => ({ value: id, label: name }));
+const ATTENTION_OPTIONS = ATTENTION_SOUNDS.map(({ id, name }) => ({ value: id, label: name }));
 
 function PreviewButton({
   id,
@@ -87,6 +127,8 @@ function PreviewButton({
 export function ChatSoundSettings() {
   const { chatPreferences, isLoading, chatSave } = useAccountChatPreferences();
   const muted = mutedChatSoundsPreference.use();
+  const attentionSound = attentionSoundPreference.use();
+  const soundStyle = soundStylePreference.use();
   const masterOn = Boolean(chatPreferences?.notificationSounds);
   const masterAvailable = chatPreferences?.notificationSounds !== undefined;
   const masterId = useId();
@@ -108,6 +150,10 @@ export function ChatSoundSettings() {
       setPlaying(null);
       return;
     }
+    startPreview(id, play);
+  }
+
+  function startPreview(id: string, play: () => Promise<number>) {
     const seq = (playing?.seq ?? 0) + 1;
     setPlaying({ id, untilMs: null, seq });
     void play()
@@ -144,6 +190,25 @@ export function ChatSoundSettings() {
         />
       ) : null}
 
+      <SettingsRow
+        label="Sound style"
+        description="The sounds you hear for sending, typing, thinking and tools on this device."
+        control={
+          <OptionSelect
+            size="sm"
+            aria-label="Sound style"
+            data-testid="sound-style-picker"
+            className="w-44"
+            value={soundStyle}
+            options={STYLE_OPTIONS}
+            onValueChange={(id) => {
+              soundStylePreference.set(id);
+              startPreview("sent", cue("sent"));
+            }}
+          />
+        }
+      />
+
       {CUE_ROWS.map((row) => {
         const enabled = !muted.includes(row.kind);
         return (
@@ -164,7 +229,7 @@ export function ChatSoundSettings() {
                   id={row.kind}
                   label={row.label}
                   playingId={playingId}
-                  onPlay={() => audition(row.kind, () => chatSounds.previewCue(row.cue))}
+                  onPlay={() => audition(row.kind, row.preview)}
                 />
                 <Switch
                   id={`${rowId}-${row.kind}`}
@@ -174,75 +239,60 @@ export function ChatSoundSettings() {
                 />
               </div>
             }
-          />
+          >
+            {row.kind === "attention" ? (
+              <OptionSelect
+                size="sm"
+                aria-label="Needs attention sound"
+                data-testid="attention-sound-picker"
+                className="mt-2.5 w-52"
+                value={attentionSound}
+                options={ATTENTION_OPTIONS}
+                onValueChange={(id) => {
+                  attentionSoundPreference.set(id);
+                  startPreview(row.kind, row.preview);
+                }}
+              />
+            ) : null}
+          </SettingsRow>
         );
       })}
 
-      <SettingsRow
-        label={
-          <Label htmlFor={`${rowId}-thinking`} className="text-body font-normal text-foreground">
-            Bot thinking
-          </Label>
-        }
-        description="Quiet pulse while a bot reasons. The voice changes as it goes."
-        control={
-          <Switch
-            id={`${rowId}-thinking`}
-            data-testid="chat-sound-thinking"
-            checked={!muted.includes("thinking")}
-            onCheckedChange={(checked) => setChatSoundMuted("thinking", !checked)}
-          />
-        }
-      >
-        <div className="mt-2.5 flex flex-wrap items-center gap-2">
-          <Volume2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
-          {THINKING_VOICES.map((voice, index) => (
-            <PreviewButton
-              key={voice.id}
-              id={`thinking-${voice.id}`}
-              label={voice.name}
-              compact
-              playingId={playingId}
-              onPlay={() =>
-                audition(`thinking-${voice.id}`, () => chatSounds.previewVoice("thinking", index))
-              }
+      {VOICE_ROWS.map(({ kind, label, description, voices }) => (
+        <SettingsRow
+          key={kind}
+          label={
+            <Label htmlFor={`${rowId}-${kind}`} className="text-body font-normal text-foreground">
+              {label}
+            </Label>
+          }
+          description={description}
+          control={
+            <Switch
+              id={`${rowId}-${kind}`}
+              data-testid={`chat-sound-${kind}`}
+              checked={!muted.includes(kind)}
+              onCheckedChange={(checked) => setChatSoundMuted(kind, !checked)}
             />
-          ))}
-        </div>
-      </SettingsRow>
-
-      <SettingsRow
-        label={
-          <Label htmlFor={`${rowId}-typing`} className="text-body font-normal text-foreground">
-            Bot typing
-          </Label>
-        }
-        description="Soft patter while a bot writes its reply. The voice changes as it goes."
-        control={
-          <Switch
-            id={`${rowId}-typing`}
-            data-testid="chat-sound-typing"
-            checked={!muted.includes("typing")}
-            onCheckedChange={(checked) => setChatSoundMuted("typing", !checked)}
-          />
-        }
-      >
-        <div className="mt-2.5 flex flex-wrap items-center gap-2">
-          <Volume2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
-          {TYPING_VOICES.map((voice, index) => (
-            <PreviewButton
-              key={voice.id}
-              id={`typing-${voice.id}`}
-              label={voice.name}
-              compact
-              playingId={playingId}
-              onPlay={() =>
-                audition(`typing-${voice.id}`, () => chatSounds.previewVoice("typing", index))
-              }
-            />
-          ))}
-        </div>
-      </SettingsRow>
+          }
+        >
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <Volume2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            {soundsIn(voices, soundStyle).map((voice) => (
+              <PreviewButton
+                key={voice.id}
+                id={`${kind}-${voice.id}`}
+                label={voice.name}
+                compact
+                playingId={playingId}
+                onPlay={() =>
+                  audition(`${kind}-${voice.id}`, () => chatSounds.previewVoice(kind, voice))
+                }
+              />
+            ))}
+          </div>
+        </SettingsRow>
+      ))}
 
       {!masterOn && masterAvailable ? (
         <p className="px-4 py-3 text-body-sm text-muted-foreground">

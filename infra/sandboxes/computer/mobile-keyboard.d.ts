@@ -20,8 +20,14 @@ export function attachMobileTrackpad(
     surface: unknown;
     pointer?: unknown;
     viewControls?: unknown;
+    dragLockButton?: unknown;
+    zoomResetButton?: unknown;
     documentTarget?: unknown;
     sensitivity?: number;
+    accelerate?: boolean;
+    holdDragMs?: number;
+    doubleTapDragMs?: number;
+    onActivity?: () => void;
   },
 ): () => void;
 
