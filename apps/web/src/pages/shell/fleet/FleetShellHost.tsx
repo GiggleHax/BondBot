@@ -1,8 +1,5 @@
-import { useNow } from "@rakazo/chat-ui/hooks";
-import type { Bot, ComputerUpdate } from "@rakazo/contracts";
-import { computerUpdateStages } from "@rakazo/core";
+import type { Bot } from "@rakazo/contracts";
 import { useQuery } from "@tanstack/react-query";
-import type { ComponentProps } from "react";
 import {
   Suspense,
   useCallback,
@@ -23,8 +20,8 @@ import { multiviewOpenPreference } from "../../../lib/preferences/multiview-pref
 import { useQueryUserId, useSpaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { MultiviewTiles } from "../multiview/use-multiview-tiles";
+import type { ComputerLogRowProps } from "../sidebar/ComputerLogRow";
 import type { ComputerVpnController } from "../use-computer-vpn";
-import { useComputerLogCopy } from "./computer-log-copy";
 import { FleetStatusTicker } from "./FleetStatusTicker";
 import { useFleetInbox } from "./use-fleet-inbox";
 import { useFleetOverview } from "./use-fleet-overview";
@@ -38,36 +35,6 @@ const ApprovalsInboxDrawer = lazyComponent(() =>
 const ComputerLogDrawer = lazyComponent(() =>
   import("./ComputerLogDrawer").then((module) => module.ComputerLogDrawer),
 );
-
-/** The strip with the running restart's elapsed time, ticking here so the shell does not re-render. */
-function LiveFleetStatusTicker({
-  update,
-  startedAt,
-  ...props
-}: Omit<ComponentProps<typeof FleetStatusTicker>, "restarting"> & {
-  update: ComputerUpdate | null;
-  /** When the log recorded the update's start; null until it has. */
-  startedAt: string | null;
-}) {
-  const copy = useComputerLogCopy();
-  const now = useNow(update && startedAt ? 1000 : null);
-  const stages = update ? computerUpdateStages(update.action) : [];
-  return (
-    <FleetStatusTicker
-      {...props}
-      restarting={
-        update
-          ? {
-              name: copy.computer(update),
-              stepNumber: Math.max(1, stages.indexOf(update.stage) + 1),
-              totalSteps: stages.length,
-              elapsedMs: startedAt ? now - Date.parse(startedAt) : null,
-            }
-          : null
-      }
-    />
-  );
-}
 
 /**
  * Coordinates Fleet Mission Control, Fleet Wall shortcut, and the Needs You Inbox
@@ -183,18 +150,21 @@ export function useFleetShell({
   );
 
   const ticker = (
-    <LiveFleetStatusTicker
+    <FleetStatusTicker
       overview={fleet.overview}
       inboxCount={inbox.items.length}
       onOpenMissionControl={() => setMissionOpen(true)}
       onOpenFleetWall={openFleetWall}
       onOpenInbox={() => setInboxOpen(true)}
-      onOpenLog={() => setLogOpen(true)}
-      logMarker={logMarker}
-      update={restarting}
-      startedAt={restartStartedAt}
     />
   );
+  const computerLog: ComputerLogRowProps = {
+    onOpen: () => setLogOpen(true),
+    logMarker,
+    hasEvents: (log.data?.events.length ?? 0) > 0,
+    update: restarting,
+    startedAt: restartStartedAt,
+  };
 
   return {
     ticker,
@@ -204,6 +174,7 @@ export function useFleetShell({
     setInboxOpen,
     logOpen,
     setLogOpen,
+    computerLog,
     fleet,
     inbox,
     jumpToChat,

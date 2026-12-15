@@ -8872,7 +8872,7 @@ msgstr "Local computer access requires the latest desktop app."
 msgid "Local network (HTTP)"
 msgstr "Local network (HTTP)"
 
-#: apps/web/src/pages/shell/fleet/FleetStatusTicker.tsx
+#: apps/web/src/pages/shell/sidebar/ComputerLogRow.tsx
 msgid "Log"
 msgstr "Log"
 
@@ -9787,7 +9787,7 @@ msgstr "New email"
 msgid "New event"
 msgstr "New event"
 
-#: apps/web/src/pages/shell/fleet/FleetStatusTicker.tsx
+#: apps/web/src/pages/shell/sidebar/ComputerLogRow.tsx
 msgid "New failure"
 msgstr "New failure"
 
@@ -12416,7 +12416,7 @@ msgstr "Restart server"
 msgid "Restart to update"
 msgstr "Restart to update"
 
-#: apps/web/src/pages/shell/fleet/FleetStatusTicker.tsx
+#: apps/web/src/pages/shell/sidebar/ComputerLogRow.tsx
 msgid "restarting"
 msgstr "restarting"
 
@@ -14211,7 +14211,7 @@ msgid "Status"
 msgstr "Status"
 
 #: apps/web/src/pages/shell/fleet/ComputerLogDrawer.tsx
-#: apps/web/src/pages/shell/fleet/FleetStatusTicker.tsx
+#: apps/web/src/pages/shell/sidebar/ComputerLogRow.tsx
 msgid "step {step} of {total}"
 msgstr "step {step} of {total}"
 

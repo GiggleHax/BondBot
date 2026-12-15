@@ -40,6 +40,8 @@ import { useAppRail } from "../app-rail";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
+import type { ComputerLogRowProps } from "./ComputerLogRow";
+import { ComputerLogRow } from "./ComputerLogRow";
 import { SidebarFooter } from "./sidebar-footer";
 import type { BulkBotSelection } from "./use-bulk-bot-selection";
 
@@ -145,6 +147,7 @@ export function ShellSidebar({
   hasSelectableBots?: boolean;
   fleetShell?: {
     setMissionOpen: (open: boolean) => void;
+    computerLog: ComputerLogRowProps;
   };
 }) {
   const { t } = useLingui();
@@ -393,6 +396,7 @@ export function ShellSidebar({
           openSkills={openSkills}
           footerLogos={footerLogos}
           openSpaceChat={openSpaceChat}
+          computerLog={fleetShell?.computerLog}
         />
       </Sidebar>
     </>
@@ -410,6 +414,7 @@ function ShellSidebarFooter({
   openSkills,
   footerLogos,
   openSpaceChat,
+  computerLog,
 }: {
   mini: boolean;
   user: User | undefined;
@@ -421,6 +426,7 @@ function ShellSidebarFooter({
   openSkills: () => void;
   footerLogos: AppMarks;
   openSpaceChat: (spaceId: string, path: string) => void;
+  computerLog: ComputerLogRowProps | undefined;
 }) {
   const { t, i18n } = useLingui();
   const userId = useQueryUserId();
@@ -484,6 +490,7 @@ function ShellSidebarFooter({
           ) : null}
         </div>
       ) : null}
+      {computerLog && !mini ? <ComputerLogRow {...computerLog} /> : null}
       <SidebarFooter
         mini={mini}
         name={userName}

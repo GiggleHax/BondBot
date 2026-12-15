@@ -1,21 +1,10 @@
-import { useLingui } from "@lingui/react/macro";
-import { Activity, Bell, Grid3X3, ScrollText, ShieldAlert } from "lucide-react";
-import { formatElapsed } from "../../../lib/computers/computer-log";
+import { Activity, Bell, Grid3X3, ShieldAlert } from "lucide-react";
 import type { FleetOverview } from "./fleet-api";
 import { formatUsd } from "./fleet-api";
 
-/** The update or recovery running now, from the server's update list. */
-type FleetRestart = {
-  name: string;
-  stepNumber: number;
-  totalSteps: number;
-  /** Null until the log has the update's start, so no time is guessed. */
-  elapsedMs: number | null;
-};
-
 /**
  * Compact live fleet telemetry strip shown in the sidebar/header with one-click
- * access to Mission Control, Fleet Wall (9/16/25), the Needs You Inbox and the computer log.
+ * access to Mission Control, Fleet Wall (9/16/25), and the Needs You Inbox.
  */
 export function FleetStatusTicker({
   overview,
@@ -23,22 +12,13 @@ export function FleetStatusTicker({
   onOpenMissionControl,
   onOpenFleetWall,
   onOpenInbox,
-  onOpenLog,
-  logMarker,
-  restarting,
 }: {
   overview: FleetOverview;
   inboxCount: number;
   onOpenMissionControl: () => void;
   onOpenFleetWall: () => void;
   onOpenInbox: () => void;
-  onOpenLog: () => void;
-  logMarker: boolean;
-  restarting: FleetRestart | null;
 }) {
-  const { t } = useLingui();
-  const step = restarting?.stepNumber ?? 0;
-  const total = restarting?.totalSteps ?? 0;
   const needsYou = Math.max(overview.needsYouCount, inboxCount);
   const running = overview.runningCount;
   const vpnAlerts = overview.vpnAlertCount;
@@ -47,7 +27,7 @@ export function FleetStatusTicker({
   return (
     <div
       data-testid="fleet-status-ticker"
-      className="@container mx-2.5 mb-2 rounded-xl border border-border/80 bg-card/80 px-2.5 py-2 shadow-xs"
+      className="mx-2.5 mb-2 rounded-xl border border-border/80 bg-card/80 px-2.5 py-2 shadow-xs"
     >
       <button
         type="button"
@@ -74,48 +54,12 @@ export function FleetStatusTicker({
         </span>
       </button>
 
-      {restarting ? (
-        <div data-testid="fleet-restarting" className="mt-1.5">
-          <p className="flex min-w-0 items-center gap-1.5 text-caption leading-snug text-muted-foreground">
-            <span
-              data-testid="fleet-restarting-name"
-              className="min-w-0 truncate font-medium text-foreground"
-            >
-              {restarting.name}
-            </span>
-            <span className="shrink-0">{t`restarting`}</span>
-            <span className="shrink-0 tabular-nums">{t`step ${step} of ${total}`}</span>
-            {restarting.elapsedMs === null ? null : (
-              <span className="shrink-0 tabular-nums">{formatElapsed(restarting.elapsedMs)}</span>
-            )}
-          </p>
-          <div aria-hidden="true" className="mt-1 flex gap-0.5">
-            {Array.from({ length: restarting.totalSteps }, (_, index) => (
-              <span
-                key={index}
-                data-testid="fleet-restarting-segment"
-                className={`h-1 min-w-0 flex-1 rounded-full ${
-                  index + 1 < restarting.stepNumber
-                    ? "bg-status-working"
-                    : index + 1 === restarting.stepNumber
-                      ? "bg-status-working/50"
-                      : "bg-muted"
-                }`}
-              />
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      <div
-        data-testid="fleet-ticker-actions"
-        className="mt-1.5 grid grid-cols-2 gap-1 @min-[20rem]:grid-cols-4"
-      >
+      <div className="mt-1.5 flex items-center gap-1">
         <button
           type="button"
           onClick={onOpenMissionControl}
           data-testid="open-mission-control-btn"
-          className="inline-flex min-w-0 flex-1 items-center justify-center gap-1 rounded-lg bg-muted/70 px-2 py-1 text-caption font-medium text-foreground transition-colors hover:bg-muted"
+          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-muted/70 px-2 py-1 text-caption font-medium text-foreground transition-colors hover:bg-muted"
         >
           <Activity size={12} aria-hidden="true" />
           <span className="truncate">Mission</span>
@@ -124,7 +68,7 @@ export function FleetStatusTicker({
           type="button"
           onClick={onOpenFleetWall}
           data-testid="open-fleet-wall-btn"
-          className="inline-flex min-w-0 flex-1 items-center justify-center gap-1 rounded-lg bg-muted/70 px-2 py-1 text-caption font-medium text-foreground transition-colors hover:bg-muted"
+          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-muted/70 px-2 py-1 text-caption font-medium text-foreground transition-colors hover:bg-muted"
         >
           <Grid3X3 size={12} aria-hidden="true" />
           <span className="truncate">Wall</span>
@@ -133,7 +77,7 @@ export function FleetStatusTicker({
           type="button"
           onClick={onOpenInbox}
           data-testid="open-approvals-inbox-btn"
-          className={`inline-flex min-w-0 flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1 text-caption font-medium transition-colors ${
+          className={`inline-flex flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1 text-caption font-medium transition-colors ${
             needsYou > 0
               ? "bg-amber-500/15 text-amber-500 ring-1 ring-amber-500/35 hover:bg-amber-500/25"
               : vpnAlerts > 0
@@ -153,23 +97,6 @@ export function FleetStatusTicker({
               className="rounded-full bg-amber-500 px-1.5 text-caption font-bold leading-tight text-zinc-950 tabular-nums"
             >
               {needsYou}
-            </span>
-          ) : null}
-        </button>
-        <button
-          type="button"
-          onClick={onOpenLog}
-          data-testid="open-computer-log-btn"
-          className="inline-flex min-w-0 flex-1 items-center justify-center gap-1 rounded-lg bg-muted/70 px-2 py-1 text-caption font-medium text-foreground transition-colors hover:bg-muted"
-        >
-          <ScrollText size={12} aria-hidden="true" />
-          <span className="truncate">{t`Log`}</span>
-          {logMarker ? (
-            <span
-              data-testid="computer-log-marker"
-              className="size-1.5 shrink-0 rounded-full bg-destructive"
-            >
-              <span className="sr-only">{t`New failure`}</span>
             </span>
           ) : null}
         </button>
