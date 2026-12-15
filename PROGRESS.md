@@ -105,3 +105,5 @@ Review follow-up: Withhold display arguments and results when recognizable cooki
 
 - Color existing shell command blocks with a Zsh-inspired light/dark palette. The browser lazily loads only Shiki's shell grammar and JavaScript engine; it never executes command text. Plain text is the fallback, and tool arguments, results, storage, and access controls are unchanged.
 - The regression failed on the old renderer. The 17 timeline tests cover command roles, multiline text preservation, escaped variables, and unchanged non-shell details. Web typechecks, changed-file Biome, and 327 repository checks passed. A clean offline dependency install was blocked by uncached registry policy metadata; local verification used the locked, cached packages. Browser E2E was not run.
+
+- Follow-up: bumped web/desktop to `0.35.4` and API to `1.37.4` on the same PR branch. Verified release values, changelog, and changed-file Biome.
