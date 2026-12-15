@@ -1,3 +1,4 @@
+import { createRouterClient } from "@orpc/server";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -10,6 +11,8 @@ import {
   runAsTenant,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { RouterDeps } from "../router.js";
+import { createRouter } from "../router.js";
 import { loadMessagePage } from "./thread-message-pages.js";
 import { threadSnapshot } from "./thread-snapshot.js";
 import { resolveThreadTarget } from "./thread-target.js";
@@ -27,6 +30,7 @@ describePostgres("a reply's kept tool calls (PostgreSQL)", () => {
   let system: PrismaClient;
   let close: () => Promise<void>;
   let actor: Actor;
+  let peer: Actor;
   let botId: string;
   let threadId: string;
   const address = `+1555${Math.floor(Math.random() * 9_000_000 + 1_000_000)}`;
@@ -47,6 +51,23 @@ describePostgres("a reply's kept tool calls (PostgreSQL)", () => {
     );
     ({ botId, threadId } = identity);
     actor = { ...identity, email: "fixture@example.test", isDeploymentOwner: false };
+    peer = { ...actor, userId: `${actor.userId}-peer`, email: `${address.slice(1)}@peer.test` };
+    await system.user.create({
+      data: { id: peer.userId, name: "Peer", email: peer.email, emailVerified: true },
+    });
+    const space = await system.space.findUniqueOrThrow({ where: { id: actor.spaceId } });
+    await system.member.create({
+      data: {
+        id: `${peer.userId}-member`,
+        organizationId: space.organizationId,
+        userId: peer.userId,
+        role: "member",
+        createdAt: new Date(),
+      },
+    });
+    await system.spaceMember.findUniqueOrThrow({
+      where: { spaceId_userId: { spaceId: actor.spaceId, userId: peer.userId } },
+    });
   });
 
   afterAll(async () => {
@@ -54,7 +75,7 @@ describePostgres("a reply's kept tool calls (PostgreSQL)", () => {
       if (actor) {
         await system.messagingIdentity.deleteMany({ where: { provider: "sendblue", address } });
         await system.organization.deleteMany({ where: { id: actor.spaceId } });
-        await system.user.deleteMany({ where: { id: actor.userId } });
+        await system.user.deleteMany({ where: { id: { in: [actor.userId, peer.userId] } } });
       }
     } finally {
       await close?.();
@@ -135,7 +156,7 @@ describePostgres("a reply's kept tool calls (PostgreSQL)", () => {
       ].filter((marker) => json.includes(marker));
     };
 
-    await runAsTenant(actor, async () => {
+    const messageId = await runAsTenant(actor, async () => {
       const event = await prisma.event.findFirstOrThrow({
         where: { threadId, runId: run.id, type: "thread.message.created" },
       });
@@ -161,7 +182,17 @@ describePostgres("a reply's kept tool calls (PostgreSQL)", () => {
         steps: [{ label: "Shell", count: 1, outcomes: { succeeded: 1 } }],
         durationMs: expect.any(Number),
       });
+      return row.id;
     });
+
+    const router = createRouter({ prisma, env: {} } as RouterDeps);
+    const ownerClient = createRouterClient(router, { context: { actor } });
+    const peerClient = createRouterClient(router, { context: { actor: peer } });
+    await expect(ownerClient.threads.toolUsage({ botId, messageId })).resolves.toEqual(toolUsage);
+    const peerSnapshot = await peerClient.threads.get({ botId });
+    expect(peerSnapshot.messages.some((message) => message.id === messageId)).toBe(true);
+    expect(leaks(peerSnapshot)).toEqual([]);
+    await expect(peerClient.threads.toolUsage({ botId, messageId })).resolves.toBeNull();
 
     // The bot's next run reads the calls back.
     const history = await runAsTenant(actor, () =>

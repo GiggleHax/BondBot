@@ -8,6 +8,12 @@ import { SECRET_TOOL, toolCompletionOutcome } from "./tool-completion-audit.js";
 import { bounded, keptToolArguments, keptToolResult } from "./tool-step-calls.js";
 
 const DISPLAY_TEXT_MAX = 4_000;
+// Withhold the payload instead of guessing where a credential header value ends. Check plain
+// headers, object fields and header pairs before the display bound can separate name from value.
+const CREDENTIAL_HEADER =
+  /\b(?:(?:set[-_ ]?)?cookies?|(?:proxy[-_ ]?)?authorization|x[-_]api[-_]key)(?:["'\\]+\s*[,:]|\s*[:=])/i;
+
+const containsCredentialHeader = (text: string) => CREDENTIAL_HEADER.test(text);
 
 export function displayToolCallArguments(
   name: string,
@@ -17,7 +23,9 @@ export function displayToolCallArguments(
   if (SECRET_TOOL.test(name) || name === READ_MEETING_TRANSCRIPT || name === READ_TOOL_RESULT)
     return;
   const text = keptToolArguments(args, secrets);
-  return text === undefined ? {} : { arguments: bounded(text, DISPLAY_TEXT_MAX, secrets) };
+  return text === undefined || containsCredentialHeader(text)
+    ? {}
+    : { arguments: bounded(text, DISPLAY_TEXT_MAX, secrets) };
 }
 
 export function keepDisplayToolResult(
@@ -27,7 +35,7 @@ export function keepDisplayToolResult(
 ) {
   const call = reply.toolUsage?.get(completion.executionId);
   if (!call || completion.paused) return;
-  const result = keptToolResult(completion, secrets, DISPLAY_TEXT_MAX);
+  const result = keptToolResult(completion, secrets, DISPLAY_TEXT_MAX, containsCredentialHeader);
   const outcome = toolCompletionOutcome(completion);
   reply.toolUsage?.set(completion.executionId, {
     ...call,

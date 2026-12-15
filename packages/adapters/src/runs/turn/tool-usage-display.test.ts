@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { displayToolCallArguments, toolUsageForReply } from "./tool-usage-display.js";
+import {
+  displayToolCallArguments,
+  keepDisplayToolResult,
+  toolUsageForReply,
+} from "./tool-usage-display.js";
 
 it("aligns independent call details to their rows past the model's replay limit", () => {
   const calls = Array.from({ length: 41 }, (_, index) => ({
@@ -55,4 +59,48 @@ it("redacts secrets learned after a display call was captured", () => {
   expect(call?.arguments).toContain("command");
   expect(call?.result).toContain("output");
   expect(JSON.stringify(call)).not.toContain(secret);
+});
+
+it.each([
+  "HTTP/2 200\nSet-Cookie: fixture=value",
+  '{"headers":{"cookie":["fixture=value"]}}',
+  '[["Proxy-Authorization", "Basic fixture-value"]]',
+  `${"x".repeat(5_000)}\nSet-Cookie: ${"y".repeat(5_000)}`,
+])("withholds results containing credential headers before bounding display text", (text) => {
+  const toolUsage = new Map([["call", { arguments: "{}" }]]);
+  keepDisplayToolResult(
+    { toolUsage },
+    {
+      name: "shell",
+      executionId: "call",
+      durationMs: 20,
+      result: { content: [{ type: "text", text }] },
+    },
+    [],
+  );
+  expect(toolUsage.get("call")).toEqual({ arguments: "{}", outcome: "succeeded" });
+});
+
+it("withholds arguments containing cookie headers", () => {
+  const captured = displayToolCallArguments(
+    "shell",
+    { command: "request -H 'Cookie: fixture=value'" },
+    [],
+  );
+  expect(captured).toEqual({});
+});
+
+it("keeps ordinary results for inspection", () => {
+  const toolUsage = new Map([["call", {}]]);
+  keepDisplayToolResult(
+    { toolUsage },
+    {
+      name: "shell",
+      executionId: "call",
+      durationMs: 20,
+      result: { content: [{ type: "text", text: "done" }] },
+    },
+    [],
+  );
+  expect(toolUsage.get("call")).toEqual({ result: "done", outcome: "succeeded" });
 });
