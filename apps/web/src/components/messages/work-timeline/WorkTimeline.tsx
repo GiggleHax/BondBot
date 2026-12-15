@@ -461,8 +461,8 @@ function StepRow({
     usage?.status === "loaded"
       ? usage.steps[step.source.step]?.slice(step.source.from, step.source.from + step.count)
       : undefined;
-  // The call's own arguments say the same, and in full.
-  const command = calls?.some((call) => call?.arguments) ? undefined : stepCommand(step);
+  const showDetail = step.kind === "shell" || !calls?.some((call) => call?.arguments);
+  const command = showDetail ? stepCommand(step) : undefined;
   const open = running || shown;
   const said = note ?? step.note;
   const stamp = step.count === 1 ? toolCallStamp(step, now) : null;

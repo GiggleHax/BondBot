@@ -107,3 +107,8 @@ Review follow-up: Withhold display arguments and results when recognizable cooki
 - The regression failed on the old renderer. The 17 timeline tests cover command roles, multiline text preservation, escaped variables, and unchanged non-shell details. Web typechecks, changed-file Biome, and 327 repository checks passed. A clean offline dependency install was blocked by uncached registry policy metadata; local verification used the locked, cached packages. Browser E2E was not run.
 
 - Follow-up: bumped web/desktop to `0.35.4` and API to `1.37.4` on the same PR branch. Verified release values, changelog, and changed-file Biome.
+
+## 2026-12-15 — Keep shell highlighting after completion
+
+- Completed Work Timeline rows used to hide the shell command as soon as Arguments loaded. Shell rows now keep the existing command block and highlighting alongside Arguments and Result. Non-shell rows are unchanged.
+- The component regression reproduced the missing command with loaded usage, then passed with the fix. All 18 timeline tests, web and web E2E typechecks, changed-file Biome, and `git diff --check` passed. Browser E2E was not run.

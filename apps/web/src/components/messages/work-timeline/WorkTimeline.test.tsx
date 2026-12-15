@@ -99,6 +99,23 @@ echo "$HOME" \\$NO`;
     expect(words("variable")).toEqual(["$HOME"]);
   });
 
+  it("keeps the highlighted shell command when completed usage loads", async () => {
+    const view = mount();
+    const command = "git log --oneline\nhead -12";
+    view.render([tools(call("Shell cmd on device", 0, 2, "Inspect changes", command))], false, {
+      loadUsage: async () => [[{ arguments: JSON.stringify({ command }), result: "output" }]],
+    });
+    view.click(view.header());
+    view.click(row(view, "Inspect changes").querySelector("button")!);
+    await vi.waitFor(() => expect(view.get("[data-testid=tool-usage-call]")).not.toBeNull());
+    const block = view.get("[data-testid=tool-step-command]");
+    expect(block?.textContent).toBe(command);
+    await vi.waitFor(() =>
+      expect(block?.querySelector('[data-shell-token="flag"]')?.textContent).toBe("--oneline"),
+    );
+    expect(view.get("[data-testid=tool-usage-call]")?.textContent).toContain("output");
+  });
+
   it("leaves non-shell details as plain text", () => {
     const view = mount();
     const detail = "git log --oneline";
