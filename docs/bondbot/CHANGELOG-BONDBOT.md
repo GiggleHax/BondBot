@@ -3,6 +3,16 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.37.0 / 1.39.0 (2026-12-15)  RetroQuake Sounds
+
+A new sound style, RetroQuake, keeps Retro computer's key, thinking and typing sounds and swaps in four sounds from the original Quake.
+
+- **Message sent**: the shotgun pump.
+- **Tool activity**: the base computer hum, played very quietly.
+- **Needs attention**: "You found a secret area!"
+- **Error**: a player pain grunt.
+- **Needs attention follows the style**: the picker starts on "Match sound style". Retro computer and Earlier sounds still play Dungeon message, and a sound you picked yourself stays picked.
+
 ## v0.36.0 / 1.38.0 (2026-12-15)  Quiet Motion
 
 Eight moments that used to snap now move, briefly and once. They play with reduced motion on too.
