@@ -10,7 +10,7 @@ A new sound style, RetroQuake, keeps Retro computer's thinking sounds and plays 
 - **Your keys**: the nailgun, cut to its first snap.
 - **Bot replies**: the super nailgun, cut the same way.
 - **Message sent**: the shotgun pump.
-- **Tool activity**: the base computer hum, played very quietly.
+- **Tool activity**: the base computer beeps, played very quietly with the fan noise filtered out.
 - **Needs attention**: "You found a secret area!"
 - **Error**: a player pain grunt.
 - **Needs attention follows the style**: the picker starts on "Match sound style". Retro computer and Earlier sounds still play Dungeon message, and a sound you picked yourself stays picked.
