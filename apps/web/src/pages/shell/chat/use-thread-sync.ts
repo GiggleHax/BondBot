@@ -259,6 +259,17 @@ export function useThreadSync({
     markOnce("rk:renderer:thread-request-start");
     const epoch = historyEpoch.current;
     const request = ++threadRefreshEpoch.current;
+    // Kick off routines, skills, and screen fetches in parallel with threads.get to avoid a
+    // 2-roundtrip waterfall on every bot switch, while still committing threads.get immediately.
+    const sideFetches = Promise.all([
+      fetchFresh(queryClient, queries.routines.list.queryOptions({ input: { botId: id } })).catch(
+        () => null,
+      ),
+      fetchFresh(queryClient, queries.skills.list.queryOptions({ input: { botId: id } })).catch(
+        () => null,
+      ),
+      readScreen ? refreshComputerScreen(id).catch(() => null) : null,
+    ]);
     // Apply threads.get as soon as it returns so stop/takeover status is not held behind
     // routines/skills/screen fetches (progress can advance the cursor meanwhile).
     const snap = await rpc.threads.get({ botId: id }, signal ? { signal } : undefined);
@@ -297,16 +308,7 @@ export function useThreadSync({
     ) {
       snapTranscriptToEndAfterFrame();
     }
-    void Promise.all([
-      // Runs after routine changes too, so an older read in flight is not reused.
-      fetchFresh(queryClient, queries.routines.list.queryOptions({ input: { botId: id } })).catch(
-        () => null,
-      ),
-      fetchFresh(queryClient, queries.skills.list.queryOptions({ input: { botId: id } })).catch(
-        () => null,
-      ),
-      readScreen ? refreshComputerScreen(id).catch(() => null) : null,
-    ]).then(([routines, skills]) => {
+    void sideFetches.then(([routines, skills]) => {
       if (
         activeBotId.current !== id ||
         epoch !== historyEpoch.current ||

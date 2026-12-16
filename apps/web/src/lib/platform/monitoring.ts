@@ -97,7 +97,18 @@ export async function identifyMonitoringUser(
   const current = ++identifications;
   signedInState = signedIn;
   userId = undefined;
-  if (!signedIn || explicitlyDisabled) return;
+  if (!signedIn) return;
+  // Wait for an in-flight startup config check so Sentry-disabled installs do not fetch twice.
+  if (starting) {
+    try {
+      await starting;
+    } catch {
+      // Startup failure is already logged/retried by startMonitoring.
+    }
+    if (current !== identifications) return;
+  }
+  if (explicitlyDisabled) return;
+  if (userId !== undefined) return;
   try {
     const response = await fetchImpl("/api/monitoring/config");
     if (!response.ok) return;

@@ -1,6 +1,7 @@
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { useLingui } from "@lingui/react/macro";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { InputRevealLabelsProvider, KitLabelsProvider } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
@@ -8,13 +9,20 @@ import { bootstrapI18n, getActiveUiLocale } from "../lib/locale/i18n";
 import { resolveUiLocale } from "../lib/locale/ui-locale";
 import { MarkdownChrome } from "./messages/markdown-copy";
 
+// Start loading the active locale catalog as soon as the bundle evaluates, in parallel with auth/bootstrap.
+const eagerI18n =
+  typeof window !== "undefined"
+    ? bestEffort("preload UI locale", bootstrapI18n(resolveUiLocale()))
+    : null;
+
 export function I18nBootstrap({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(() => i18n.locale === getActiveUiLocale());
 
   useEffect(() => {
     let cancelled = false;
     // activateUiLocale already falls back to English on catalog failure.
-    void bootstrapI18n(resolveUiLocale()).finally(() => {
+    const load = eagerI18n ?? bootstrapI18n(resolveUiLocale());
+    void load.finally(() => {
       if (!cancelled) setReady(true);
     });
     return () => {

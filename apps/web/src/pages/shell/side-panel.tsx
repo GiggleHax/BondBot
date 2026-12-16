@@ -3,18 +3,31 @@ import type { Bot, ComputerStatus, Group, ThreadSnapshot } from "@rakazo/contrac
 import { Button } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
-import { PagesList } from "../../components/pages/PagesList";
+import { Suspense } from "react";
+import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { createSpaceRpc } from "../../lib/query/rpc";
-import { RoutineEditor } from "../routines/RoutineEditor";
+import type { RoutineEditor as RoutineEditorComponent } from "../routines/RoutineEditor";
 import type { RoutineList } from "../routines/RoutineList";
-import { CreateGroupForm, GroupSettings } from "../space/GroupPanel";
-import { BotSettings } from "./bots/bot-panel";
 import { PanelHeader } from "./panel-header";
 import { ResizableSidePanel } from "./resizable-side-panel";
 import type { Panel } from "./right-panel-state";
 import { panelClosesOnEscape } from "./right-panel-state";
 import type { ComputerVpnController } from "./use-computer-vpn";
 import { firstThreadRoute } from "./use-shell-navigation";
+
+const PagesList = lazyComponent(() =>
+  import("../../components/pages/PagesList").then((m) => m.PagesList),
+);
+const RoutineEditor = lazyComponent(() =>
+  import("../routines/RoutineEditor").then((m) => m.RoutineEditor),
+);
+const CreateGroupForm = lazyComponent(() =>
+  import("../space/GroupPanel").then((m) => m.CreateGroupForm),
+);
+const GroupSettings = lazyComponent(() =>
+  import("../space/GroupPanel").then((m) => m.GroupSettings),
+);
+const BotSettings = lazyComponent(() => import("./bots/bot-panel").then((m) => m.BotSettings));
 
 /** The panel beside the chat: a bot, a routine, a group, or an import. */
 export function ShellSidePanel({
@@ -64,7 +77,7 @@ export function ShellSidePanel({
   computerUsage?: ReactNode;
   vpn?: ComputerVpnController;
   routineList: Omit<ComponentProps<typeof RoutineList>, "preview">;
-  routineEditorProps: ComponentProps<typeof RoutineEditor> | null;
+  routineEditorProps: ComponentProps<typeof RoutineEditorComponent> | null;
   openBot: (botId: string) => void;
   modelFocusRequest: number;
   onClearBot: (bot: Bot) => void;
@@ -97,112 +110,116 @@ export function ShellSidePanel({
     >
       {open ? (
         <div className="rk-scroll min-h-0 flex-1 w-full scroll-pt-15.5 overflow-y-auto overscroll-contain px-5 pb-[17px]">
-          {!(botView && active) &&
-          panel !== "routine" &&
-          panel !== "create-group" &&
-          panel !== "group-settings" ? (
-            <PanelHeader>
-              {!active && panel !== "settings" ? (
-                <span className="text-body text-muted-foreground">
-                  <Trans>Group</Trans>
-                </span>
-              ) : null}
-              <div className="ml-auto flex gap-1">
-                <Button
-                  variant="floating"
-                  size="icon-lg"
-                  aria-label={t`Close panel`}
-                  onClick={() => setPanel(null)}
-                >
-                  <X className="size-4.5" strokeWidth={1.75} />
-                </Button>
-              </div>
-            </PanelHeader>
-          ) : null}
-          {panel === "create-group" ? (
-            <CreateGroupForm
-              bots={bots}
-              onCancel={() => setPanel(null)}
-              onCreate={(input) => createGroup(input)}
-              onOpenBot={(botId) => {
-                setPanel(null);
-                openBot(botId);
-              }}
-            />
-          ) : null}
-          {panel === "group-settings" && activeGroup ? (
-            <GroupSettings
-              key={activeGroup.id}
-              group={activeGroup}
-              bots={bots}
-              pages={<PagesList groupId={activeGroup.id} />}
-              onSave={async (input) => {
-                const updated = await rpc.groups.update({ groupId: activeGroup.id, ...input });
-                setGroups((current) =>
-                  current.map((group) => (group.id === updated.id ? updated : group)),
-                );
-                void Promise.all([refreshBots(), refreshGroupThread(activeGroup.id)]).catch(
-                  () => undefined,
-                );
-              }}
-              onRemove={async () => {
-                await rpc.groups.remove({ groupId: activeGroup.id });
-                discardChatAttachments(activeGroup.id);
-                const remainingGroups = groups.filter((group) => group.id !== activeGroup.id);
-                setGroups(remainingGroups);
-                setPanel(null);
-                navigate(firstThreadRoute(bots, remainingGroups), { replace: true });
-                await refreshBots().catch(() => undefined);
-              }}
-              onClose={() => setPanel(null)}
-              onOpenBot={openBot}
-              covered={computerOpen}
-            />
-          ) : null}
-          {botView && active ? (
-            <BotSettings
-              key={active.id}
-              bot={active}
-              view={botView}
-              onViewChange={setPanel}
-              onClose={() => setPanel(null)}
-              computer={computerPanel}
-              computerStatus={computerStatus}
-              onExpandDisk={onExpandDisk}
-              usage={computerUsage}
-              vpn={vpn}
-              routines={routineList}
-              focusModel={modelFocusRequest}
-              onSave={async ({ computerMode, ...patch }) => {
-                if (computerMode !== undefined && computerMode !== active.computerMode) {
-                  await rpc.bots.setComputer({
-                    botId: active.id,
-                    mode: computerMode,
+          <Suspense fallback={null}>
+            {!(botView && active) &&
+            panel !== "routine" &&
+            panel !== "create-group" &&
+            panel !== "group-settings" ? (
+              <PanelHeader>
+                {!active && panel !== "settings" ? (
+                  <span className="text-body text-muted-foreground">
+                    <Trans>Group</Trans>
+                  </span>
+                ) : null}
+                <div className="ml-auto flex gap-1">
+                  <Button
+                    variant="floating"
+                    size="icon-lg"
+                    aria-label={t`Close panel`}
+                    onClick={() => setPanel(null)}
+                  >
+                    <X className="size-4.5" strokeWidth={1.75} />
+                  </Button>
+                </div>
+              </PanelHeader>
+            ) : null}
+            {panel === "create-group" ? (
+              <CreateGroupForm
+                bots={bots}
+                onCancel={() => setPanel(null)}
+                onCreate={(input) => createGroup(input)}
+                onOpenBot={(botId) => {
+                  setPanel(null);
+                  openBot(botId);
+                }}
+              />
+            ) : null}
+            {panel === "group-settings" && activeGroup ? (
+              <GroupSettings
+                key={activeGroup.id}
+                group={activeGroup}
+                bots={bots}
+                pages={<PagesList groupId={activeGroup.id} />}
+                onSave={async (input) => {
+                  const updated = await rpc.groups.update({ groupId: activeGroup.id, ...input });
+                  setGroups((current) =>
+                    current.map((group) => (group.id === updated.id ? updated : group)),
+                  );
+                  void Promise.all([refreshBots(), refreshGroupThread(activeGroup.id)]).catch(
+                    () => undefined,
+                  );
+                }}
+                onRemove={async () => {
+                  await rpc.groups.remove({ groupId: activeGroup.id });
+                  discardChatAttachments(activeGroup.id);
+                  const remainingGroups = groups.filter((group) => group.id !== activeGroup.id);
+                  setGroups(remainingGroups);
+                  setPanel(null);
+                  navigate(firstThreadRoute(bots, remainingGroups), { replace: true });
+                  await refreshBots().catch(() => undefined);
+                }}
+                onClose={() => setPanel(null)}
+                onOpenBot={openBot}
+                covered={computerOpen}
+              />
+            ) : null}
+            {botView && active ? (
+              <BotSettings
+                key={active.id}
+                bot={active}
+                view={botView}
+                onViewChange={setPanel}
+                onClose={() => setPanel(null)}
+                computer={computerPanel}
+                computerStatus={computerStatus}
+                onExpandDisk={onExpandDisk}
+                usage={computerUsage}
+                vpn={vpn}
+                routines={routineList}
+                focusModel={modelFocusRequest}
+                onSave={async ({ computerMode, ...patch }) => {
+                  if (computerMode !== undefined && computerMode !== active.computerMode) {
+                    await rpc.bots.setComputer({
+                      botId: active.id,
+                      mode: computerMode,
+                    });
+                  }
+                  const updated = await rpc.bots.update({ botId: active.id, ...patch });
+                  setBots((current) =>
+                    current.map((bot) => (bot.id === updated.id ? updated : bot)),
+                  );
+                  // Persistence succeeded; a failed navigation refresh must not undo the tool edit.
+                  await refreshBots().catch(() => undefined);
+                }}
+                onExport={async () => {
+                  const manifest = await rpc.export.bot({ botId: active.id });
+                  const blob = new Blob([JSON.stringify(manifest, null, 2)], {
+                    type: "application/json",
                   });
-                }
-                const updated = await rpc.bots.update({ botId: active.id, ...patch });
-                setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot)));
-                // Persistence succeeded; a failed navigation refresh must not undo the tool edit.
-                await refreshBots().catch(() => undefined);
-              }}
-              onExport={async () => {
-                const manifest = await rpc.export.bot({ botId: active.id });
-                const blob = new Blob([JSON.stringify(manifest, null, 2)], {
-                  type: "application/json",
-                });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = `${active.name.toLowerCase().replace(/\s+/g, "-")}-export.json`;
-                a.click();
-                URL.revokeObjectURL(url);
-              }}
-              onClear={() => onClearBot(active)}
-            />
-          ) : null}
-          {panel === "routine" && routineEditorProps ? (
-            <RoutineEditor {...routineEditorProps} />
-          ) : null}
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = `${active.name.toLowerCase().replace(/\s+/g, "-")}-export.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                onClear={() => onClearBot(active)}
+              />
+            ) : null}
+            {panel === "routine" && routineEditorProps ? (
+              <RoutineEditor {...routineEditorProps} />
+            ) : null}
+          </Suspense>
         </div>
       ) : null}
     </ResizableSidePanel>

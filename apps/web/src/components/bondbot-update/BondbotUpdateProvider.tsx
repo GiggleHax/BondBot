@@ -4,7 +4,15 @@ import { compareBondbotSemver, isBondbotVersionNewer } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { BONDBOT_VERSION } from "../../lib/bondbot-version";
 import { connectionMonitor } from "../../lib/connection-status";
 import {
@@ -330,6 +338,7 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
     },
     canManage &&
       updateAvailable &&
+      !isSkipped &&
       !pollingProgress &&
       !reloading &&
       !job?.running &&
@@ -478,32 +487,73 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
     window.location.reload();
   }
 
+  const visibleJob = recovered ? null : job;
+  const applyPending = applySave.pending;
+  const applyError = applySave.error?.message ?? null;
+  const actionsRef = useRef({
+    checkNow: () => checkNowInternal(true),
+    startUpdate,
+    skipCurrentUpdate,
+    dismissReloadNotice,
+    dismissUpstreamNotice,
+    reloadApp,
+  });
+  actionsRef.current = {
+    checkNow: () => checkNowInternal(true),
+    startUpdate,
+    skipCurrentUpdate,
+    dismissReloadNotice,
+    dismissUpstreamNotice,
+    reloadApp,
+  };
+  const stableActions = useMemo(
+    () => ({
+      checkNow: () => actionsRef.current.checkNow(),
+      startUpdate: () => actionsRef.current.startUpdate(),
+      skipCurrentUpdate: () => actionsRef.current.skipCurrentUpdate(),
+      dismissReloadNotice: () => actionsRef.current.dismissReloadNotice(),
+      dismissUpstreamNotice: () => actionsRef.current.dismissUpstreamNotice(),
+      reloadApp: () => actionsRef.current.reloadApp(),
+    }),
+    [],
+  );
+  const contextValue = useMemo<BondbotUpdateContextValue>(
+    () => ({
+      availability,
+      job: visibleJob,
+      showUpdate,
+      showUpstreamNotice,
+      canOpenPopover,
+      clientNeedsReload,
+      isUpdating,
+      reconnecting,
+      reloading,
+      applyPending,
+      applyError,
+      checking,
+      skippedVersion,
+      ...stableActions,
+    }),
+    [
+      availability,
+      visibleJob,
+      showUpdate,
+      showUpstreamNotice,
+      canOpenPopover,
+      clientNeedsReload,
+      isUpdating,
+      reconnecting,
+      reloading,
+      applyPending,
+      applyError,
+      checking,
+      skippedVersion,
+      stableActions,
+    ],
+  );
+
   return (
-    <BondbotUpdateContext.Provider
-      value={{
-        availability,
-        job: recovered ? null : job,
-        showUpdate,
-        showUpstreamNotice,
-        canOpenPopover,
-        clientNeedsReload,
-        isUpdating,
-        reconnecting,
-        reloading,
-        applyPending: applySave.pending,
-        applyError: applySave.error?.message ?? null,
-        checking,
-        skippedVersion,
-        checkNow: () => checkNowInternal(true),
-        startUpdate,
-        skipCurrentUpdate,
-        dismissReloadNotice,
-        dismissUpstreamNotice,
-        reloadApp,
-      }}
-    >
-      {children}
-    </BondbotUpdateContext.Provider>
+    <BondbotUpdateContext.Provider value={contextValue}>{children}</BondbotUpdateContext.Provider>
   );
 }
 
