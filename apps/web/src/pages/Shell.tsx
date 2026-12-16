@@ -17,6 +17,7 @@ import { PagesProvider, usePagesForChat } from "../lib/pages/pages";
 import { desktopBridge } from "../lib/platform/desktop";
 import { usePreloadRecoveryState } from "../lib/platform/preload-recovery";
 import { bondbotFeatures } from "../lib/preferences/bondbot-features";
+import { provisionBotSounds } from "../lib/preferences/bot-sound-assignments-pref";
 import { botsSidebarDensityPreference } from "../lib/preferences/bots-sidebar-density-pref";
 import { chatPreferencesQuery, useChatPreferences } from "../lib/preferences/chat-preferences";
 import { multiviewOpenPreference } from "../lib/preferences/multiview-pref";
@@ -722,6 +723,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     try {
       for (let i = 0; i < inputs.length; i += 1) {
         const bot = await createBotWithVpn(client, inputs[i]!, vpn.refreshVpn);
+        provisionBotSounds([bot.id]);
         created.push(bot);
         if (!targetSpaceId) roster.addCreatedBot(bot);
         onItemCreated?.(i);

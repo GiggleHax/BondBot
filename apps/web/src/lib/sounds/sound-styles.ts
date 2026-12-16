@@ -1,15 +1,15 @@
 // Local addition (BondBot): the sets of everyday sounds a person can choose between.
 
 export const SOUND_STYLES = [
-  { id: "all", name: "All of them" },
   { id: "retro", name: "Retro computer" },
+  { id: "all", name: "All of them" },
   { id: "retroquake", name: "RetroQuake" },
   { id: "earlier", name: "Earlier sounds" },
 ] as const;
 
 export type SoundStyle = (typeof SOUND_STYLES)[number]["id"];
 
-export const DEFAULT_SOUND_STYLE: SoundStyle = "all";
+export const DEFAULT_SOUND_STYLE: SoundStyle = "retro";
 
 /** The versions of one sound, by the style they belong to. */
 export type StyledSounds<T> = Record<Exclude<SoundStyle, "all">, readonly T[]>;

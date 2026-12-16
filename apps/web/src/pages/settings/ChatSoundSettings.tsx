@@ -2,6 +2,7 @@
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import {
   Button,
+  Input,
   Label,
   OptionSelect,
   Popover,
@@ -9,7 +10,7 @@ import {
   PopoverTrigger,
   Switch,
 } from "@rakazo/ui-web";
-import { Check, ChevronDown, Volume2 } from "lucide-react";
+import { Check, ChevronDown, Trash2, Volume2 } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { useEffect, useId, useState } from "react";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
@@ -20,10 +21,16 @@ import {
   setChatSoundMuted,
 } from "../../lib/preferences/chat-sound-mutes-pref";
 import {
+  activeCustomMixIdPreference,
+  activeSavedCustomMix,
   activeSoundIds,
+  applyCustomSoundMix,
   applySoundStylePreset,
+  customSoundMixesPreference,
+  deleteCustomSoundMix,
   disabledChatSoundsPreference,
   isSoundMixCustom,
+  saveCustomSoundMix,
   selectAllSoundOptions,
   toggleSoundOption,
 } from "../../lib/preferences/chat-sound-selections-pref";
@@ -76,13 +83,6 @@ const CATEGORY_ROWS: readonly CategoryRow[] = [
     label: "Error",
     description: "Distinct alert tone when a run fails.",
   },
-];
-
-type StylePickerValue = SoundStyle | "custom";
-
-const STYLE_OPTIONS: readonly { value: StylePickerValue; label: string; disabled?: boolean }[] = [
-  ...SOUND_STYLES.map(({ id, name }) => ({ value: id, label: name })),
-  { value: "custom", label: "Custom mix", disabled: true },
 ];
 
 const ORIGIN_BADGE: Record<BaseSoundStyle, { label: string; className: string }> = {
@@ -259,6 +259,10 @@ export function ChatSoundSettings() {
   const muted = mutedChatSoundsPreference.use();
   const soundStyle = soundStylePreference.use();
   const disabledSounds = disabledChatSoundsPreference.use();
+  const customMixes = customSoundMixesPreference.use();
+  const activeCustomMixId = activeCustomMixIdPreference.use();
+  const [namingMix, setNamingMix] = useState(false);
+  const [mixName, setMixName] = useState("");
   const masterOn = Boolean(chatPreferences?.notificationSounds);
   const masterAvailable = chatPreferences?.notificationSounds !== undefined;
   const masterId = useId();
@@ -312,7 +316,37 @@ export function ChatSoundSettings() {
     setPendingHover(null);
   }
 
-  const pickerValue: StylePickerValue = isSoundMixCustom(disabledSounds) ? "custom" : soundStyle;
+  const matchedMix = activeSavedCustomMix(
+    customMixes,
+    activeCustomMixId,
+    soundStyle,
+    disabledSounds,
+    muted,
+  );
+  const editedSavedMix =
+    !matchedMix && activeCustomMixId
+      ? (customMixes.find((mix) => mix.id === activeCustomMixId) ?? null)
+      : null;
+  const isCustom = !matchedMix && (isSoundMixCustom(disabledSounds) || muted.length > 0);
+  const pickerValue: string = matchedMix ? matchedMix.id : isCustom ? "custom" : soundStyle;
+  const styleOptions: { value: string; label: string; disabled?: boolean }[] = [
+    ...SOUND_STYLES.map(({ id, name }) => ({ value: id, label: name })),
+    ...customMixes.map((mix) => ({ value: mix.id, label: mix.name })),
+    ...(pickerValue === "custom" ? [{ value: "custom", label: "Custom mix", disabled: true }] : []),
+  ];
+
+  function openSaveMixPrompt() {
+    setMixName(editedSavedMix ? `${editedSavedMix.name} copy` : "");
+    setNamingMix(true);
+  }
+
+  function handleSaveNewMix() {
+    const trimmed = mixName.trim();
+    if (!trimmed) return;
+    saveCustomSoundMix(trimmed);
+    setMixName("");
+    setNamingMix(false);
+  }
 
   return (
     <SettingsGroup title="Sounds" data-testid="bondbot-sounds-settings">
@@ -338,25 +372,106 @@ export function ChatSoundSettings() {
 
       <SettingsRow
         label="Sound style"
-        description="Preset mix across all categories, or customize each sound below."
+        description="Preset or saved mix. Each new bot receives one distinct sound per action from the enabled choices."
         control={
-          <OptionSelect
-            size="sm"
-            aria-label="Sound style"
-            data-testid="sound-style-picker"
-            className="w-44"
-            value={pickerValue}
-            options={STYLE_OPTIONS.filter(
-              (option) => option.value !== "custom" || pickerValue === "custom",
-            )}
-            onValueChange={(id) => {
-              if (id === "custom") return;
-              applySoundStylePreset(id);
-              startPreview("sent", () => chatSounds.previewCue("sent"));
-            }}
-          />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <OptionSelect
+              key={customMixes.map((mix) => mix.id).join(",")}
+              size="sm"
+              aria-label="Sound style"
+              data-testid="sound-style-picker"
+              className="w-44"
+              value={pickerValue}
+              options={styleOptions}
+              onValueChange={(id) => {
+                if (id === "custom") return;
+                if (SOUND_STYLES.some((entry) => entry.id === id)) {
+                  applySoundStylePreset(id as SoundStyle);
+                } else {
+                  applyCustomSoundMix(id);
+                }
+                setNamingMix(false);
+                startPreview("sent", () => chatSounds.previewCue("sent"));
+              }}
+            />
+            {isCustom && !namingMix ? (
+              <>
+                {editedSavedMix ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="update-custom-mix"
+                    onClick={() => saveCustomSoundMix(editedSavedMix.name, editedSavedMix.id)}
+                  >
+                    Update
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-testid="save-custom-mix-open"
+                  onClick={openSaveMixPrompt}
+                >
+                  Save mix
+                </Button>
+              </>
+            ) : null}
+            {matchedMix ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                aria-label={`Delete ${matchedMix.name}`}
+                data-testid="delete-custom-mix"
+                onClick={() => deleteCustomSoundMix(matchedMix.id)}
+              >
+                <Trash2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              </Button>
+            ) : null}
+          </div>
         }
       />
+
+      {namingMix ? (
+        <form
+          className="flex flex-wrap items-center justify-end gap-2 border-b border-border/60 px-4 py-2.5"
+          data-testid="save-custom-mix-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleSaveNewMix();
+          }}
+        >
+          <Input
+            aria-label="Custom mix name"
+            data-testid="custom-mix-name-input"
+            placeholder="Name your sound mix"
+            value={mixName}
+            maxLength={40}
+            size="sm"
+            className="w-48"
+            onChange={(event) => setMixName(event.target.value)}
+          />
+          <Button
+            type="submit"
+            size="sm"
+            data-testid="save-custom-mix-confirm"
+            disabled={!mixName.trim()}
+          >
+            Save
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            data-testid="save-custom-mix-cancel"
+            onClick={() => setNamingMix(false)}
+          >
+            Cancel
+          </Button>
+        </form>
+      ) : null}
 
       {CATEGORY_ROWS.map((row) => {
         const enabled = !muted.includes(row.kind);

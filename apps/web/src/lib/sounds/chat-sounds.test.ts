@@ -1,14 +1,27 @@
 import { flush } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { attentionSoundPreference } from "../preferences/attention-sound-pref";
+import {
+  botSoundAssignmentsPreference,
+  botSoundOverridesPreference,
+  provisionBotSounds,
+  resetLiveBotSoundScope,
+  setBotSoundOverride,
+} from "../preferences/bot-sound-assignments-pref";
 import { setChatSoundMuted } from "../preferences/chat-sound-mutes-pref";
 import {
+  activeCustomMixIdPreference,
+  activeSoundIds,
+  applyCustomSoundMix,
   applySoundStylePreset,
+  customSoundMixesPreference,
   disabledChatSoundsPreference,
+  saveCustomSoundMix,
   toggleSoundOption,
 } from "../preferences/chat-sound-selections-pref";
 import { soundStylePreference } from "../preferences/sound-style-pref";
 import { chatSounds } from "./chat-sounds";
+import { DEFAULT_SOUND_STYLE } from "./sound-styles";
 
 const started: number[] = [];
 const speeds: { value: number }[] = [];
@@ -53,8 +66,15 @@ beforeEach(async () => {
 afterEach(() => {
   setChatSoundMuted("keys", false);
   setChatSoundMuted("sent", false);
-  applySoundStylePreset("all");
+  setChatSoundMuted("thinking", false);
+  setChatSoundMuted("typing", false);
+  applySoundStylePreset(DEFAULT_SOUND_STYLE);
   disabledChatSoundsPreference.set({});
+  customSoundMixesPreference.set([]);
+  activeCustomMixIdPreference.set(null);
+  botSoundAssignmentsPreference.set({});
+  botSoundOverridesPreference.set({});
+  resetLiveBotSoundScope();
   chatSounds.setEnabled(false);
   vi.unstubAllGlobals();
 });
@@ -83,12 +103,112 @@ it("keeps keys silent while they are muted or sounds are off", () => {
   expect(sounds("insertText", "a")).toBe(false);
 });
 
-it("plays space and delete lower than letters", () => {
-  applySoundStylePreset("retro");
+it("plays space and delete lower than letters", async () => {
+  applySoundStylePreset("retroquake");
+  chatSounds.unlock();
+  await flush();
   sounds("insertText", "a");
   const letter = speeds.at(-1)!.value;
   sounds("insertText", " ");
   expect(speeds.at(-1)!.value).toBeLessThan(letter);
+
+  applySoundStylePreset("retro");
+  expect(sounds("insertText", "a")).toBe(true);
+  expect(sounds("insertText", " ")).toBe(true);
+  expect(sounds("deleteContentBackward")).toBe(true);
+});
+
+it("defaults to Retro computer with Pulsar key, expected thinking/typing pools, and Dungeon message", () => {
+  expect(DEFAULT_SOUND_STYLE).toBe("retro");
+  expect(soundStylePreference.get()).toBe("retro");
+  expect(activeSoundIds("keys")).toEqual(["pulsar-key"]);
+  expect(activeSoundIds("thinking")).toEqual([
+    "mainframe-blips",
+    "tritone",
+    "cluster",
+    "dead-channel",
+  ]);
+  expect(activeSoundIds("typing")).toEqual(["pin-drop", "soft-blip", "deep-soft"]);
+  expect(activeSoundIds("attention")).toEqual(["dungeon-message"]);
+});
+
+it("keeps each bot on one fixed sound per action without alternating mid-session", async () => {
+  applySoundStylePreset("all");
+  const fetched: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    fetched.push(url);
+    return new Response(new ArrayBuffer(8));
+  });
+
+  // Bot 1 gets Mainframe blips (recorded wav); across pauses and long runs it never switches.
+  for (const offset of [0, 3, 15, 30]) {
+    clock.now += offset;
+    chatSounds.threadEvent(
+      {
+        type: "thread.progress",
+        payload: { reasoning: "Thinking through the problem carefully..." },
+        createdAt: new Date().toISOString(),
+        threadId: "t-1",
+        botId: "bot-1",
+      },
+      "me",
+    );
+    await flush();
+  }
+  expect(botSoundAssignmentsPreference.get()["bot-1"]?.thinking).toBe("mainframe-blips");
+  expect(fetched.filter((url) => url.includes("mainframe-blips"))).toHaveLength(1);
+  expect(fetched.some((url) => url.includes("tape-data"))).toBe(false);
+});
+
+it("distributes all 9 thinking sounds uniquely across 9 newly provisioned bots", () => {
+  applySoundStylePreset("all");
+  const botIds = Array.from({ length: 9 }, (_, index) => `bot-${index + 1}`);
+  provisionBotSounds(botIds);
+
+  const assignments = botSoundAssignmentsPreference.get();
+  const thinkingChoices = botIds.map((id) => assignments[id]?.thinking);
+  expect(new Set(thinkingChoices).size).toBe(9);
+  expect(thinkingChoices).toEqual(activeSoundIds("thinking"));
+});
+
+it("distributes Retro computer thinking and typing sounds uniquely across new bots", () => {
+  applySoundStylePreset("retro");
+  const botIds = ["r-1", "r-2", "r-3", "r-4"];
+  provisionBotSounds(botIds);
+
+  const assignments = botSoundAssignmentsPreference.get();
+  expect(botIds.map((id) => assignments[id]?.thinking)).toEqual([
+    "mainframe-blips",
+    "tritone",
+    "cluster",
+    "dead-channel",
+  ]);
+  expect(botIds.map((id) => assignments[id]?.typing)).toEqual([
+    "pin-drop",
+    "soft-blip",
+    "deep-soft",
+    "pin-drop",
+  ]);
+});
+
+it("honors and persists per-bot custom sound overrides and saved global mixes", () => {
+  applySoundStylePreset("retro");
+  setBotSoundOverride("bot-custom", "error", "pain-grunt");
+  const fetched: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    fetched.push(url);
+    return new Response(new ArrayBuffer(8));
+  });
+  chatSounds.play("error", "thread-custom", "bot-custom");
+  expect(fetched).toEqual([expect.stringContaining("pain-grunt")]);
+
+  toggleSoundOption("sent", "shotgun-pump");
+  const saved = saveCustomSoundMix("My Mix");
+  applySoundStylePreset("retro");
+  expect(activeSoundIds("sent")).toEqual(["terminal-confirm"]);
+
+  expect(applyCustomSoundMix(saved.id)).toBe(true);
+  expect(activeSoundIds("sent")).toEqual(["terminal-confirm", "shotgun-pump"]);
 });
 
 it("plays the sound style's needs-attention sound until the person picks another", () => {

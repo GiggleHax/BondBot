@@ -186,7 +186,7 @@ describe("useBrowserNotifications chat alerts", () => {
     await send({ kind: "completion" });
     await send({ kind: "takeover" });
     expect(FakeNotification.shown.map(({ options }) => options.silent)).toEqual([true, true]);
-    expect(play.mock.calls).toEqual([["attention", "thread-b"]]);
+    expect(play.mock.calls).toEqual([["attention", "thread-b", "bot-b"]]);
     expect(streams).toHaveLength(1);
   });
 
@@ -197,7 +197,7 @@ describe("useBrowserNotifications chat alerts", () => {
     await open({ botId: "bot-b", notificationSounds: true });
     await send({ kind: "failure" });
     expect(FakeNotification.shown[0]?.options).toMatchObject({ silent: true, tag: "thread-b" });
-    expect(play).toHaveBeenCalledWith("error", "thread-b");
+    expect(play).toHaveBeenCalledWith("error", "thread-b", "bot-b");
   });
 
   it("alerts for every kind in another chat while the app is focused", async () => {

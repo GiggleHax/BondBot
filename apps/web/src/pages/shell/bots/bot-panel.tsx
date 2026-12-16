@@ -54,6 +54,7 @@ import {
   SwitchRow,
   ToolsGroup,
 } from "./bot-settings-sections";
+import { BotSoundsGroup } from "./bot-sounds-group";
 import { BotStatTiles } from "./bot-stat-tiles";
 import { BrowserRoutingSetting } from "./browser-routing-setting";
 import { InlineProfileField } from "./InlineProfileField";
@@ -950,6 +951,7 @@ export function BotSettings({
                 }}
               />
             ) : null}
+            <BotSoundsGroup ids={ids} botId={bot.id} />
           </div>
         </div>
         {error ? <p className="mt-2 text-body-sm text-destructive">{error}</p> : null}

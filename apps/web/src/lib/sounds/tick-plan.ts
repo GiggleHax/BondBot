@@ -65,7 +65,7 @@ const BURST_GAP = 1.5;
 /** A long unbroken stream changes voice this often. */
 const MAX_BURST = 8;
 
-export type BurstVoice = { index: number; since: number };
+type BurstVoice = { index: number; since: number };
 
 /**
  * The voice for a chunk arriving at `now`: the same one through a burst, another after a pause or

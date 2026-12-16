@@ -67,11 +67,16 @@ import { screenBackdropPreference } from "../../components/screen-backdrop/scree
 import { themeMotionPreference } from "../../components/theme-backdrop/theme-motion-pref";
 import { bondbotFeatures } from "../../lib/preferences/bondbot-features";
 import { mutedChatSoundsPreference } from "../../lib/preferences/chat-sound-mutes-pref";
-import { disabledChatSoundsPreference } from "../../lib/preferences/chat-sound-selections-pref";
+import {
+  activeCustomMixIdPreference,
+  customSoundMixesPreference,
+  disabledChatSoundsPreference,
+} from "../../lib/preferences/chat-sound-selections-pref";
 import { typingEffectPreference } from "../../lib/preferences/chat-style-prefs";
 import { soundStylePreference } from "../../lib/preferences/sound-style-pref";
 import { QueryUserProvider } from "../../lib/query/query";
 import { reasoningPreference } from "../../lib/reasoning-preference";
+import { DEFAULT_SOUND_STYLE } from "../../lib/sounds/sound-styles";
 import { BondBotSettingsPanel } from "./BondBotSettingsPanel";
 
 function resetFeaturePreferences() {
@@ -88,8 +93,10 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   resetFeaturePreferences();
   mutedChatSoundsPreference.set([]);
-  soundStylePreference.set("all");
+  soundStylePreference.set(DEFAULT_SOUND_STYLE);
   disabledChatSoundsPreference.set({});
+  customSoundMixesPreference.set([]);
+  activeCustomMixIdPreference.set(null);
   meState.liveUpdates = false;
   vi.clearAllMocks();
 });
@@ -191,6 +198,7 @@ it("turns every BondBot feature on or off at once", async () => {
 });
 
 it("auditions sounds automatically on dropdown hover and click even while sounds are disabled", async () => {
+  soundStylePreference.set("all");
   const view = await mountPanel();
 
   const sentTrigger = view.container.querySelector<HTMLButtonElement>(
@@ -261,24 +269,35 @@ async function choose(picker: HTMLButtonElement | null, name: string) {
   await act(async () => option.click());
 }
 
-it("defaults to All of them and supports preset switching plus cross-style mix and match", async () => {
+it("defaults to Retro computer and supports preset switching, mix and match, and saved custom mixes", async () => {
   const view = await mountPanel();
-  const stylePicker = view.container.querySelector<HTMLButtonElement>(
-    '[data-testid="sound-style-picker"]',
+  const stylePicker = () =>
+    view.container.querySelector<HTMLButtonElement>('[data-testid="sound-style-picker"]');
+  expect(stylePicker()?.textContent).toContain("Retro computer");
+  expect(view.container.querySelector('[data-testid="sound-picker-keys"]')?.textContent).toContain(
+    "Pulsar key",
   );
-  expect(stylePicker?.textContent).toContain("All of them");
+  expect(
+    view.container.querySelector('[data-testid="sound-picker-thinking"]')?.textContent,
+  ).toContain("4 of 9 active");
+  expect(
+    view.container.querySelector('[data-testid="sound-picker-typing"]')?.textContent,
+  ).toContain("3 of 11 active");
+  expect(
+    view.container.querySelector('[data-testid="sound-picker-attention"]')?.textContent,
+  ).toContain("Dungeon message");
+
+  await choose(stylePicker(), "All of them");
+  expect(localStorage.getItem("bondbot.soundStyle")).toBe("all");
   expect(
     view.container.querySelector('[data-testid="sound-picker-thinking"]')?.textContent,
   ).toContain("All (9)");
 
-  await choose(stylePicker, "Retro computer");
-  expect(localStorage.getItem("bondbot.soundStyle")).toBe("retro");
+  await choose(stylePicker(), "Retro computer");
+  expect(localStorage.getItem("bondbot.soundStyle")).toBeNull();
   expect(view.container.querySelector('[data-testid="sound-picker-sent"]')?.textContent).toContain(
     "Terminal confirm",
   );
-  expect(
-    view.container.querySelector('[data-testid="sound-picker-thinking"]')?.textContent,
-  ).toContain("2 of 9 active");
 
   const sentTrigger = view.container.querySelector<HTMLButtonElement>(
     '[data-testid="sound-picker-sent"]',
@@ -293,14 +312,56 @@ it("defaults to All of them and supports preset switching plus cross-style mix a
   });
   await act(async () => shotgunOption.click());
 
-  expect(localStorage.getItem("bondbot.soundStyle")).toBeNull();
+  expect(localStorage.getItem("bondbot.soundStyle")).toBe("all");
   expect(soundStylePreference.get()).toBe("all");
-  expect(stylePicker?.textContent).toContain("Custom mix");
+  expect(stylePicker()?.textContent).toContain("Custom mix");
   expect(sentTrigger?.textContent).toContain("2 of 3 active");
   expect(
     view.container.querySelector('[data-testid="sound-picker-thinking"]')?.textContent,
-  ).toContain("2 of 9 active");
+  ).toContain("4 of 9 active");
+
+  // Save the custom mix as a named preset and verify it stays remembered across remounts.
+  const saveOpen = view.container.querySelector<HTMLButtonElement>(
+    '[data-testid="save-custom-mix-open"]',
+  );
+  await act(async () => saveOpen?.click());
+  const nameInput = view.container.querySelector<HTMLInputElement>(
+    '[data-testid="custom-mix-name-input"]',
+  )!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(nameInput, "Late Night");
+    nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const saveConfirm = view.container.querySelector<HTMLButtonElement>(
+    '[data-testid="save-custom-mix-confirm"]',
+  );
+  expect(saveConfirm?.disabled).toBe(false);
+  await act(async () => saveConfirm?.click());
+
+  expect(customSoundMixesPreference.get()).toHaveLength(1);
+  expect(localStorage.getItem("bondbot.customSoundMixes")).toContain("Late Night");
+  expect(stylePicker()?.textContent).toContain("Late Night");
+
+  // Switch away to RetroQuake, then switch back to the saved custom mix.
+  await choose(stylePicker(), "RetroQuake");
+  expect(stylePicker()?.textContent).toContain("RetroQuake");
+  expect(sentTrigger?.textContent).toContain("Shotgun pump");
+
+  await choose(stylePicker(), "Late Night");
+  expect(stylePicker()?.textContent).toContain("Late Night");
+  expect(sentTrigger?.textContent).toContain("2 of 3 active");
+
+  // Remounting preserves the selected saved custom mix.
   await view.cleanup();
+  const remounted = await mountPanel();
+  expect(
+    remounted.container.querySelector('[data-testid="sound-style-picker"]')?.textContent,
+  ).toContain("Late Night");
+  expect(
+    remounted.container.querySelector('[data-testid="sound-picker-sent"]')?.textContent,
+  ).toContain("2 of 3 active");
+  await remounted.cleanup();
 });
 
 it("disables a category when its switch or last sound is turned off", async () => {

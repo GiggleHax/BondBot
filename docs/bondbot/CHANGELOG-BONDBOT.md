@@ -3,6 +3,12 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.39.0 / 1.41.0 (2026-12-16)  Retro Computer Defaults, Per-Bot Sounds & Saved Mixes
+
+- **Retro computer by default**: new installs start on Retro computer with Pulsar key (you typing), Mainframe blips / Tritone / Cluster / Dead channel (thinking), Pin drop / Soft blip / Deep soft (typing), and Dungeon message (needs attention).
+- **One sound per bot per action**: each bot keeps a single fixed sound per action across bursts and sessions instead of alternating mid-run, and newly created bots are each assigned a distinct sound from the enabled pool.
+- **Saved custom mixes**: save, update, switch between, and delete named custom sound mixes globally, and customize individual bot sounds in Bot Settings.
+
 ## v0.38.1 / 1.40.1 (2026-12-16)  RetroQuake Nailguns & Quieter Hum
 
 RetroQuake's key, typing and working sounds now match the mix that was picked for 0.37.0. Those changes were pushed after 0.37.0 merged, so they missed that release.

@@ -135,7 +135,7 @@ export function useBrowserNotifications(
     const show = (alert: ChatAlert) => {
       // The open chat's own stream reports the same moment; the player plays it once.
       const cue = soundEnabled.current ? chatSoundForAlert(alert.kind) : null;
-      if (cue) chatSounds.play(cue, alert.threadId);
+      if (cue) chatSounds.play(cue, alert.threadId, alert.botId);
       if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
       // A team-chat conversation's thread is never the chat on screen.
       const isOpen =

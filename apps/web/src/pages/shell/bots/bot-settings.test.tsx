@@ -550,3 +550,29 @@ it("puts the picture request in the chat's composer and closes the panel", async
   expect(offered).toHaveBeenCalledWith(expect.stringContaining("profile picture"));
   expect(onClose).toHaveBeenCalled();
 });
+
+it("shows per-bot assigned sounds and persists custom per-bot sound overrides", async () => {
+  localStorage.clear();
+  const { botSoundOverridesPreference, botSoundAssignmentsPreference } = await import(
+    "../../../lib/preferences/bot-sound-assignments-pref"
+  );
+  botSoundOverridesPreference.set({});
+  botSoundAssignmentsPreference.set({});
+
+  await renderSettings(vi.fn(async () => undefined));
+  const thinkingPicker = container.querySelector<HTMLButtonElement>(
+    '[data-testid="bot-sound-thinking"]',
+  )!;
+  expect(thinkingPicker.textContent).toContain("Auto (Mainframe blips)");
+
+  await submitToolName(thinkingPicker, "Cluster");
+  expect(thinkingPicker.textContent).toContain("Cluster");
+  expect(botSoundOverridesPreference.get()[bot.id]?.thinking).toBe("cluster");
+  expect(localStorage.getItem("bondbot.botSoundOverrides")).toContain("cluster");
+
+  const reset = container.querySelector<HTMLButtonElement>('[data-testid="bot-sounds-reset"]')!;
+  await act(async () => reset.click());
+  await act(flush);
+  expect(thinkingPicker.textContent).toContain("Auto (Mainframe blips)");
+  expect(botSoundOverridesPreference.get()[bot.id]).toBeUndefined();
+});

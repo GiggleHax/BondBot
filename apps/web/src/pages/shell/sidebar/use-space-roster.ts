@@ -29,6 +29,10 @@ import {
   linkedGroupRoute,
 } from "../../../lib/bootstrap-target";
 import { markOnce } from "../../../lib/platform/performance";
+import {
+  provisionBotSounds,
+  syncLiveBotSounds,
+} from "../../../lib/preferences/bot-sound-assignments-pref";
 import type { ChatTarget } from "../../../lib/query/query";
 import {
   lastChatKey,
@@ -101,6 +105,15 @@ export function useSpaceRoster({
   const [bots, setBots] = useState<Bot[]>(seed?.bots ?? []);
   const botsRef = useRef(bots);
   botsRef.current = bots;
+  useEffect(() => {
+    const orderedIds = [...bots]
+      .filter((bot) => !bot.archivedAt)
+      .sort(
+        (a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? "") || a.id.localeCompare(b.id),
+      )
+      .map((bot) => bot.id);
+    syncLiveBotSounds(orderedIds);
+  }, [bots]);
   const botOrderEpochRef = useRef(0);
   const pendingBotOrderRef = useRef<(ReorderBotsInput & { moves: BotOrderMove[] }) | null>(null);
   const savingBotOrderRef = useRef(false);
@@ -329,6 +342,7 @@ export function useSpaceRoster({
 
   /** Shows a bot created here at once: a roster requested before creation may omit it. */
   function addCreatedBot(bot: Bot) {
+    provisionBotSounds([bot.id]);
     botsRefreshEpoch.current += 1;
     setBots((current) =>
       current.some((item) => item.id === bot.id) ? current : [bot, ...current],

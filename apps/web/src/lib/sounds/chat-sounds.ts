@@ -1,6 +1,11 @@
 import type { ProductEvent } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { attentionSoundPreference } from "../preferences/attention-sound-pref";
+import type { BotSoundKind } from "../preferences/bot-sound-assignments-pref";
+import {
+  botSoundOverridesPreference,
+  resolveBotSoundId,
+} from "../preferences/bot-sound-assignments-pref";
 import type { ChatSoundKind } from "../preferences/chat-sound-mutes-pref";
 import { mutedChatSoundsPreference } from "../preferences/chat-sound-mutes-pref";
 import { activeSoundIds } from "../preferences/chat-sound-selections-pref";
@@ -15,15 +20,8 @@ import { FIRST_CONTACT, renderRadioSound } from "./radio-sounds";
 import type { CueSource } from "./sound-catalog";
 import { CUE_OPTIONS, VOICE_BY_KIND } from "./sound-catalog";
 import { soundsIn } from "./sound-styles";
-import type { BurstVoice, TickPace, TickState } from "./tick-plan";
-import {
-  burstVoice,
-  idleTicks,
-  nextVariant,
-  planTicks,
-  THINKING_PACE,
-  TYPING_PACE,
-} from "./tick-plan";
+import type { TickPace, TickState } from "./tick-plan";
+import { idleTicks, nextVariant, planTicks, THINKING_PACE, TYPING_PACE } from "./tick-plan";
 import type { RecordedVoice, TickVoice } from "./tick-voices";
 import { renderVoice } from "./tick-voices";
 
@@ -34,7 +32,7 @@ const ATTENTION_SOURCES: Record<Exclude<AttentionSoundId, "style">, CueSource> =
   chime: attentionUrl,
 };
 
-const CUE_KINDS: Record<ChatSoundCue, ChatSoundKind> = {
+const CUE_KINDS: Record<ChatSoundCue, BotSoundKind> = {
   sent: "sent",
   working: "tools",
   attention: "attention",
@@ -48,10 +46,12 @@ const CUE_LEVELS: Record<ChatSoundCue, number> = {
   error: 1,
 };
 
+const allVoicesFor = (kind: TickKind) => soundsIn(VOICE_BY_KIND[kind], "all");
+
 /** The voices currently active for `kind` under the chosen style and per-sound toggles. */
 const voicesFor = (kind: TickKind) => {
   const active = new Set(activeSoundIds(kind));
-  return soundsIn(VOICE_BY_KIND[kind], "all").filter((voice) => active.has(voice.id));
+  return allVoicesFor(kind).filter((voice) => active.has(voice.id));
 };
 
 const muted = (kind: ChatSoundKind) => mutedChatSoundsPreference.get().includes(kind);
@@ -89,7 +89,7 @@ const DRIFT = 0.04;
 
 type Take = { buffer: AudioBuffer; speed: number };
 type TickBank = { ticks: Take[]; tocks: Take[] };
-type TickStream = { state: TickState; tock: boolean; voice: BurstVoice | null };
+type TickStream = { state: TickState; tock: boolean };
 
 class ChatSounds {
   private enabled = false;
@@ -97,7 +97,6 @@ class ChatSounds {
   private output: AudioNode | null = null;
   private cues = new Map<string, Promise<AudioBuffer>>();
   private lastKey = Number.NEGATIVE_INFINITY;
-  private keyVoice: BurstVoice | null = null;
   private lastVariant = new Map<string, number>();
   private tickBanks = new Map<TickVoice, TickBank>();
   /** Each bot's thinking and typing tick on their own, even when two bots stream at once. */
@@ -229,17 +228,18 @@ class ChatSounds {
     if (!this.enabled) return;
     const sound = chatSoundFor(event, meId);
     if (!sound) return;
-    if ("cue" in sound) this.play(sound.cue, event.threadId);
+    if ("cue" in sound) this.play(sound.cue, event.threadId, event.botId);
     else {
       this.streamed(event.botId, "thinking", sound.streamed.thinking);
       this.streamed(event.botId, "typing", sound.streamed.typing);
     }
   }
 
-  play(cue: ChatSoundCue, threadId: string) {
+  play(cue: ChatSoundCue, threadId: string, botId?: string) {
     const ctx = this.running();
     if (!ctx || muted(CUE_KINDS[cue])) return;
-    const sources = this.cueSources(cue, false);
+    const scopeId = botId || threadId;
+    const sources = this.cueSourcesForBot(cue, scopeId);
     if (sources.length === 0) return;
     const key = `${threadId}:${cue}`;
     const now = Date.now();
@@ -247,7 +247,7 @@ class ChatSounds {
     this.lastPlayed.set(key, now);
     void bestEffort(
       "play chat sound",
-      this.loadSource(ctx, sources, cue).then((buffer) =>
+      this.loadSource(ctx, sources, `${scopeId}:${cue}`).then((buffer) =>
         this.start(ctx, buffer, ctx.currentTime, CUE_LEVELS[cue]),
       ),
     );
@@ -260,13 +260,10 @@ class ChatSounds {
     if (!ctx || muted("keys")) return;
     const now = ctx.currentTime;
     if (now - this.lastKey < MIN_KEY_GAP) return;
-    const voices = voicesFor("keys");
-    if (voices.length === 0) return;
-    this.keyVoice = burstVoice(voices.length, this.keyVoice, this.lastKey, now);
+    const voice = voicesFor("keys")[0];
+    if (!voice) return;
     this.lastKey = now;
-    // The style may have changed to one with fewer voices since this burst began.
-    const voice = voices[this.keyVoice.index % voices.length];
-    if (voice) this.tick(ctx, voice, data === null || data === " ", now);
+    this.tick(ctx, voice, data === null || data === " ", now);
   }
 
   private streamed(botId: string, kind: keyof StreamedChars, chars: number) {
@@ -274,17 +271,16 @@ class ChatSounds {
     if (typeof document !== "undefined" && document.hidden) return;
     const ctx = this.running();
     if (!ctx || muted(kind)) return;
-    const voices = voicesFor(kind);
-    if (voices.length === 0) return;
+    const assignedId = resolveBotSoundId(botId, kind, activeSoundIds(kind));
+    if (!assignedId) return;
+    const voice = allVoicesFor(kind).find((entry) => entry.id === assignedId);
+    if (!voice) return;
     const key = `${botId}:${kind}`;
-    const stream = this.tickStreams.get(key) ?? { state: idleTicks, tock: false, voice: null };
+    const stream = this.tickStreams.get(key) ?? { state: idleTicks, tock: false };
     const now = ctx.currentTime;
-    stream.voice = burstVoice(voices.length, stream.voice, stream.state.lastArrival, now);
     const planned = planTicks(chars, now, stream.state, PACES[kind]);
     stream.state = planned.state;
     this.tickStreams.set(key, stream);
-    const voice = voices[stream.voice.index % voices.length];
-    if (!voice) return;
     for (const at of planned.times) {
       this.tick(ctx, voice, stream.tock, at);
       stream.tock = !stream.tock;
@@ -366,6 +362,21 @@ class ChatSounds {
     source.connect(gain).connect(this.output);
     source.start(at);
     return source;
+  }
+
+  private cueSourcesForBot(cue: ChatSoundCue, scopeId: string): readonly CueSource[] {
+    const kind = CUE_KINDS[cue];
+    const override = botSoundOverridesPreference.get()[scopeId]?.[kind];
+    if (override) {
+      return CUE_OPTIONS[cue].find((option) => option.id === override)?.sources ?? [];
+    }
+    const attention = attentionSoundPreference.get();
+    if (cue === "attention" && attention !== "style") {
+      return [ATTENTION_SOURCES[attention]];
+    }
+    const assignedId = resolveBotSoundId(scopeId, kind, activeSoundIds(kind));
+    if (!assignedId) return [];
+    return CUE_OPTIONS[cue].find((option) => option.id === assignedId)?.sources ?? [];
   }
 
   private cueSources(cue: ChatSoundCue, fallbackForPreview: boolean): readonly CueSource[] {
