@@ -34,6 +34,7 @@ const baseAvailability = {
 
 describe("BondBotMark update indicator", () => {
   afterEach(() => {
+    delete window.rakazoDesktop;
     document.body.innerHTML = "";
   });
 
@@ -290,5 +291,68 @@ describe("BondBotMark update indicator", () => {
     ).toBe(false);
     expect(isUpstreamNoticeDismissed({ ...base, latestVersion: "0.21.0" }, dismissed)).toBe(true);
     expect(isUpstreamNoticeDismissed({ ...base, baseCommit: "newbase123" }, dismissed)).toBe(false);
+  });
+
+  it("labels the sidebar update card for the server in desktop and offers reload when server is already updated", () => {
+    window.rakazoDesktop = { platform: "win32" } as Window["rakazoDesktop"];
+    const cleanupDesktop = renderMark(
+      {
+        availability: baseAvailability,
+        job: null,
+        showUpdate: true,
+        showUpstreamNotice: false,
+        canOpenPopover: true,
+        isUpdating: false,
+        reconnecting: false,
+        reloading: false,
+        applyPending: false,
+        applyError: null,
+        checking: false,
+        skippedVersion: null,
+        checkNow: vi.fn(),
+        startUpdate: vi.fn(),
+        skipCurrentUpdate: vi.fn(),
+        dismissUpstreamNotice: vi.fn(),
+        reloadApp: vi.fn(),
+      },
+      false,
+      true,
+    );
+    expect(document.querySelector('[data-testid="bondbot-card-update"]')?.textContent).toContain(
+      "Update server to v0.4.0",
+    );
+    cleanupDesktop();
+
+    const reloadApp = vi.fn();
+    const cleanupReload = renderMark(
+      {
+        availability: { ...baseAvailability, updateAvailable: false, serverUiVersion: "0.4.0" },
+        job: null,
+        showUpdate: false,
+        showUpstreamNotice: false,
+        canOpenPopover: true,
+        clientNeedsReload: true,
+        isUpdating: false,
+        reconnecting: false,
+        reloading: false,
+        applyPending: false,
+        applyError: null,
+        checking: false,
+        skippedVersion: null,
+        checkNow: vi.fn(),
+        startUpdate: vi.fn(),
+        skipCurrentUpdate: vi.fn(),
+        dismissReloadNotice: vi.fn(),
+        dismissUpstreamNotice: vi.fn(),
+        reloadApp,
+      },
+      false,
+      true,
+    );
+    const reloadCard = document.querySelector('[data-testid="bondbot-reload-card"]');
+    expect(reloadCard?.textContent).toContain("Server updated to v0.4.0");
+    reloadCard?.querySelector("button")?.click();
+    expect(reloadApp).toHaveBeenCalledOnce();
+    cleanupReload();
   });
 });

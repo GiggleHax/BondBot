@@ -371,6 +371,15 @@ describe("bondbot-update-service", () => {
       expect(progress.restartRequired).toBe(true);
       expect(progress.targetCommit).toBe("7".repeat(10));
     });
+
+    const repeat = await applyBondbotUpdate(
+      deps,
+      actor,
+      { expectedVersion: "0.4.0" },
+      { run, startDir: repoDir },
+    );
+    expect(repeat.phase).toBe("succeeded");
+    expect(run.mock.calls.filter(([cmd, args]) => cmd === "pnpm" && args[0] === "build")).toHaveLength(1);
   });
 
   it.each([

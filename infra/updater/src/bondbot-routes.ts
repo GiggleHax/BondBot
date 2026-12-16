@@ -149,6 +149,30 @@ export function mountBondbotRoutes(
     };
   }
 
+  function createImages() {
+    const composeEnv = { COMPOSE_PROJECT_NAME: deps.config.projectName };
+    const composeArgs = [
+      "compose",
+      "--project-directory",
+      deps.config.deployDir,
+      "-p",
+      deps.config.projectName,
+      "--env-file",
+      deps.config.envFile,
+      ...deps.composeTarget.composeFiles.flatMap((file) => ["--file", file]),
+    ];
+    return {
+      composeEnv,
+      composeArgs,
+      images: bondbotImages({
+        run: deps.run,
+        cwd: deps.config.deployDir,
+        composeArgs,
+        env: composeEnv,
+      }),
+    };
+  }
+
   app.get("/bondbot/status", (c) => c.json(withEta(job)));
 
   app.post("/bondbot/apply", async (c) => {
@@ -164,7 +188,7 @@ export function mountBondbotRoutes(
       // Optional JSON body.
     }
 
-    if (job.running) return c.json(job, 202);
+    if (job.running) return c.json(withEta(job), 202);
     if (deps.isUpdateLocked()) {
       return c.json({ error: "Another update is already in progress." }, 409);
     }
@@ -211,12 +235,16 @@ export function mountBondbotRoutes(
     const currentUiVersion = localVersions.uiVersion;
     let currentApiVersion = localVersions.apiVersion;
 
-    if (currentUiVersion === null && currentApiVersion === null) {
-      const healthUrl =
-        options?.apiHealthUrl ??
-        process.env.BONDBOT_API_HEALTH_URL?.trim() ??
-        "http://api:3100/health";
-      currentApiVersion = await probeRunningApiVersion(fetchImpl, healthUrl);
+    const healthUrl =
+      options?.apiHealthUrl ??
+      process.env.BONDBOT_API_HEALTH_URL?.trim() ??
+      "http://api:3100/health";
+    const probedApiVersion = await probeRunningApiVersion(fetchImpl, healthUrl);
+    if (
+      probedApiVersion !== null &&
+      (currentApiVersion === null || compareBondbotSemver(probedApiVersion, currentApiVersion) > 0)
+    ) {
+      currentApiVersion = probedApiVersion;
     }
 
     if (currentUiVersion === null && currentApiVersion === null) {
@@ -263,6 +291,23 @@ export function mountBondbotRoutes(
     }
 
     const targetVersion = latestUiVersion ?? latestApiVersion;
+    if (latestUiVersion) {
+      const { images } = createImages();
+      const runningImage = await images.running();
+      if (runningImage) {
+        const expectedSuffix = `-v${latestUiVersion.replace(/[^0-9A-Za-z]/g, "")}`;
+        const [alreadyTagged, runningRevision] = await Promise.all([
+          images.tagged(`${PUBLISHED_IMAGE}:v${latestUiVersion}`),
+          images.revision(runningImage),
+        ]);
+        if (
+          (alreadyTagged && runningImage === alreadyTagged) ||
+          (runningRevision !== null && runningRevision.endsWith(expectedSuffix))
+        ) {
+          return { started: false, targetVersion: null, reason: "up-to-date" };
+        }
+      }
+    }
     const mostRecentAttempt = latestUiVersion !== null ? job.targetUiVersion : job.targetApiVersion;
     if (job.phase === "succeeded" && mostRecentAttempt === targetVersion) {
       return { started: false, targetVersion: null, reason: "up-to-date" };
@@ -293,25 +338,29 @@ export function mountBondbotRoutes(
         const imageRef = `${imageRepo}:${tagState.currentTag}`;
         const backupRef = `${imageRepo}:pre-bondbot-update`;
 
-        const composeEnv = { COMPOSE_PROJECT_NAME: deps.config.projectName };
-        const composeArgs = [
-          "compose",
-          "--project-directory",
-          deps.config.deployDir,
-          "-p",
-          deps.config.projectName,
-          "--env-file",
-          deps.config.envFile,
-          ...deps.composeTarget.composeFiles.flatMap((file) => ["--file", file]),
-        ];
-        const images = bondbotImages({
-          run: deps.run,
-          cwd: deps.config.deployDir,
-          composeArgs,
-          env: composeEnv,
-        });
+        const { composeEnv, composeArgs, images } = createImages();
         const runningImage = await images.running();
         const runningRevision = runningImage ? await images.revision(runningImage) : null;
+
+        if (expectedVersion && runningImage) {
+          const expectedSuffix = `-v${expectedVersion.replace(/[^0-9A-Za-z]/g, "")}`;
+          const alreadyTagged = await images.tagged(`${PUBLISHED_IMAGE}:v${expectedVersion}`);
+          if (
+            (alreadyTagged && runningImage === alreadyTagged) ||
+            (runningRevision !== null && runningRevision.endsWith(expectedSuffix))
+          ) {
+            job = {
+              ...job,
+              running: false,
+              phase: "succeeded",
+              progress: 100,
+              targetUiVersion: expectedVersion,
+              message: `BondBot v${expectedVersion} is already installed.`,
+              finishedAt: new Date().toISOString(),
+            };
+            return;
+          }
+        }
 
         // Preserve the running image tag for manual rollback if build succeeds and something breaks later.
         const backup = await bestEffort(

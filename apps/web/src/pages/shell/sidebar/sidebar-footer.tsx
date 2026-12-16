@@ -462,7 +462,7 @@ export function SidebarFooter({
           </Button>
         ) : null}
         {update.available ? (
-          <IconTooltip label={t`Install update`}>
+          <IconTooltip label={t`Restart to update desktop app`}>
             <Button
               size="icon-lg"
               className={mini ? "rounded-full" : "ms-auto rounded-full"}

@@ -4,7 +4,7 @@ import { compareBondbotSemver, isBondbotVersionNewer } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { BONDBOT_VERSION } from "../../lib/bondbot-version";
 import { connectionMonitor } from "../../lib/connection-status";
 import {
@@ -24,6 +24,8 @@ export interface BondbotUpdateContextValue {
   showUpstreamNotice: boolean;
   /** True when a version update is offered (even if already started). */
   canOpenPopover: boolean;
+  /** True when the server already updated past this tab's loaded version and a reload is needed. */
+  clientNeedsReload?: boolean;
   isUpdating: boolean;
   reconnecting: boolean;
   reloading: boolean;
@@ -34,6 +36,7 @@ export interface BondbotUpdateContextValue {
   checkNow: () => Promise<void>;
   startUpdate: () => void;
   skipCurrentUpdate: () => void;
+  dismissReloadNotice?: () => void;
   dismissUpstreamNotice: () => void;
   reloadApp: () => void;
 }
@@ -45,11 +48,25 @@ export function useBondbotUpdate(): BondbotUpdateContextValue | null {
 }
 
 const PROGRESS_POLL_INTERVAL_MS = 1_000;
+/** How often an idle window checks if another client or background schedule started an update. */
+const BACKGROUND_SYNC_INTERVAL_MS = 15_000;
+const UPDATE_BROADCAST_CHANNEL = "bondbot-update";
 /** While the API is away, each retry waits longer, up to this. */
 const RECONNECT_MAX_DELAY_MS = 15_000;
 /** About twenty minutes of retries before the screen stops waiting. */
 const RECONNECT_MAX_ATTEMPTS = 90;
 const RELOAD_DELAY_MS = 650;
+
+function broadcastUpdateStarted(startedJob: BondbotUpdateJob) {
+  if (typeof BroadcastChannel === "undefined") return;
+  try {
+    const channel = new BroadcastChannel(UPDATE_BROADCAST_CHANNEL);
+    channel.postMessage({ type: "started", job: startedJob });
+    channel.close();
+  } catch {
+    // Same-origin broadcast is best-effort; cross-app sync uses server progress polling.
+  }
+}
 
 export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
   const userId = useQueryUserId();
@@ -67,7 +84,25 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
   const [reconnecting, setReconnecting] = useState(false);
   const [reloading, setReloading] = useState(false);
   const [progressTick, setProgressTick] = useState<object | null>(null);
+  const [backgroundSyncTick, setBackgroundSyncTick] = useState<object | null>(() => ({}));
+  const [reloadDismissedVersion, setReloadDismissedVersion] = useState<string | null>(null);
   const reconnectAttempts = useRef(0);
+  const mountedRef = useRef(true);
+  const startingRef = useRef(false);
+  const syncInFlightRef = useRef(false);
+  const pollingProgressRef = useRef(false);
+  const reloadingRef = useRef(false);
+  const jobRef = useRef<BondbotUpdateJob | null>(null);
+  pollingProgressRef.current = pollingProgress;
+  reloadingRef.current = reloading;
+  jobRef.current = job;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const statusQuery = useQuery({
     ...queries.bondbotUpdate.status.queryOptions({
@@ -82,22 +117,38 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
   const status = statusQuery.data ?? null;
   const failed = job?.phase === "failed";
   const recovered = Boolean(status && failed && reachedUpdateTarget(status, job));
-  const availability =
-    recovered && status
+  // Always judge update availability by the server's deployed version so an open desktop window or
+  // older tab never offers to re-install an update that another client already finished.
+  const serverHasUpdate = status
+    ? status.serverUiVersion
+      ? isBondbotVersionNewer({
+          ...status,
+          currentUiVersion: status.serverUiVersion,
+        })
+      : status.updateAvailable
+    : false;
+  const availability = status
+    ? status.serverUiVersion
       ? {
           ...status,
-          updateAvailable:
-            status.updateAvailable &&
-            isBondbotVersionNewer({
-              ...status,
-              currentUiVersion: status.serverUiVersion ?? status.currentUiVersion,
-            }),
+          updateAvailable: status.updateAvailable && serverHasUpdate,
         }
-      : status;
+      : status
+    : null;
   const targetVersion = availability?.latestUiVersion ?? availability?.latestApiVersion ?? null;
   const updateAvailable = Boolean(availability?.canManage && availability.updateAvailable);
   const isSkipped = Boolean(targetVersion && skippedVersion && targetVersion === skippedVersion);
   const isUpdating = Boolean(job?.running || reconnecting);
+  const serverUiVersion = status?.serverUiVersion ?? null;
+  const clientNeedsReload = Boolean(
+    availability?.canManage &&
+      serverUiVersion &&
+      compareBondbotSemver(serverUiVersion, BONDBOT_VERSION) > 0 &&
+      !availability.updateAvailable &&
+      !isUpdating &&
+      !reloading &&
+      reloadDismissedVersion !== serverUiVersion,
+  );
   const showUpdate = Boolean(
     (updateAvailable && !isSkipped) ||
       (failed && !recovered && availability?.canManage) ||
@@ -119,41 +170,159 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
   );
   const canOpenPopover = Boolean(availability?.canManage || isUpdating);
 
+  const follow = useCallback(() => {
+    setPollingProgress(true);
+    setProgressTick({});
+  }, []);
+
+  const readProgress = useCallback(() => {
+    return queryClient.fetchQuery({
+      ...queries.bondbotUpdate.progress.queryOptions(),
+      staleTime: 0,
+      retry: false,
+    });
+  }, [queries.bondbotUpdate.progress, queryClient]);
+
+  const checkNowInternal = useCallback(
+    async (force = true) => {
+      if (!userId) return;
+      setChecking(true);
+      try {
+        const fresh = await queryClient.fetchQuery({
+          ...queries.bondbotUpdate.status.queryOptions({
+            input: { force, uiVersion: BONDBOT_VERSION },
+          }),
+          staleTime: 0,
+        });
+        // Into the query itself, so a later refetch (window focus) can still replace it.
+        queryClient.setQueryData(statusQueryKey, fresh);
+      } catch {
+        // Handled gracefully in popover if manual check fails.
+      } finally {
+        if (mountedRef.current) setChecking(false);
+      }
+    },
+    [queries.bondbotUpdate.status, queryClient, statusQueryKey, userId],
+  );
+
+  const canManage = Boolean(availability?.canManage);
+
   const applySave = useSave<string | undefined, BondbotUpdateJob>({
     save: (expectedVersion, rpc) => rpc.bondbotUpdate.apply({ expectedVersion }),
     onSaved: (startedJob) => {
       setJob(startedJob);
       if (startedJob.running) {
         follow();
+        broadcastUpdateStarted(startedJob);
       } else if (startedJob.phase === "succeeded" && !startedJob.restartRequired) {
         setReloading(true);
+      } else if (startedJob.phase === "succeeded" && startedJob.restartRequired) {
+        void checkNowInternal(false);
+      }
+    },
+    onFailed: (error) => {
+      if (errorCode(error) === "BONDBOT_UPDATE_BUSY") {
+        void syncRunningProgressRef.current();
       }
     },
   });
+  const resetApplyError = applySave.reset;
 
-  function follow() {
-    setPollingProgress(true);
-    setProgressTick({});
-  }
-
-  // An update started before this page loaded, or in another tab, is picked up and followed,
-  // so refreshing during an update loses nothing.
-  const canManage = Boolean(availability?.canManage);
-  useEffect(() => {
-    if (!canManage) return;
-    let current = true;
-    void bestEffort(
-      "follow a running BondBot update",
-      readProgress().then((running) => {
-        if (!current || !running.running) return;
+  const syncRunningProgress = useCallback(async () => {
+    if (
+      !canManage ||
+      pollingProgressRef.current ||
+      reloadingRef.current ||
+      syncInFlightRef.current
+    ) {
+      return;
+    }
+    syncInFlightRef.current = true;
+    try {
+      const running = await bestEffort("follow a running BondBot update", readProgress());
+      if (!mountedRef.current || !running || pollingProgressRef.current || reloadingRef.current) {
+        return;
+      }
+      if (running.running) {
+        resetApplyError();
         setJob(running);
         follow();
-      }),
-    );
-    return () => {
-      current = false;
+        return;
+      }
+      if (running.phase === "succeeded" && !jobRef.current) {
+        await checkNowInternal(false);
+      }
+    } finally {
+      syncInFlightRef.current = false;
+    }
+  }, [canManage, checkNowInternal, follow, readProgress, resetApplyError]);
+  const syncRunningProgressRef = useRef(syncRunningProgress);
+  syncRunningProgressRef.current = syncRunningProgress;
+
+  // Pick up an update started before this page loaded, in another browser tab, in the desktop app,
+  // or by the server's scheduled updater.
+  useEffect(() => {
+    if (!canManage) return;
+    void syncRunningProgress();
+  }, [canManage, statusQuery.dataUpdatedAt, syncRunningProgress]);
+
+  useEffect(() => {
+    if (!canManage || typeof window === "undefined") return;
+    const syncIfVisible = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void syncRunningProgress();
     };
-  }, [canManage]);
+    window.addEventListener("focus", syncIfVisible);
+    document.addEventListener("visibilitychange", syncIfVisible);
+    const stopReconnect = connectionMonitor.subscribeReconnect(() => {
+      void syncRunningProgress();
+      void refetchStatus({ cancelRefetch: false });
+    });
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        channel = new BroadcastChannel(UPDATE_BROADCAST_CHANNEL);
+        channel.onmessage = (event) => {
+          const payload = event.data as { type?: unknown; job?: BondbotUpdateJob } | null;
+          if (payload?.type !== "started") return;
+          if (payload.job?.running && !pollingProgressRef.current && !reloadingRef.current) {
+            resetApplyError();
+            setJob(payload.job);
+            follow();
+          } else {
+            void syncRunningProgress();
+          }
+        };
+      } catch {
+        channel = null;
+      }
+    }
+    return () => {
+      window.removeEventListener("focus", syncIfVisible);
+      document.removeEventListener("visibilitychange", syncIfVisible);
+      stopReconnect();
+      channel?.close();
+    };
+  }, [canManage, follow, refetchStatus, resetApplyError, syncRunningProgress]);
+
+  useTimeout(
+    () => {
+      if (typeof document === "undefined" || document.visibilityState !== "hidden") {
+        void syncRunningProgress();
+      }
+      setBackgroundSyncTick({});
+    },
+    canManage &&
+      updateAvailable &&
+      !pollingProgress &&
+      !reloading &&
+      !job?.running &&
+      !failed &&
+      backgroundSyncTick
+      ? BACKGROUND_SYNC_INTERVAL_MS
+      : null,
+    backgroundSyncTick,
+  );
 
   useTimeout(
     () => {
@@ -172,14 +341,6 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
     reloading ? RELOAD_DELAY_MS : null,
     reloading,
   );
-
-  function readProgress() {
-    return queryClient.fetchQuery({
-      ...queries.bondbotUpdate.progress.queryOptions(),
-      staleTime: 0,
-      retry: false,
-    });
-  }
 
   async function pollJobProgress() {
     let next: BondbotUpdateJob;
@@ -235,37 +396,38 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function checkNowInternal(force = true) {
-    if (!userId) return;
-    setChecking(true);
-    try {
-      const fresh = await queryClient.fetchQuery({
-        ...queries.bondbotUpdate.status.queryOptions({
-          input: { force, uiVersion: BONDBOT_VERSION },
-        }),
-        staleTime: 0,
-      });
-      // Into the query itself, so a later refetch (window focus) can still replace it.
-      queryClient.setQueryData(statusQueryKey, fresh);
-    } catch {
-      // Handled gracefully in popover if manual check fails.
-    } finally {
-      setChecking(false);
-    }
-  }
-
   function startUpdate() {
     if (
       !availability?.updateAvailable ||
       !availability.canApply ||
       isUpdating ||
-      applySave.pending
+      applySave.pending ||
+      startingRef.current
     ) {
       return;
     }
+    startingRef.current = true;
     applySave.reset();
     bondbotSkippedVersionPreference.set(null);
-    void applySave.run(targetVersion ?? undefined);
+    void (async () => {
+      try {
+        const current = await bestEffort("check running BondBot update", readProgress());
+        if (!mountedRef.current) return;
+        if (current?.running) {
+          setJob(current);
+          follow();
+          broadcastUpdateStarted(current);
+          return;
+        }
+        if (current?.phase === "succeeded" && !current.restartRequired) {
+          await checkNowInternal(false);
+          return;
+        }
+        void applySave.run(targetVersion ?? undefined);
+      } finally {
+        startingRef.current = false;
+      }
+    })();
   }
 
   function skipCurrentUpdate() {
@@ -273,6 +435,12 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
       bondbotSkippedVersionPreference.set(targetVersion);
     }
     if (!job?.running) setJob(null);
+  }
+
+  function dismissReloadNotice() {
+    if (serverUiVersion) {
+      setReloadDismissedVersion(serverUiVersion);
+    }
   }
 
   function dismissUpstreamNotice() {
@@ -297,6 +465,7 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
         showUpdate,
         showUpstreamNotice,
         canOpenPopover,
+        clientNeedsReload,
         isUpdating,
         reconnecting,
         reloading,
@@ -307,6 +476,7 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
         checkNow: () => checkNowInternal(true),
         startUpdate,
         skipCurrentUpdate,
+        dismissReloadNotice,
         dismissUpstreamNotice,
         reloadApp,
       }}

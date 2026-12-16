@@ -782,6 +782,15 @@ export async function applyBondbotUpdate(
 
   if (mode === "source" && repoRoot) {
     if (sourceJob.running) return sourceJob;
+    if (
+      sourceJob.phase === "succeeded" &&
+      sourceJob.restartRequired &&
+      (!input?.expectedVersion ||
+        !sourceJob.targetUiVersion ||
+        sourceJob.targetUiVersion === input.expectedVersion)
+    ) {
+      return sourceJob;
+    }
     sourceJob = {
       jobId: randomUUID(),
       running: true,

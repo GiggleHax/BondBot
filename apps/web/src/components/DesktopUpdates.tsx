@@ -149,20 +149,33 @@ function DesktopUpdatePrompt({ onLater }: { onLater: (version: string | null) =>
           </div>
         </div>
       ) : (
-        <div className="flex items-center gap-2">
-          <Button
-            disabled={busy}
-            onClick={() => void act(state.phase === "ready" ? "install" : "check")}
-          >
+        <div className="space-y-2">
+          <p className="text-body-sm font-medium">
             {state.phase === "ready" ? (
-              <Trans>Restart to update</Trans>
+              state.availableVersion ? (
+                <Trans>Desktop app v{state.availableVersion} is ready</Trans>
+              ) : (
+                <Trans>Desktop app update is ready</Trans>
+              )
             ) : (
-              <Trans>Check for updates</Trans>
+              <Trans>Desktop app update</Trans>
             )}
-          </Button>
-          <Button variant="ghost" disabled={busy} onClick={() => onLater(state.availableVersion)}>
-            <Trans>Later</Trans>
-          </Button>
+          </p>
+          <div className="flex items-center gap-2">
+            <Button
+              disabled={busy}
+              onClick={() => void act(state.phase === "ready" ? "install" : "check")}
+            >
+              {state.phase === "ready" ? (
+                <Trans>Restart to update</Trans>
+              ) : (
+                <Trans>Check for updates</Trans>
+              )}
+            </Button>
+            <Button variant="ghost" disabled={busy} onClick={() => onLater(state.availableVersion)}>
+              <Trans>Later</Trans>
+            </Button>
+          </div>
         </div>
       )}
       {error || state.message ? (
