@@ -3,6 +3,14 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.38.1 / 1.40.1 (2026-12-16)  RetroQuake Nailguns & Quieter Hum
+
+RetroQuake's key, typing and working sounds now match the mix that was picked for 0.37.0. Those changes were pushed after 0.37.0 merged, so they missed that release.
+
+- **Your keys**: the Quake nailgun, cut to its first snap.
+- **Bot typing**: the super nailgun, cut the same way. Thinking still uses Retro computer's sounds.
+- **Tool activity**: the base computer beeps with the hiss removed and the fan whir between beeps cut about 20 dB.
+
 ## v0.38.0 / 1.40.0 (2026-12-16)  Auto-Play Sound Menu & Mix-and-Match
 
 The Sounds settings menu now gives each sound category its own on/off switch and auto-play dropdown, and defaults to playing all voted and retro sounds together.

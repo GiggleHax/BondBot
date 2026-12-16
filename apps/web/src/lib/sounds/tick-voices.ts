@@ -2,7 +2,9 @@ import adventureTextUrl from "./assets/adventure-text.wav";
 import dataDripUrl from "./assets/data-drip.wav";
 import hackerDeckUrl from "./assets/hacker-deck.wav";
 import mainframeBlipsUrl from "./assets/mainframe-blips.wav";
+import nailgunUrl from "./assets/nailgun.wav";
 import pcSpeakerUrl from "./assets/pc-speaker.wav";
+import superNailgunUrl from "./assets/super-nailgun.wav";
 import tapeDataUrl from "./assets/tape-data.wav";
 import type { RadioSound } from "./radio-sounds";
 import {
@@ -241,7 +243,16 @@ const RETRO_TYPING: readonly TickVoice[] = [
 ];
 export const TYPING_VOICES: StyledSounds<TickVoice> = {
   retro: RETRO_TYPING,
-  retroquake: RETRO_TYPING,
+  retroquake: [
+    {
+      ...PLAIN,
+      id: "super-nailgun",
+      name: "Super nailgun",
+      url: superNailgunUrl,
+      length: 0.045,
+      level: 0.72,
+    },
+  ],
   earlier: [
     PIN_DROP,
     SOFT_BLIP,
@@ -265,7 +276,9 @@ const RETRO_KEY: readonly TickVoice[] = [
 /** Your own keys: letters are ticks; space, new line and delete are tocks. */
 export const KEY_VOICES: StyledSounds<TickVoice> = {
   retro: RETRO_KEY,
-  retroquake: RETRO_KEY,
+  retroquake: [
+    { ...PLAIN, id: "nailgun", name: "Nailgun", url: nailgunUrl, length: 0.045, level: 0.89 },
+  ],
   earlier: [{ ...PULSAR_KEY, ticks: [170], tocks: [135], level: 2.25 }],
 };
 

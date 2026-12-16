@@ -122,3 +122,11 @@ Review follow-up: Withhold display arguments and results when recognizable cooki
 - Assets are AAC-LC 48 kHz mono like the existing cues, leveled against the Retro cues they replace: attention, error and the working hum match Retro's loudness, and the shotgun pump is 25% above Retro's sent sound. The working hum plays its full 5.7 s, so back-to-back tool calls can overlap it.
 - Verified: sound and settings-panel tests (26) pass, including a new test that attention follows the style until a sound is picked. Web `tsc --noEmit` and `pnpm checks` (327) pass, and changed-file Biome is clean apart from a trailing blank line in `CHANGELOG-BONDBOT.md` that is already on `main`. Not tested: listening in the app, or browser E2E.
 - Released as BondBot v0.37.0 / API 1.39.0.
+
+## 2026-12-16 — RetroQuake nailguns and filtered hum (0.38.1)
+
+- PR #104 merged at `2d3d8b992` (0.37.0) before three follow-up commits reached it, so main kept Retro's key and typing voices and the unfiltered comp1 hum. This branch cherry-picks them onto main after #107.
+- Keys play the Quake nailgun (`weapons/rocket1i`) and typing the super nailgun (`weapons/spike2`), each as four 45 ms takes from the onset at 24 kHz, leveled to the mean of Retro's typing voices. Thinking stays on the Retro voices. #107's sound catalog builds its voice options from `tick-voices.ts`, so both show up in the new menu without catalog changes.
+- `base-computer.m4a` is de-hissed (afftdn with a noise profile from a beep-free stretch, 100 Hz–4 kHz) and the fan whir between beeps is gated down about 20 dB. Encoded with macOS `afconvert`: ffmpeg's native AAC made the gated file about 1.1 dB louder with artifacts. Decodes within 0.01 dB of the approved source.
+- Cherry-pick conflict: `BondBotSettingsPanel.test.tsx`, where #107 rewrote the test 0.37.x edited. Kept #107's version, which passes with the nailgun voices.
+- Released as BondBot v0.38.1 / API 1.40.1.
