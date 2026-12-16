@@ -1,0 +1,102 @@
+name: BondBot signed macOS DMG
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and verify a signed arm64 DMG
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    environment: macos-release
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - name: Build web renderer and desktop app
+        env:
+          RAKAZO_ALLOW_DEV_SECRETS: "1"
+        run: |
+          pnpm --filter @rakazo/web build
+          pnpm --filter @rakazo/desktop build
+      - name: Sign app and DMG with Developer ID
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          : "${CSC_LINK:?Missing CSC_LINK}" "${CSC_KEY_PASSWORD:?Missing CSC_KEY_PASSWORD}"
+          test "$(uname -m)" = arm64
+          pnpm --filter @rakazo/desktop exec electron-builder --mac dmg --arm64 --publish never \
+            -c.forceCodeSigning=true -c.mac.notarize=false -c.dmg.sign=true
+
+          shopt -s nullglob
+          images=(apps/desktop/out/*.dmg)
+          test "${#images[@]}" -eq 1
+          test -s "${images[0]}"
+          cp "${images[0]}" "$RUNNER_TEMP/BondBot-arm64.dmg"
+          codesign --verify --strict "$RUNNER_TEMP/BondBot-arm64.dmg"
+          signature=$(codesign --display --verbose=2 "$RUNNER_TEMP/BondBot-arm64.dmg" 2>&1)
+          grep -q '^Authority=Developer ID Application:' <<< "$signature"
+      - name: Notarize and staple the DMG
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          : "${APPLE_ID:?Missing APPLE_ID}" "${APPLE_APP_SPECIFIC_PASSWORD:?Missing APPLE_APP_SPECIFIC_PASSWORD}" "${APPLE_TEAM_ID:?Missing APPLE_TEAM_ID}"
+          image="$RUNNER_TEMP/BondBot-arm64.dmg"
+          receipt=$(xcrun notarytool submit "$image" --apple-id "$APPLE_ID" \
+            --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" \
+            --wait --timeout 30m --output-format json)
+          jq -r '"Apple notarization: \(.status) (\(.id))"' <<< "$receipt"
+          jq -e '.status == "Accepted"' <<< "$receipt" > /dev/null
+          xcrun stapler staple "$image"
+      - name: Verify staple, signatures and Gatekeeper
+        run: |
+          image="$RUNNER_TEMP/BondBot-arm64.dmg"
+          hdiutil verify "$image"
+          xcrun stapler validate "$image"
+          codesign --verify --strict "$image"
+          shasum -a 256 "$image"
+
+          mount=$(mktemp -d)
+          mounted=false
+          cleanup() {
+            if "$mounted"; then
+              hdiutil detach "$mount" -quiet || return 1
+            fi
+            rmdir "$mount"
+          }
+          trap cleanup EXIT
+          hdiutil attach "$image" -readonly -nobrowse -mountpoint "$mount"
+          mounted=true
+
+          app="$mount/BondBot.app"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          test "$(lipo -archs "$app/Contents/MacOS/$executable")" = arm64
+          codesign --verify --deep --strict "$app"
+          assessment=$(spctl --assess --type execute --verbose=2 "$app" 2>&1) || {
+            printf '%s\n' "$assessment" >&2
+            exit 1
+          }
+          printf '%s\n' "$assessment"
+          grep -Fxq 'source=Notarized Developer ID' <<< "$assessment"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bondbot-signed-macos-dmg
+          path: ${{ runner.temp }}/BondBot-arm64.dmg
+          if-no-files-found: error
+          retention-days: 7
