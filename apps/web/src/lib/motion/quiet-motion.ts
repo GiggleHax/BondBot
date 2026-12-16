@@ -71,11 +71,23 @@ export function lifelessCopy(source: HTMLElement): HTMLElement {
   [copy, ...copy.querySelectorAll("*")].forEach((node, index) => {
     for (const attribute of IDENTITY) node.removeAttribute(attribute);
     const original = originals[index];
-    // Typed text and drawings are not part of a clone.
+    // Typed text, form fields and drawings are not part of a clone.
     if (node instanceof HTMLTextAreaElement && original instanceof HTMLTextAreaElement)
       node.value = original.value;
+    else if (node instanceof HTMLInputElement && original instanceof HTMLInputElement) {
+      node.value = original.value;
+      node.checked = original.checked;
+    } else if (node instanceof HTMLSelectElement && original instanceof HTMLSelectElement) {
+      node.value = original.value;
+    }
     if (node instanceof HTMLCanvasElement && original instanceof HTMLCanvasElement) {
-      if (original.width && original.height) node.getContext("2d")?.drawImage(original, 0, 0);
+      if (original.width && original.height) {
+        try {
+          node.getContext("2d")?.drawImage(original, 0, 0);
+        } catch {
+          // Cross-origin tainted canvases cannot be copied into a ghost.
+        }
+      }
     }
   });
   // A copied frame would load its page again; an empty box keeps its place.
@@ -103,8 +115,13 @@ export function lifelessCopy(source: HTMLElement): HTMLElement {
  */
 export function leaveGhost(source: HTMLElement, into: HTMLElement): HTMLElement {
   const from = source.getBoundingClientRect();
-  const scrolled = [...source.querySelectorAll("*")].map((element) => element.scrollTop);
   const ghost = lifelessCopy(source);
+  // Capture scroll positions only on non-embed elements so index alignment survives embed replacement.
+  const scrollables = (root: HTMLElement) => [
+    root,
+    ...[...root.querySelectorAll("*")].filter((el) => !el.closest(EMBEDS)),
+  ];
+  const scrolled = scrollables(source).map((element) => element.scrollTop);
   Object.assign(ghost.style, {
     left: "0px",
     top: "0px",
@@ -115,7 +132,7 @@ export function leaveGhost(source: HTMLElement, into: HTMLElement): HTMLElement 
   const at = ghost.getBoundingClientRect();
   ghost.style.left = `${from.left - at.left}px`;
   ghost.style.top = `${from.top - at.top}px`;
-  [...ghost.querySelectorAll("*")].forEach((element, index) => {
+  scrollables(ghost).forEach((element, index) => {
     if (scrolled[index]) element.scrollTop = scrolled[index];
   });
   return ghost;

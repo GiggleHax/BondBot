@@ -59,13 +59,15 @@ export function ResizableSidePanel({
   const drag = useRef<{ x: number; width: number; direction: number } | null>(null);
   const width = Math.max(MIN_WIDTH, Math.min(maxWidth, preferredWidth));
 
-  useEffect(() => {
+  const persistPreferredWidth = (next: number) => {
     try {
-      localStorage.setItem(STORAGE_KEY, String(preferredWidth));
+      localStorage.setItem(STORAGE_KEY, String(next));
     } catch {
       /* Storage may be disabled. */
     }
-  }, [preferredWidth]);
+  };
+  const preferredWidthRef = useRef(preferredWidth);
+  preferredWidthRef.current = preferredWidth;
 
   useEffect(() => {
     setViewportWidth(window.innerWidth);
@@ -134,12 +136,15 @@ export function ResizableSidePanel({
   function stopDrag(event: PointerEvent<HTMLHRElement>) {
     drag.current = null;
     setDragging(false);
+    persistPreferredWidth(preferredWidthRef.current);
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
   }
 
-  function setWidthFromUser(next: number) {
-    setPreferredWidth(Math.max(MIN_WIDTH, Math.min(maximumWidth(reservedLeadingPx), next)));
+  function setWidthFromUser(next: number, persist = false) {
+    const clamped = Math.max(MIN_WIDTH, Math.min(maximumWidth(reservedLeadingPx), next));
+    setPreferredWidth(clamped);
+    if (persist) persistPreferredWidth(clamped);
   }
 
   return (
@@ -183,18 +188,19 @@ export function ResizableSidePanel({
           onLostPointerCapture={() => {
             drag.current = null;
             setDragging(false);
+            persistPreferredWidth(preferredWidthRef.current);
           }}
           onKeyDown={(event) => {
             const direction = document.documentElement.dir === "rtl" ? -1 : 1;
             if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
               event.preventDefault();
-              setWidthFromUser(width + (event.key === "ArrowLeft" ? 32 : -32) * direction);
+              setWidthFromUser(width + (event.key === "ArrowLeft" ? 32 : -32) * direction, true);
             } else if (event.key === "Home") {
               event.preventDefault();
-              setWidthFromUser(MIN_WIDTH);
+              setWidthFromUser(MIN_WIDTH, true);
             } else if (event.key === "End") {
               event.preventDefault();
-              setWidthFromUser(maximumWidth(reservedLeadingPx));
+              setWidthFromUser(maximumWidth(reservedLeadingPx), true);
             }
           }}
         />

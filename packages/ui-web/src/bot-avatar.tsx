@@ -201,7 +201,7 @@ function PictureAvatar({
   onError: () => void;
 }) {
   const { ref, visible, reducedMotion } = useAvatarMotionVisibility<HTMLDivElement>(
-    size >= 24 && !isWorking,
+    size >= 24 || isWorking,
   );
   useAvatarGaze(ref, size >= 24 && !isWorking && visible && !reducedMotion, size);
 
@@ -210,6 +210,7 @@ function PictureAvatar({
       ref={ref}
       className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
       data-working={isWorking}
+      data-paused={!visible || reducedMotion}
       style={{ width: size, height: size }}
     >
       <div
@@ -325,13 +326,13 @@ function MascotAvatar({
   useLayoutEffect(() => {
     const svg = ref.current;
     if (!svg) return;
-    // Every copy of a bot's avatar moves together, however long each has been on screen.
-    syncAvatarAnimations(svg, phaseMs);
     // jsdom has no SMIL clock, so these are optional.
     if (!visible || reducedMotion) {
       svg.pauseAnimations?.();
       return;
     }
+    // Every copy of a bot's avatar moves together, however long each has been on screen.
+    if (isWorking) syncAvatarAnimations(svg, phaseMs);
     svg.unpauseAnimations?.();
     svg.setCurrentTime?.(((avatarSharedTimeMs() + phaseMs) % morphMs) / 1000);
   }, [ref, visible, isWorking, reducedMotion, morphMs, phaseMs]);

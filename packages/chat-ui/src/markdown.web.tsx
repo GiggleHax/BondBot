@@ -817,8 +817,9 @@ const MarkdownBlock = memo(function MarkdownBlock({
 type SourceBlock = { start: number; source: string; type: string; key: string };
 type SplitSource = { text: string; blocks: SourceBlock[] };
 
-// Link and footnote definitions apply to the whole document, so such text is never split.
-const definition = /\]:/;
+// Link and footnote definitions start a line (`[id]: url`, allowing multiline & escaped brackets),
+// so inline `]:` in TypeScript types, slices, or logs still splits incrementally.
+const definition = /^[ \t]{0,3}\[(?:\\.|[^\]\\])+\]:[ \t]*(?:\n[ \t]*)?\S/m;
 
 /**
  * Top-level blocks of streamed text. Appended text can still change the last block, or join the
@@ -864,22 +865,39 @@ const reasoningComponents: Components = {
   a: ({ children }) => children,
   img: ({ alt }) => alt,
 };
+const reasoningRemarkPlugins = [remarkGfm, remarkBreaks];
+
+const ReasoningMarkdownBlock = memo(function ReasoningMarkdownBlock({
+  source,
+}: {
+  source: string;
+}) {
+  return (
+    <ReactMarkdown components={reasoningComponents} remarkPlugins={reasoningRemarkPlugins} skipHtml>
+      {source}
+    </ReactMarkdown>
+  );
+});
 
 export const ChatReasoningMarkdown = memo(function ChatReasoningMarkdown({
   children,
 }: {
   children: string;
 }) {
+  const previousSplit = useRef<SplitSource | undefined>(undefined);
+  const blocks = useMemo(() => {
+    const next = splitSource(children, previousSplit.current);
+    previousSplit.current = next;
+    return next.blocks;
+  }, [children]);
   return (
     <div className="rk-chat-markdown">
       <PlainTextOnFailure text={children}>
-        <ReactMarkdown
-          components={reasoningComponents}
-          remarkPlugins={[remarkGfm, remarkBreaks]}
-          skipHtml
-        >
-          {children}
-        </ReactMarkdown>
+        {blocks.length === 1 ? (
+          <ReasoningMarkdownBlock source={blocks[0]!.source} />
+        ) : (
+          blocks.map((block) => <ReasoningMarkdownBlock key={block.key} source={block.source} />)
+        )}
       </PlainTextOnFailure>
     </div>
   );

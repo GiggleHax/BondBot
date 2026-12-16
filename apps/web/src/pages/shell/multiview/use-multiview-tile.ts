@@ -29,7 +29,14 @@ import {
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { transcriptIsNearEnd } from "../../../lib/chat/transcript-scroll";
+import {
+  openLogoAvatarActivityFeed,
+  webLogoAvatarActivity,
+} from "../../../lib/bots/logo-avatar-activity";
+import {
+  firstVisibleTranscriptRow,
+  transcriptIsNearEnd,
+} from "../../../lib/chat/transcript-scroll";
 import {
   beginComposerDraftSubmission,
   settleComposerDraftSubmission,
@@ -44,6 +51,7 @@ import {
   reduceComputerStatus,
 } from "../../../lib/query/thread-events";
 import { threadFeed } from "../../../lib/query/thread-feed";
+import { chatSounds } from "../../../lib/sounds/chat-sounds";
 import { useThreadState } from "../chat/use-thread-state";
 import { useTranscriptView } from "../chat/use-transcript-view";
 import { useComputerControls, useComputerState } from "../computers/use-computer";
@@ -198,6 +206,7 @@ export function useMultiviewTile({
     }
     const sidebarRefresh = createRefreshCoalescer(() => refreshBots());
     const snapshotRefresh = createRefreshCoalescer(() => refreshThread(bot.id));
+    const avatarSource = `multiview:${bot.id}`;
     const abort = new AbortController();
 
     void runThreadSubscription({
@@ -207,11 +216,18 @@ export function useMultiviewTile({
       refresh: () => refreshThread(bot.id, abort.signal),
       currentSnapshot: () => snapshotRef.current,
       // One stream for every tile: a stream each would use up the browser's connections.
-      subscribe: (cursor, signal) => threadFeed(rpc)(bot.id, cursor, signal),
-      beforeEvent: (event) => rememberTerminalRun(terminalRunReceipts.current, event),
+      subscribe: (cursor, signal) =>
+        openLogoAvatarActivityFeed(avatarSource, snapshotRef.current, cursor, signal, () =>
+          threadFeed(rpc)(bot.id, cursor, signal),
+        ),
+      beforeEvent: (event) => {
+        webLogoAvatarActivity.apply(avatarSource, event);
+        rememberTerminalRun(terminalRunReceipts.current, event);
+      },
       applyEvent: (event) =>
         applyTileEvent(event, commitSnapshot, commitComputer, snapshotRef, computerRef),
       onEvent: (event) => {
+        chatSounds.threadEvent(event, meId);
         if (event.type === "thread.cleared") resetHistory();
         if (event.type === "bot.archived") {
           bestEffort("multiview.refreshArchived", refreshBots(true));
@@ -250,6 +266,7 @@ export function useMultiviewTile({
 
     return () => {
       abort.abort();
+      webLogoAvatarActivity.resetSource(avatarSource);
       sidebarRefresh.dispose();
       snapshotRefresh.dispose();
     };
@@ -295,7 +312,19 @@ export function useMultiviewTile({
     try {
       const page = await rpc.threads.messages({ botId: bot.id, before });
       if (botIdRef.current !== bot.id) return;
+      const el = messageScroll.current;
+      const anchor = firstVisibleTranscriptRow(el);
+      const anchorId = anchor?.getAttribute("data-message-id");
+      const anchorTop = anchor?.offsetTop ?? 0;
       updateSnapshot((prev) => prependThreadMessagePage(prev, page));
+      if (el && anchorId) {
+        requestAnimationFrame(() => {
+          const moved = el.querySelector<HTMLElement>(
+            `[data-message-id="${CSS.escape(anchorId)}"]`,
+          );
+          if (moved) el.scrollTop += moved.offsetTop - anchorTop;
+        });
+      }
     } finally {
       setLoadingOlder(false);
     }
@@ -405,7 +434,7 @@ export function useMultiviewTile({
   );
 
   const wakeComputer = useCallback(
-    () => void computerControls.openComputer(bot.id, false, true),
+    () => computerControls.wakeComputer(bot.id, true),
     [bot.id, computerControls],
   );
 

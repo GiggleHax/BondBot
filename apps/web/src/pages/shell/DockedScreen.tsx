@@ -132,13 +132,15 @@ export function DockedScreen({
   const takeoverRequested = Boolean(owned.computer?.takeoverRequested);
   const controlling = Boolean(hasControl && showing);
   const [taking, setTaking] = useState(false);
+  const takingRef = useRef(false);
   const [releasing, setReleasing] = useState(false);
   const [confirmTakeover, setConfirmTakeover] = useState(false);
   // When the last single tap landed; it takes control once no second tap (zoom) follows.
   const [pendingTap, setPendingTap] = useState<number | null>(null);
   const takeControl = useCallback(
     async (expandOnPhone = false) => {
-      if (!onTakeControl) return;
+      if (!onTakeControl || takingRef.current) return;
+      takingRef.current = true;
       setConfirmTakeover(false);
       setTaking(true);
       try {
@@ -146,16 +148,20 @@ export function DockedScreen({
           "dockedScreen.takeControl",
           Promise.resolve(onTakeControl()).then((ok) => ok !== false),
         );
-        if (granted && expandOnPhone && phone) setFull(true);
+        if (granted && expandOnPhone && phone) {
+          rememberPreview();
+          setFull(true);
+        }
       } finally {
+        takingRef.current = false;
         setTaking(false);
       }
     },
     [onTakeControl, phone],
   );
   const requestControl = useCallback(() => {
-    if (!onTakeControl || !showing || controlling || taking) return;
-    if (owned.computer?.controlHolder === "bot") {
+    if (!onTakeControl || !showing || controlling || takingRef.current) return;
+    if (owned.computer?.controlHolder === "bot" && !takeoverRequested) {
       setConfirmTakeover(true);
       return;
     }
@@ -164,7 +170,6 @@ export function DockedScreen({
     onTakeControl,
     showing,
     controlling,
-    taking,
     owned.computer?.controlHolder,
     takeoverRequested,
     takeControl,
@@ -458,7 +463,7 @@ export function DockedScreen({
               Taking over pauses it. It can continue when you release.
             </div>
             <div className="mt-3 flex gap-2">
-              <Button size="sm" onClick={() => void takeControl()}>
+              <Button size="sm" onClick={() => void takeControl(takeoverRequested)}>
                 Take over
               </Button>
               <Button size="sm" variant="secondary" onClick={() => setConfirmTakeover(false)}>
@@ -551,6 +556,7 @@ export function DockedScreen({
   if (full) {
     return (
       <div
+        key="full"
         ref={fullScreen}
         data-testid="docked-screen"
         data-screen-full=""
@@ -626,6 +632,7 @@ export function DockedScreen({
 
   return (
     <div
+      key="docked"
       data-testid="docked-screen"
       className="relative z-[5] flex shrink-0 flex-col bg-background"
       style={{ marginTop: HEADER_OFFSET }}

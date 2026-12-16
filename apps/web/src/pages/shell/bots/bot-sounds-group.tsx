@@ -54,6 +54,8 @@ export function BotSoundsGroup({ ids, botId }: { ids: string; botId: string }) {
     provisionBotSounds([botId]);
   }, [botId, soundStyle, disabledSounds]);
 
+  useEffect(() => () => chatSounds.stopPreview(), []);
+
   const botOverrides = overrides[botId] ?? {};
   const hasOverrides = Object.keys(botOverrides).length > 0;
 

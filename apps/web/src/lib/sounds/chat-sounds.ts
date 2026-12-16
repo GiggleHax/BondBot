@@ -99,6 +99,8 @@ class ChatSounds {
   private lastKey = Number.NEGATIVE_INFINITY;
   private lastVariant = new Map<string, number>();
   private tickBanks = new Map<TickVoice, TickBank>();
+  private recordedLoads = new Map<RecordedVoice, Promise<TickBank>>();
+  private synthBuffers = new Map<string, AudioBuffer>();
   /** Each bot's thinking and typing tick on their own, even when two bots stream at once. */
   private tickStreams = new Map<string, TickStream>();
   private lastPlayed = new Map<string, number>();
@@ -264,8 +266,11 @@ class ChatSounds {
     if (!ctx || muted("keys")) return;
     const now = ctx.currentTime;
     if (now - this.lastKey < MIN_KEY_GAP) return;
-    const voice = voicesFor("keys")[0];
-    if (!voice) return;
+    const voices = voicesFor("keys");
+    if (voices.length === 0) return;
+    const pick = nextVariant(voices.length, this.lastVariant.get("keys") ?? -1);
+    this.lastVariant.set("keys", pick);
+    const voice = voices[pick]!;
     this.lastKey = now;
     this.tick(ctx, voice, data === null || data === " ", now);
   }
@@ -332,22 +337,35 @@ class ChatSounds {
     return "url" in voice ? this.recordedBank(ctx, voice) : this.tickBank(ctx, voice);
   }
 
-  private async recordedBank(ctx: AudioContext, voice: RecordedVoice): Promise<TickBank> {
-    const recording = await this.file(ctx, voice.url);
+  private recordedBank(ctx: AudioContext, voice: RecordedVoice): Promise<TickBank> {
     const cached = this.tickBanks.get(voice);
-    if (cached) return cached;
-    const size = Math.round(voice.length * recording.sampleRate);
-    const samples = recording.getChannelData(0);
-    const buffers = Array.from({ length: Math.round(samples.length / size) }, (_, i) => {
-      const buffer = ctx.createBuffer(1, size, recording.sampleRate);
-      buffer.copyToChannel(samples.subarray(i * size, (i + 1) * size), 0);
-      return buffer;
+    if (cached) return Promise.resolve(cached);
+    const pending = this.recordedLoads.get(voice);
+    if (pending) return pending;
+    const load = (async () => {
+      const recording = await this.file(ctx, voice.url);
+      const ready = this.tickBanks.get(voice);
+      if (ready) return ready;
+      const size = Math.round(voice.length * recording.sampleRate);
+      const samples = recording.getChannelData(0);
+      const count = Math.max(1, Math.floor(samples.length / size));
+      const buffers = Array.from({ length: count }, (_, i) => {
+        const chunk = samples.subarray(i * size, Math.min(samples.length, (i + 1) * size));
+        const buffer = ctx.createBuffer(1, chunk.length, recording.sampleRate);
+        buffer.copyToChannel(chunk, 0);
+        return buffer;
+      });
+      const at = (speeds: number[]) =>
+        buffers.flatMap((buffer) => speeds.map((speed) => ({ buffer, speed })));
+      const bank = { ticks: at(voice.ticks), tocks: at(voice.tocks) };
+      this.tickBanks.set(voice, bank);
+      return bank;
+    })();
+    this.recordedLoads.set(voice, load);
+    void load.finally(() => {
+      if (this.recordedLoads.get(voice) === load) this.recordedLoads.delete(voice);
     });
-    const at = (speeds: number[]) =>
-      buffers.flatMap((buffer) => speeds.map((speed) => ({ buffer, speed })));
-    const bank = { ticks: at(voice.ticks), tocks: at(voice.tocks) };
-    this.tickBanks.set(voice, bank);
-    return bank;
+    return load;
   }
 
   private start(
@@ -364,6 +382,10 @@ class ChatSounds {
     source.playbackRate.value = speed;
     gain.gain.value = level;
     source.connect(gain).connect(this.output);
+    source.onended = () => {
+      source.disconnect?.();
+      gain.disconnect?.();
+    };
     source.start(at);
     return source;
   }
@@ -414,9 +436,14 @@ class ChatSounds {
   }
 
   private synthesized(ctx: AudioContext, { sound, pitch, level }: Exclude<CueSource, string>) {
-    const data = renderRadioSound(sound, pitch, ctx.sampleRate).map((sample) => sample * level);
+    const cacheKey = `${sound.name ?? "radio"}:${pitch}:${level}:${ctx.sampleRate}`;
+    const cached = this.synthBuffers.get(cacheKey);
+    if (cached) return cached;
+    const data = renderRadioSound(sound, pitch, ctx.sampleRate);
+    for (let i = 0; i < data.length; i += 1) data[i] = data[i]! * level;
     const buffer = ctx.createBuffer(1, data.length, ctx.sampleRate);
     buffer.copyToChannel(data, 0);
+    this.synthBuffers.set(cacheKey, buffer);
     return buffer;
   }
 
@@ -424,7 +451,10 @@ class ChatSounds {
     let loading = this.cues.get(url);
     if (!loading) {
       loading = fetch(url)
-        .then((response) => response.arrayBuffer())
+        .then((response) => {
+          if (!response.ok) throw new Error(`Failed to fetch sound (${response.status})`);
+          return response.arrayBuffer();
+        })
         .then((bytes) => ctx.decodeAudioData(bytes));
       // A failed load is tried again next time.
       loading.catch(() => this.cues.delete(url));

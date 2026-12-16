@@ -12,7 +12,7 @@ import {
 } from "@rakazo/ui-web";
 import { Check, ChevronDown, Trash2, Volume2 } from "lucide-react";
 import type { KeyboardEvent } from "react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
 import { useAccountChatPreferences } from "../../lib/preferences/chat-preferences";
 import type { ChatSoundKind } from "../../lib/preferences/chat-sound-mutes-pref";
@@ -154,9 +154,13 @@ function SoundCategoryDropdown({
   const allSelected = enabled && activeIds.length === options.length;
   const summary = categorySummary(enabled, activeIds, options);
 
+  useEffect(() => {
+    if (!enabled && open) setOpen(false);
+  }, [enabled, open]);
+
   return (
     <Popover
-      open={open}
+      open={open && enabled}
       onOpenChange={(nextOpen) => {
         setOpen(nextOpen);
         if (!nextOpen) onCancelHover();
@@ -219,8 +223,10 @@ function SoundCategoryDropdown({
                 }
                 onMouseLeave={onCancelHover}
                 onClick={() => {
-                  toggleSoundOption(row.kind, option.id);
-                  onStartPreview(optionPreviewId, () => previewOption(row.kind, option.id));
+                  const turningOn = toggleSoundOption(row.kind, option.id);
+                  if (turningOn) {
+                    onStartPreview(optionPreviewId, () => previewOption(row.kind, option.id));
+                  }
                 }}
                 className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-body transition-colors hover:bg-accent focus:bg-accent focus:outline-none"
               >
@@ -277,6 +283,7 @@ export function ChatSoundSettings() {
     play: () => Promise<number>;
     seq: number;
   } | null>(null);
+  const previewSeqRef = useRef(0);
   const playingId = playing?.id ?? null;
 
   useTimeout(() => setPlaying(null), playing?.untilMs ?? null, playing?.seq);
@@ -294,7 +301,7 @@ export function ChatSoundSettings() {
   useEffect(() => () => chatSounds.stopPreview(), []);
 
   function startPreview(id: string, play: () => Promise<number>) {
-    const seq = (playing?.seq ?? 0) + 1;
+    const seq = ++previewSeqRef.current;
     setPlaying({ id, untilMs: null, seq });
     void play()
       .then((durationMs) => {

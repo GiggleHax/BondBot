@@ -1,5 +1,5 @@
 import { i18n } from "@lingui/core";
-import { useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type {
   BotAvatarSet,
@@ -58,6 +58,7 @@ import {
 import { messageHasVisibleBlocks } from "../../../lib/chat/tool-activity-view";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../../lib/chat/transcript-layout";
 import {
+  firstVisibleTranscriptRow,
   replyStartScrollTop,
   transcriptIsNearEnd,
   transcriptMovedDown,
@@ -311,11 +312,37 @@ export const Transcript = memo(function Transcript({
     },
     [onJumpToMessage],
   );
-  const reactionView = useMemo(() => projectMessageReactions(pageView.visibleMessages), [pageView]);
-  const separateAnswers = useMemo(
-    () => separateAskAnswers(reactionView.visibleMessages),
-    [reactionView.visibleMessages],
+  const committedReactions = useRef(new Map<string, Map<MessageReaction, number>>());
+  const reactionView = useMemo(() => {
+    const view = projectMessageReactions(pageView.visibleMessages);
+    for (const [id, map] of view.reactions) {
+      const previous = committedReactions.current.get(id);
+      if (
+        previous &&
+        previous.size === map.size &&
+        [...map].every(([reaction, count]) => previous.get(reaction) === count)
+      ) {
+        view.reactions.set(id, previous);
+      }
+    }
+    return view;
+  }, [pageView]);
+  const committedSeparateAnswers = useRef(
+    new Map<
+      string,
+      ReturnType<typeof separateAskAnswers> extends Map<string, infer V> ? V : never
+    >(),
   );
+  const separateAnswers = useMemo(() => {
+    const map = separateAskAnswers(reactionView.visibleMessages);
+    for (const [id, set] of map) {
+      const previous = committedSeparateAnswers.current.get(id);
+      if (previous && previous.size === set.size && [...set].every((v) => previous.has(v))) {
+        map.set(id, previous);
+      }
+    }
+    return map;
+  }, [reactionView.visibleMessages]);
   // A reply made only of quotes has no blocks of its own to show.
   const shown = useCallback(
     (message: ThreadMessage) =>
@@ -326,10 +353,32 @@ export const Transcript = memo(function Transcript({
     () => reactionView.visibleMessages.filter(shown),
     [reactionView.visibleMessages, shown],
   );
-  const exchanges = useMemo(
-    () => peerExchangeLines({ ...transcript, messages: visibleReceipts }),
-    [transcript, visibleReceipts],
+  const committedExchanges = useRef(
+    new Map<
+      string,
+      ReturnType<typeof peerExchangeLines>["lines"] extends Map<string, infer V> ? V : never
+    >(),
   );
+  const exchanges = useMemo(() => {
+    const view = peerExchangeLines({ ...transcript, messages: visibleReceipts });
+    for (const [id, line] of view.lines) {
+      const previous = committedExchanges.current.get(id);
+      if (
+        previous &&
+        previous.peerBotId === line.peerBotId &&
+        previous.peerBotName === line.peerBotName &&
+        previous.count === line.count
+      ) {
+        view.lines.set(id, previous);
+      }
+    }
+    return view;
+  }, [transcript, visibleReceipts]);
+  useLayoutEffect(() => {
+    committedReactions.current = reactionView.reactions;
+    committedSeparateAnswers.current = separateAnswers;
+    committedExchanges.current = exchanges.lines;
+  }, [reactionView, separateAnswers, exchanges]);
   const shownMessages = useMemo(
     () =>
       visibleReceipts.filter(
@@ -346,6 +395,32 @@ export const Transcript = memo(function Transcript({
   // Remounted per chat, so each opened chat paints its latest rows before the full history.
   const [tailOnly, setTailOnly] = useState(true);
   const [windowRows, setWindowRows] = useState(WINDOW_INITIAL_ROWS);
+  const windowAnchorRef = useRef<{ id: string; offsetTop: number } | null>(null);
+  const expandWindowRows = useCallback(
+    (targetCount: number) => {
+      const element = scrollRef.current;
+      const anchor = firstVisibleTranscriptRow(element);
+      const anchorId = anchor?.getAttribute("data-message-id");
+      if (anchor && anchorId) {
+        windowAnchorRef.current = { id: anchorId, offsetTop: anchor.offsetTop };
+      }
+      setWindowRows(targetCount);
+    },
+    [scrollRef],
+  );
+  useLayoutEffect(() => {
+    const anchor = windowAnchorRef.current;
+    if (!anchor) return;
+    windowAnchorRef.current = null;
+    const element = scrollRef.current;
+    const row = element?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(anchor.id)}"]`);
+    if (!element || !row) return;
+    const delta = row.offsetTop - anchor.offsetTop;
+    if (delta !== 0) {
+      element.scrollTop += delta;
+      lastScrollTop.current = element.scrollTop;
+    }
+  }, [windowRows, scrollRef]);
   useEffect(() => startTransition(() => setTailOnly(false)), []);
   // A jump needs older rows, and must keep them after it clears its request.
   if (tailOnly && scrollRequest) setTailOnly(false);
@@ -693,6 +768,8 @@ export const Transcript = memo(function Transcript({
   useLayoutEffect(follow, [follow, showTail]);
 
   // The newest row also grows between messages: thinking types out and a step opens.
+  const followRef = useRef(follow);
+  followRef.current = follow;
   const lastRowId = messages.at(-1)?.id;
   useEffect(() => {
     const row = lastRowId
@@ -700,11 +777,11 @@ export const Transcript = memo(function Transcript({
       : null;
     if (!row || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
-      if (following.current) follow();
+      if (following.current) followRef.current();
     });
     observer.observe(row);
     return () => observer.disconnect();
-  }, [lastRowId, follow, scrollRef]);
+  }, [lastRowId, scrollRef]);
 
   useLayoutEffect(() => {
     const button = jumpButtonRef.current;
@@ -792,7 +869,7 @@ export const Transcript = memo(function Transcript({
             }
             const nearEnd = transcriptIsNearEnd(event.currentTarget);
             if (!showTail && hiddenWindowCount > 0 && top < 120 && !scrolledDown) {
-              setWindowRows((count) => Math.min(items.length, count + WINDOW_EXPAND_STEP));
+              expandWindowRows(Math.min(items.length, windowRows + WINDOW_EXPAND_STEP));
             }
             const held = isHeld(event.currentTarget, heldAt.current);
             setAtEnd(nearEnd && !held);
@@ -834,12 +911,12 @@ export const Transcript = memo(function Transcript({
               variant="ghost"
               size="sm"
               onClick={() =>
-                setWindowRows((count) => Math.min(items.length, count + WINDOW_EXPAND_STEP))
+                expandWindowRows(Math.min(items.length, windowRows + WINDOW_EXPAND_STEP))
               }
-              aria-label="Show earlier messages"
+              aria-label={t`Show earlier messages`}
               className="self-center text-muted-foreground"
             >
-              Show earlier ({hiddenWindowCount} more)
+              <Trans>Show earlier ({hiddenWindowCount} more)</Trans>
             </Button>
           ) : olderCursor != null && !showTail ? (
             <Button

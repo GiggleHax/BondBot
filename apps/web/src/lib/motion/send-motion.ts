@@ -32,7 +32,7 @@ export function liftSentMessage(row: HTMLElement): void {
 
   const layer = document.createElement("div");
   layer.setAttribute("aria-hidden", "true");
-  layer.dataset.motionGhost = "";
+  layer.dataset.motionGhost = "send";
   // Above the chat and the message box, so neither clips the flight.
   Object.assign(layer.style, {
     position: "absolute",
@@ -81,8 +81,15 @@ export function liftSentMessage(row: HTMLElement): void {
   };
   place(to);
 
-  // The hint comes back once the words have left the box.
-  fadeIn(composer.input, 180, 230);
+  // The hint comes back once the words have left the box; cancel immediately if the user starts typing again.
+  const inputFade = !composer.input.value ? fadeIn(composer.input, 180, 230) : null;
+  if (inputFade) {
+    const cancelInputFade = () => {
+      inputFade.cancel();
+    };
+    composer.input.addEventListener("input", cancelInputFade, { once: true });
+    afterwards(inputFade, () => composer.input.removeEventListener("input", cancelInputFade));
+  }
   fadeRest(row, bubble, 0);
 
   // The server's copy takes the bubble's place, sometimes a moment after it went and sometimes a
@@ -97,7 +104,10 @@ export function liftSentMessage(row: HTMLElement): void {
     const stored =
       target === bubble || !target.isConnected
         ? [...chat.querySelectorAll<HTMLElement>("[data-sent-bubble]")].find(
-            (other) => !older.has(other) && other.textContent === text,
+            (other) =>
+              !older.has(other) &&
+              other.closest("[data-message-id]") !== null &&
+              other.textContent === text,
           )
         : undefined;
     if (stored) {
@@ -141,10 +151,13 @@ function glideUp(chat: HTMLElement, row: HTMLElement) {
   const by = Math.min(grew, overflow);
   if (by < 1) return;
   const view = chat.getBoundingClientRect();
-  const seen = above.filter((part) => {
+  const seen: Element[] = [];
+  for (let i = above.length - 1; i >= 0; i -= 1) {
+    const part = above[i]!;
     const rect = part.getBoundingClientRect();
-    return rect.bottom + by > view.top && rect.top < view.bottom;
-  });
+    if (rect.bottom + by <= view.top) break;
+    if (rect.top < view.bottom) seen.push(part);
+  }
   for (const part of seen)
     play(part, [{ transform: `translateY(${by}px)` }, { transform: "none" }], FLIGHT_MS);
 }

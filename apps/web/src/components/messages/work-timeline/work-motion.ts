@@ -6,6 +6,8 @@
  * Plays even with reduced motion: the owner asked for this hand-off to always animate.
  */
 
+import { canPlay, lifelessCopy } from "../../../lib/motion/quiet-motion";
+
 const SETTLE = "cubic-bezier(.22,1,.36,1)";
 const FLY = "cubic-bezier(.45,.05,.2,1)";
 const SLIDE_MS = 380;
@@ -35,8 +37,11 @@ function slidingParts(root: Element, transcript: HTMLElement): Element[] {
   return [...[...transcript.children].filter((child) => child !== row), ...(frame?.children ?? [])];
 }
 
-/** Scroll positions are not part of a clone, so they are carried over by hand. */
-const scrollTops = (node: Element) => [...node.querySelectorAll("*")].map((el) => el.scrollTop);
+/** Scroll positions are not part of a clone, so they are carried over for scrollable descendants. */
+const SCROLLABLE_DESCENDANTS =
+  '[data-testid="tool-step-command"], [data-chat-part-body], .rk-scroll';
+const scrollTops = (node: Element) =>
+  [...node.querySelectorAll(SCROLLABLE_DESCENDANTS)].map((el) => el.scrollTop);
 
 const onScreen = (rect: DOMRect, view: DOMRect) => rect.bottom > view.top && rect.top < view.bottom;
 
@@ -47,6 +52,7 @@ export function clearFold(root: HTMLElement): void {
 
 /** Where everything stands just before the steps fold. */
 export function captureFold(root: HTMLElement): FoldStart | null {
+  if (!canPlay()) return null;
   const transcript = transcriptOf(root);
   if (!transcript || typeof root.animate !== "function") return null;
   clearFold(root);
@@ -56,7 +62,7 @@ export function captureFold(root: HTMLElement): FoldStart | null {
   for (const row of root.querySelectorAll<HTMLElement>("[data-work-row]")) {
     const rect = row.getBoundingClientRect();
     if (!onScreen(rect, view)) continue;
-    rows.push({ node: row.cloneNode(true) as HTMLElement, rect, scrolled: scrollTops(row) });
+    rows.push({ node: lifelessCopy(row), rect, scrolled: scrollTops(row) });
     const dot = row.querySelector<HTMLElement>("[data-work-dot]");
     if (dot)
       dots.push({
@@ -65,11 +71,17 @@ export function captureFold(root: HTMLElement): FoldStart | null {
         kind: dot.dataset.workDot ?? "",
       });
   }
+  const tops = new Map<Element, number>();
+  // Measure only elements near or inside the viewport so long chats do not thrash hundreds of rows.
+  const margin = view.height;
+  for (const part of slidingParts(root, transcript)) {
+    const rect = part.getBoundingClientRect();
+    if (rect.bottom < view.top - margin || rect.top > view.bottom + margin) continue;
+    tops.set(part, rect.top);
+  }
   return {
     root: root.getBoundingClientRect(),
-    tops: new Map(
-      slidingParts(root, transcript).map((part) => [part, part.getBoundingClientRect().top]),
-    ),
+    tops,
     rows,
     dots,
   };
@@ -133,7 +145,7 @@ export function playFold(root: HTMLElement, start: FoldStart, fly: boolean): voi
   const rowGap = Math.min(22, STAGGER_TOTAL_MS / Math.max(1, count));
   start.rows.forEach(({ node, rect, scrolled }, index) => {
     place(node, rect);
-    [...node.querySelectorAll("*")].forEach((el, at) => {
+    [...node.querySelectorAll(SCROLLABLE_DESCENDANTS)].forEach((el, at) => {
       if (scrolled[at]) el.scrollTop = scrolled[at];
     });
     const dot = fly ? node.querySelector<HTMLElement>("[data-work-dot]") : null;

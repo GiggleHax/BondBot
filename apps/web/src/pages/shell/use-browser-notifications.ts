@@ -121,7 +121,9 @@ export function useBrowserNotifications(
   meIdRef.current = meId;
   const soundEnabled = useRef(false);
   soundEnabled.current = notificationSounds === true;
-  chatSounds.setEnabled(soundEnabled.current);
+  useEffect(() => {
+    chatSounds.setEnabled(notificationSounds === true);
+  }, [notificationSounds]);
   const unlockSounds = useCallback(() => chatSounds.unlock(), []);
   useEventListener(window, "pointerdown", unlockSounds);
   useEventListener(window, "keydown", unlockSounds);

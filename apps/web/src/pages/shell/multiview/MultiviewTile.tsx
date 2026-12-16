@@ -39,6 +39,7 @@ import { useExternalFileDrag } from "../../../lib/composer/use-external-file-dra
 import { ASLEEP_AVATAR_CLASS, isBotAsleep } from "../../../lib/computers/bot-asleep";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { screenFrames, screenIframeSandbox } from "../../../lib/computers/computer-screen";
+import { rememberPreview } from "../../../lib/motion/screen-motion";
 import { decodeArtifactBase64, downloadArtifactBytes } from "../../../lib/pages/artifact-open";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { useSave } from "../../../lib/query/query";
@@ -682,6 +683,7 @@ export const MultiviewTile = memo(function MultiviewTile({
                       src={frame.url}
                       sandbox={screenIframeSandbox(frame.url)}
                       allow="clipboard-read; clipboard-write"
+                      onLoad={frame.held ? undefined : tile.computerState.markScreenFrameLoaded}
                       style={{ pointerEvents: controlling && !frame.held ? "auto" : "none" }}
                       className={cn(
                         "h-full w-full border-0 [color-scheme:normal]",
@@ -697,7 +699,10 @@ export const MultiviewTile = memo(function MultiviewTile({
                     type="button"
                     aria-label={t`Full screen ${bot.name}`}
                     title={t`Full screen`}
-                    onClick={() => onMaximize(bot.id)}
+                    onClick={(event) => {
+                      rememberPreview(event.currentTarget.parentElement);
+                      onMaximize(bot.id);
+                    }}
                     className="absolute inset-0 rounded-lg outline-none hover:ring-2 hover:ring-foreground/25 hover:ring-inset focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   />
                 ) : !controlling ? (

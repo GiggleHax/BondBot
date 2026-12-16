@@ -1043,9 +1043,12 @@ function ReasoningBlock({
   const [open, setOpen] = useState(true);
   const [copied, copy, copyFailed, resetCopy, copyFailedText] = useCopyText();
   const box = useRef<HTMLDivElement>(null);
-  // While it streams, follow the newest line.
+  const pinnedRef = useRef(true);
+  // While it streams, follow the newest line unless the reader scrolled up.
   useEffect(() => {
-    if (live && open && box.current) box.current.scrollTop = box.current.scrollHeight;
+    if (live && open && box.current && pinnedRef.current) {
+      box.current.scrollTop = box.current.scrollHeight;
+    }
   }, [shown, live, open]);
   if (!show) return null;
   return (
@@ -1080,6 +1083,10 @@ function ReasoningBlock({
           dir="auto"
           data-chat-part-body
           data-reasoning-shimmer={thinking || undefined}
+          onScroll={(event) => {
+            const el = event.currentTarget;
+            pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+          }}
           className="mt-0.5 max-h-[50vh] overflow-y-auto border-s-2 border-border ps-3 text-body-sm leading-relaxed text-muted-foreground data-[reasoning-shimmer]:[&_.rk-chat-markdown>:last-child]:text-shimmer"
         >
           <ChatReasoningMarkdown>{shown}</ChatReasoningMarkdown>

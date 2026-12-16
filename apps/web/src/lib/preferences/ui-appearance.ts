@@ -6,39 +6,22 @@ import {
   UI_APPEARANCE_STORAGE_KEY,
   webTokensForAppearance,
 } from "@rakazo/ui-tokens";
-import { useSyncExternalStore } from "react";
 import { meltPage } from "../motion/theme-motion";
 import { createStoredPreference } from "./stored-preference";
 
 export type { AppearancePreference, ResolvedAppearance };
 
 const THEME_COLOR_META = 'meta[name="theme-color"]';
-const appearanceListeners = new Set<() => void>();
-
-function notifyAppearanceListeners() {
-  for (const listener of appearanceListeners) listener();
-}
-
-function subscribeUiAppearance(listener: () => void): () => void {
-  appearanceListeners.add(listener);
-  return () => {
-    appearanceListeners.delete(listener);
-  };
-}
-
-export function useUiAppearancePreference(): AppearancePreference {
-  return useSyncExternalStore(
-    subscribeUiAppearance,
-    getUiAppearancePreference,
-    getUiAppearancePreference,
-  );
-}
 
 export const uiAppearancePreference = createStoredPreference({
   key: UI_APPEARANCE_STORAGE_KEY,
   parse: normalizeAppearancePreference,
   serialize: (preference) => preference,
 });
+
+export function useUiAppearancePreference(): AppearancePreference {
+  return uiAppearancePreference.use();
+}
 
 uiAppearancePreference.subscribe(() => applyUiAppearance());
 
@@ -83,8 +66,6 @@ export function setUiAppearance(preference: AppearancePreference): void {
   if (preference === getUiAppearancePreference()) return;
   meltPage(() => {
     uiAppearancePreference.set(preference);
-    applyUiAppearance(preference);
-    notifyAppearanceListeners();
   });
 }
 

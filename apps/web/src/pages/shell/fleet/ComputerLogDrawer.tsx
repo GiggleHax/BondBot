@@ -1,6 +1,6 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { useNow } from "@rakazo/chat-ui/hooks";
-import type { ComputerUpdate } from "@rakazo/contracts";
+import type { ComputerEvent, ComputerUpdate } from "@rakazo/contracts";
 import { computerUpdateStages } from "@rakazo/core";
 import {
   Button,
@@ -12,9 +12,9 @@ import {
   DialogTitle,
   Spinner,
 } from "@rakazo/ui-web";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, X } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { Notice } from "../../../components/Notice";
 import type { LogOperation, LogStep, LogStop } from "../../../lib/computers/computer-log";
@@ -304,10 +304,53 @@ export function ComputerLogDrawer({
   const { t } = useLingui();
   const copy = useComputerLogCopy();
   const queries = useSpaceQueries();
+  const queryClient = useQueryClient();
+  const [olderEvents, setOlderEvents] = useState<ComputerEvent[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null | undefined>(undefined);
+  const [loadingMore, setLoadingMore] = useState(false);
   const log = useQuery(queries.computer.log.queryOptions({ input: {} }));
   const { updates } = useSyncExternalStore(computerUpdates.subscribe, computerUpdates.getSnapshot);
+  const updateSignature = updates.map((u) => `${u.id}:${u.status}:${u.stage}`).join("|");
+  const refetchLog = log.refetch;
+  useEffect(() => {
+    if (!open || !updateSignature) return;
+    void refetchLog();
+  }, [open, updateSignature, refetchLog]);
+  useEffect(() => {
+    if (!open) {
+      setOlderEvents([]);
+      setNextCursor(undefined);
+    }
+  }, [open]);
+  const allEvents = useMemo(() => {
+    const base = log.data?.events ?? [];
+    if (olderEvents.length === 0) return base;
+    const seen = new Set(
+      base.map((e) => `${e.computerId}:${e.at}:${e.kind}:${e.operationId ?? ""}`),
+    );
+    return [
+      ...base,
+      ...olderEvents.filter(
+        (e) => !seen.has(`${e.computerId}:${e.at}:${e.kind}:${e.operationId ?? ""}`),
+      ),
+    ];
+  }, [log.data?.events, olderEvents]);
+  const effectiveCursor = nextCursor === undefined ? (log.data?.nextCursor ?? null) : nextCursor;
+  const loadMore = async () => {
+    if (!effectiveCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await queryClient.fetchQuery(
+        queries.computer.log.queryOptions({ input: { cursor: effectiveCursor } }),
+      );
+      setOlderEvents((prev) => [...prev, ...page.events]);
+      setNextCursor(page.nextCursor ?? null);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
   const entries = log.data
-    ? groupLog(log.data.events, (id) => updates.some((item) => item.id === id && isRunning(item)))
+    ? groupLog(allEvents, (id) => updates.some((item) => item.id === id && isRunning(item)))
     : [];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -364,6 +407,20 @@ export function ComputerLogDrawer({
               ),
             )
           )}
+          {effectiveCursor ? (
+            <div className="flex justify-center pt-1 pb-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={loadingMore}
+                onClick={() => void loadMore()}
+              >
+                {loadingMore ? <Spinner aria-label={t`Loading`} className="size-4" /> : null}
+                <Trans>Load more</Trans>
+              </Button>
+            </div>
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>

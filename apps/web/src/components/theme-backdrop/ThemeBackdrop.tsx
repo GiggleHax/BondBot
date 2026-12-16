@@ -53,7 +53,13 @@ export function ThemeBackdrop() {
     let stopped = false;
     let stop: (() => void) | null = null;
     let last = 0;
-    const glitch = (active: boolean) => host?.toggleAttribute("data-glitch", active && !still);
+    let lastGlitch = false;
+    const glitch = (active: boolean) => {
+      const next = active && !still;
+      if (next === lastGlitch) return;
+      lastGlitch = next;
+      host?.toggleAttribute("data-glitch", next);
+    };
 
     function build() {
       if (!canvas || !create || !kind) return;

@@ -10,10 +10,10 @@ type RowKeys = { ids: ReadonlySet<string>; live: readonly string[]; keys: Map<st
  * row stays mounted and its steps can fold in place instead of the whole row being drawn anew.
  */
 export function useRowKeys(messages: readonly ThreadMessage[]): (id: string) => string {
-  const [seen, setSeen] = useState(messages);
   const [rows, setRows] = useState<RowKeys>(() => nextRowKeys(null, messages));
-  if (seen !== messages) {
-    setSeen(messages);
+  const sameIds =
+    messages.length === rows.ids.size && messages.every((message) => rows.ids.has(message.id));
+  if (!sameIds) {
     setRows(nextRowKeys(rows, messages));
   }
   return (id) => rows.keys.get(id) ?? id;
