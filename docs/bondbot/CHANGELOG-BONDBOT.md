@@ -3,9 +3,13 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
-## v0.37.1 / 1.39.1 (2026-12-15)  Signed macOS Build Verification
+## v0.38.0 / 1.40.0 (2026-12-16)  Auto-Play Sound Menu & Mix-and-Match
 
-- **macOS CI**: added a manual build that signs and notarizes the arm64 DMG and uploads it for verification without publishing it to releases.
+The Sounds settings menu now gives each sound category its own on/off switch and auto-play dropdown, and defaults to playing all voted and retro sounds together.
+
+- **All of them by default**: `Sound style` now starts on **All of them**, while still offering **Retro computer**, **RetroQuake**, and **Earlier sounds** presets.
+- **Auto-play dropdowns**: open any category's dropdown (`Message sent`, `You typing`, `Bot thinking`, `Bot typing`, `Tool activity`, `Needs attention`, `Error`) and hover or arrow through options to hear each sound play automatically.
+- **Mix and match**: toggle individual sounds on or off inside any category (for example, turn off one thinking voice or combine RetroQuake cues with Retro sounds) without replacing the other categories.
 
 ## v0.37.0 / 1.39.0 (2026-12-15)  RetroQuake Sounds
 
@@ -884,4 +888,3 @@ This release includes v0.30.1's shuffled thinking and typing sounds. For upgrade
 - Cursor visibility: injected a high-contrast 32px arrow+emerald-dot cursor and click ripple into controlled noVNC sessions (`apps/web/server/novnc-html.ts`), plus `XCURSOR_SIZE=32` / `left_ptr` in `infra/sandboxes/computer/start.sh`.
 - Side panel & split screen: reduced the bot avatar in `BotSettings` (`76px -> 56px`), ensured `min-h-0 flex-1` scrolling in the side panel, and added mouse-wheel pan/zoom scrolling in `DockedScreen`.
 - Compact composer model pill: recognize hyphen-prefixed maker marks (e.g. `deepseek-*`), strip 4-digit `MMDD` build suffixes in `shortModelLabel`, and tighten the composer model button width.
-

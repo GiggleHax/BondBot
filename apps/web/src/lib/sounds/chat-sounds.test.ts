@@ -2,6 +2,11 @@ import { flush } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { attentionSoundPreference } from "../preferences/attention-sound-pref";
 import { setChatSoundMuted } from "../preferences/chat-sound-mutes-pref";
+import {
+  applySoundStylePreset,
+  disabledChatSoundsPreference,
+  toggleSoundOption,
+} from "../preferences/chat-sound-selections-pref";
 import { soundStylePreference } from "../preferences/sound-style-pref";
 import { chatSounds } from "./chat-sounds";
 
@@ -47,8 +52,9 @@ beforeEach(async () => {
 
 afterEach(() => {
   setChatSoundMuted("keys", false);
-  soundStylePreference.set("retro");
-  attentionSoundPreference.set("style");
+  setChatSoundMuted("sent", false);
+  applySoundStylePreset("all");
+  disabledChatSoundsPreference.set({});
   chatSounds.setEnabled(false);
   vi.unstubAllGlobals();
 });
@@ -78,6 +84,7 @@ it("keeps keys silent while they are muted or sounds are off", () => {
 });
 
 it("plays space and delete lower than letters", () => {
+  applySoundStylePreset("retro");
   sounds("insertText", "a");
   const letter = speeds.at(-1)!.value;
   sounds("insertText", " ");
@@ -98,4 +105,21 @@ it("plays the sound style's needs-attention sound until the person picks another
     expect.stringContaining("secret-area"),
     expect.stringContaining("dungeon-message"),
   ]);
+});
+
+it("skips individually disabled cues and voices during playback", async () => {
+  const fetched: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    fetched.push(url);
+    return new Response(new ArrayBuffer(8));
+  });
+  applySoundStylePreset("all");
+  toggleSoundOption("sent", "terminal-confirm");
+  toggleSoundOption("sent", "original-sent");
+  chatSounds.play("sent", "chat-1");
+  expect(fetched).toEqual([expect.stringContaining("shotgun-pump")]);
+
+  toggleSoundOption("sent", "shotgun-pump");
+  chatSounds.play("sent", "chat-2");
+  expect(fetched).toHaveLength(1);
 });

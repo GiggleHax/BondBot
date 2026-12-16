@@ -1,134 +1,264 @@
-// Local addition (BondBot): sound toggles with direct audition/preview buttons for every sound.
+// Local addition (BondBot): compact per-category sound switches with auto-play dropdown pickers.
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import { Button, Label, OptionSelect, Switch } from "@rakazo/ui-web";
-import { Play, Square, Volume2 } from "lucide-react";
+import {
+  Button,
+  Label,
+  OptionSelect,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Switch,
+} from "@rakazo/ui-web";
+import { Check, ChevronDown, Volume2 } from "lucide-react";
+import type { KeyboardEvent } from "react";
 import { useEffect, useId, useState } from "react";
 import { SettingsGroup, SettingsRow } from "../../components/settings/SettingsRows";
-import { attentionSoundPreference } from "../../lib/preferences/attention-sound-pref";
 import { useAccountChatPreferences } from "../../lib/preferences/chat-preferences";
 import type { ChatSoundKind } from "../../lib/preferences/chat-sound-mutes-pref";
 import {
   mutedChatSoundsPreference,
   setChatSoundMuted,
 } from "../../lib/preferences/chat-sound-mutes-pref";
+import {
+  activeSoundIds,
+  applySoundStylePreset,
+  disabledChatSoundsPreference,
+  isSoundMixCustom,
+  selectAllSoundOptions,
+  toggleSoundOption,
+} from "../../lib/preferences/chat-sound-selections-pref";
 import { soundStylePreference } from "../../lib/preferences/sound-style-pref";
-import { ATTENTION_SOUNDS } from "../../lib/sounds/attention-sounds";
-import type { ChatSoundCue } from "../../lib/sounds/chat-sound-events";
 import { chatSounds } from "../../lib/sounds/chat-sounds";
-import type { StyledSounds } from "../../lib/sounds/sound-styles";
+import type { BaseSoundStyle, SoundOption } from "../../lib/sounds/sound-catalog";
+import { CUE_BY_KIND, soundOptionsFor, VOICE_BY_KIND } from "../../lib/sounds/sound-catalog";
+import type { SoundStyle } from "../../lib/sounds/sound-styles";
 import { SOUND_STYLES, soundsIn } from "../../lib/sounds/sound-styles";
-import type { TickVoice } from "../../lib/sounds/tick-voices";
-import { KEY_VOICES, THINKING_VOICES, TYPING_VOICES } from "../../lib/sounds/tick-voices";
 
-type VoiceKind = "keys" | "thinking" | "typing";
-type CueRow = {
-  kind: Exclude<ChatSoundKind, VoiceKind>;
-  preview: () => Promise<number>;
-  label: string;
-  description: string;
+type CategoryRow = {
+  readonly kind: ChatSoundKind;
+  readonly label: string;
+  readonly description: string;
 };
 
-const cue = (name: ChatSoundCue) => () => chatSounds.previewCue(name);
-
-const CUE_ROWS: readonly CueRow[] = [
+const CATEGORY_ROWS: readonly CategoryRow[] = [
   {
     kind: "sent",
-    preview: cue("sent"),
     label: "Message sent",
-    description: "Soft sound when you send a message.",
+    description: "Plays when you send a message.",
+  },
+  {
+    kind: "keys",
+    label: "You typing",
+    description: "Soft click on each key you press in the message box.",
+  },
+  {
+    kind: "thinking",
+    label: "Bot thinking",
+    description: "Quiet pulse while a bot reasons.",
+  },
+  {
+    kind: "typing",
+    label: "Bot typing",
+    description: "Soft patter while a bot writes its reply.",
   },
   {
     kind: "tools",
-    preview: cue("working"),
     label: "Tool activity",
     description: "Subtle sound when a bot runs a tool.",
   },
   {
     kind: "attention",
-    preview: cue("attention"),
     label: "Needs attention",
     description: "Plays when a bot asks a question or needs approval.",
   },
   {
     kind: "error",
-    preview: cue("error"),
     label: "Error",
     description: "Distinct alert tone when a run fails.",
   },
 ];
 
-type VoiceRow = {
-  kind: VoiceKind;
-  label: string;
-  description: string;
-  voices: StyledSounds<TickVoice>;
-};
+type StylePickerValue = SoundStyle | "custom";
 
-const VOICE_ROWS: readonly VoiceRow[] = [
-  {
-    kind: "keys",
-    label: "You typing",
-    description: "Soft sound on each key you press in the message box.",
-    voices: KEY_VOICES,
-  },
-  {
-    kind: "thinking",
-    label: "Bot thinking",
-    description: "Quiet pulse while a bot reasons. The voice changes as it goes.",
-    voices: THINKING_VOICES,
-  },
-  {
-    kind: "typing",
-    label: "Bot typing",
-    description: "Soft patter while a bot writes its reply. The voice changes as it goes.",
-    voices: TYPING_VOICES,
-  },
+const STYLE_OPTIONS: readonly { value: StylePickerValue; label: string; disabled?: boolean }[] = [
+  ...SOUND_STYLES.map(({ id, name }) => ({ value: id, label: name })),
+  { value: "custom", label: "Custom mix", disabled: true },
 ];
 
-const STYLE_OPTIONS = SOUND_STYLES.map(({ id, name }) => ({ value: id, label: name }));
-const ATTENTION_OPTIONS = ATTENTION_SOUNDS.map(({ id, name }) => ({ value: id, label: name }));
+const ORIGIN_BADGE: Record<BaseSoundStyle, { label: string; className: string }> = {
+  retro: { label: "Retro", className: "bg-secondary text-secondary-foreground" },
+  retroquake: { label: "Quake", className: "bg-primary/15 text-primary" },
+  earlier: { label: "Earlier", className: "bg-muted text-muted-foreground" },
+};
 
-function PreviewButton({
-  id,
-  label,
+function previewOption(kind: ChatSoundKind, optionId: string): Promise<number> {
+  if (kind === "keys" || kind === "thinking" || kind === "typing") {
+    const voice = soundsIn(VOICE_BY_KIND[kind], "all").find((entry) => entry.id === optionId);
+    if (voice) return chatSounds.previewVoice(kind, voice);
+  }
+  const cue = CUE_BY_KIND[kind as keyof typeof CUE_BY_KIND];
+  return chatSounds.previewCueOption(cue, optionId);
+}
+
+function categorySummary(
+  enabled: boolean,
+  activeIds: readonly string[],
+  options: readonly SoundOption[],
+): string {
+  if (!enabled || activeIds.length === 0) return "Off";
+  if (activeIds.length === options.length) return `All (${options.length})`;
+  if (activeIds.length === 1) {
+    return options.find((entry) => entry.id === activeIds[0])?.name ?? "1 active";
+  }
+  return `${activeIds.length} of ${options.length} active`;
+}
+
+function handleDropdownKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  const items = [
+    ...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]'),
+  ];
+  if (items.length === 0) return;
+  const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+  const delta = event.key === "ArrowDown" ? 1 : -1;
+  const nextIndex =
+    currentIndex === -1
+      ? delta > 0
+        ? 0
+        : items.length - 1
+      : (currentIndex + delta + items.length) % items.length;
+  event.preventDefault();
+  items[nextIndex]?.focus();
+}
+
+function SoundCategoryDropdown({
+  row,
+  enabled,
+  activeIds,
   playingId,
-  onPlay,
-  compact = false,
+  onStartPreview,
+  onScheduleHover,
+  onCancelHover,
 }: {
-  id: string;
-  label: string;
+  row: CategoryRow;
+  enabled: boolean;
+  activeIds: readonly string[];
   playingId: string | null;
-  onPlay: () => void;
-  compact?: boolean;
+  onStartPreview: (id: string, play: () => Promise<number>) => void;
+  onScheduleHover: (id: string, play: () => Promise<number>) => void;
+  onCancelHover: () => void;
 }) {
-  const active = playingId === id;
+  const [open, setOpen] = useState(false);
+  const options = soundOptionsFor(row.kind);
+  const activeSet = new Set(activeIds);
+  const allSelected = enabled && activeIds.length === options.length;
+  const summary = categorySummary(enabled, activeIds, options);
+
   return (
-    <Button
-      type="button"
-      variant={active ? "secondary" : "outline"}
-      size={compact ? "xs" : "sm"}
-      data-testid={`sound-preview-${id}`}
-      aria-label={active ? `Stop ${label} preview` : `Play ${label} preview`}
-      aria-pressed={active}
-      onClick={onPlay}
-      className="gap-1.5"
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        if (!nextOpen) onCancelHover();
+      }}
     >
-      {active ? (
-        <Square className="size-3 fill-current" aria-hidden="true" />
-      ) : (
-        <Play className="size-3 fill-current" aria-hidden="true" />
-      )}
-      <span>{active ? "Stop" : compact ? label : "Play"}</span>
-    </Button>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!enabled}
+            aria-label={`${row.label} sounds`}
+            data-testid={`sound-picker-${row.kind}`}
+            className="w-44 justify-between gap-2 font-normal"
+          >
+            <span className="truncate">{summary}</span>
+            <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          </Button>
+        }
+      />
+      <PopoverContent
+        align="end"
+        className="w-72 gap-1 p-1.5"
+        onKeyDown={handleDropdownKeyDown}
+        onMouseLeave={onCancelHover}
+      >
+        <div className="flex items-center justify-between border-b border-border px-2 pt-1 pb-1.5 text-label text-muted-foreground">
+          <span>Hover to preview</span>
+          {options.length > 1 ? (
+            <button
+              type="button"
+              data-testid={`sound-picker-all-${row.kind}`}
+              className="rounded px-1.5 py-0.5 text-primary hover:bg-accent"
+              onClick={() => selectAllSoundOptions(row.kind, !allSelected)}
+            >
+              {allSelected ? "Only 1st" : "Select all"}
+            </button>
+          ) : null}
+        </div>
+        <div className="max-h-72 overflow-y-auto py-0.5" role="menu" aria-label={row.label}>
+          {options.map((option) => {
+            const checked = enabled && activeSet.has(option.id);
+            const optionPreviewId = `${row.kind}-${option.id}`;
+            const isPlaying = playingId === optionPreviewId;
+            const origin = option.styles[0] ?? "retro";
+            const badge = ORIGIN_BADGE[origin];
+            return (
+              <button
+                key={option.id}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={checked}
+                data-testid={`sound-option-${row.kind}-${option.id}`}
+                onMouseEnter={() =>
+                  onScheduleHover(optionPreviewId, () => previewOption(row.kind, option.id))
+                }
+                onFocus={() =>
+                  onScheduleHover(optionPreviewId, () => previewOption(row.kind, option.id))
+                }
+                onMouseLeave={onCancelHover}
+                onClick={() => {
+                  toggleSoundOption(row.kind, option.id);
+                  onStartPreview(optionPreviewId, () => previewOption(row.kind, option.id));
+                }}
+                className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-body transition-colors hover:bg-accent focus:bg-accent focus:outline-none"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span
+                    className={`flex size-4 shrink-0 items-center justify-center rounded border ${
+                      checked
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-input bg-background"
+                    }`}
+                  >
+                    {checked ? <Check className="size-3" aria-hidden="true" /> : null}
+                  </span>
+                  <span className="truncate">{option.name}</span>
+                </span>
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {isPlaying ? (
+                    <Volume2 className="size-3.5 text-primary" aria-hidden="true" />
+                  ) : null}
+                  <span className={`rounded px-1.5 py-0.5 text-label ${badge.className}`}>
+                    {badge.label}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
-/** Master sound toggle plus per-sound switches and live preview buttons. */
+/** Master sound toggle plus per-category switches and auto-play dropdown sound pickers. */
 export function ChatSoundSettings() {
   const { chatPreferences, isLoading, chatSave } = useAccountChatPreferences();
   const muted = mutedChatSoundsPreference.use();
-  const attentionSound = attentionSoundPreference.use();
   const soundStyle = soundStylePreference.use();
+  const disabledSounds = disabledChatSoundsPreference.use();
   const masterOn = Boolean(chatPreferences?.notificationSounds);
   const masterAvailable = chatPreferences?.notificationSounds !== undefined;
   const masterId = useId();
@@ -138,20 +268,26 @@ export function ChatSoundSettings() {
     untilMs: number | null;
     seq: number;
   } | null>(null);
+  const [pendingHover, setPendingHover] = useState<{
+    id: string;
+    play: () => Promise<number>;
+    seq: number;
+  } | null>(null);
   const playingId = playing?.id ?? null;
 
   useTimeout(() => setPlaying(null), playing?.untilMs ?? null, playing?.seq);
+  useTimeout(
+    () => {
+      if (!pendingHover) return;
+      const target = pendingHover;
+      setPendingHover(null);
+      startPreview(target.id, target.play);
+    },
+    pendingHover ? 85 : null,
+    pendingHover?.seq,
+  );
 
   useEffect(() => () => chatSounds.stopPreview(), []);
-
-  function audition(id: string, play: () => Promise<number>) {
-    if (playingId === id) {
-      chatSounds.stopPreview();
-      setPlaying(null);
-      return;
-    }
-    startPreview(id, play);
-  }
 
   function startPreview(id: string, play: () => Promise<number>) {
     const seq = (playing?.seq ?? 0) + 1;
@@ -168,6 +304,16 @@ export function ChatSoundSettings() {
       });
   }
 
+  function scheduleHover(id: string, play: () => Promise<number>) {
+    setPendingHover((current) => ({ id, play, seq: (current?.seq ?? 0) + 1 }));
+  }
+
+  function cancelHover() {
+    setPendingHover(null);
+  }
+
+  const pickerValue: StylePickerValue = isSoundMixCustom(disabledSounds) ? "custom" : soundStyle;
+
   return (
     <SettingsGroup title="Sounds" data-testid="bondbot-sounds-settings">
       {masterAvailable ? (
@@ -177,7 +323,7 @@ export function ChatSoundSettings() {
               Play sounds while bots work
             </Label>
           }
-          description="Turn all chat and alert sounds on or off for your account. Preview any sound below before enabling it."
+          description="Turn all chat and alert sounds on or off for your account. Open any dropdown below and hover to preview."
           control={
             <Switch
               id={masterId}
@@ -192,25 +338,29 @@ export function ChatSoundSettings() {
 
       <SettingsRow
         label="Sound style"
-        description="The sounds you hear for sending, typing, thinking and tools on this device."
+        description="Preset mix across all categories, or customize each sound below."
         control={
           <OptionSelect
             size="sm"
             aria-label="Sound style"
             data-testid="sound-style-picker"
             className="w-44"
-            value={soundStyle}
-            options={STYLE_OPTIONS}
+            value={pickerValue}
+            options={STYLE_OPTIONS.filter(
+              (option) => option.value !== "custom" || pickerValue === "custom",
+            )}
             onValueChange={(id) => {
-              soundStylePreference.set(id);
-              startPreview("sent", cue("sent"));
+              if (id === "custom") return;
+              applySoundStylePreset(id);
+              startPreview("sent", () => chatSounds.previewCue("sent"));
             }}
           />
         }
       />
 
-      {CUE_ROWS.map((row) => {
+      {CATEGORY_ROWS.map((row) => {
         const enabled = !muted.includes(row.kind);
+        const activeIds = activeSoundIds(row.kind, soundStyle, disabledSounds);
         return (
           <SettingsRow
             key={row.kind}
@@ -225,11 +375,14 @@ export function ChatSoundSettings() {
             description={row.description}
             control={
               <div className="flex items-center gap-2.5">
-                <PreviewButton
-                  id={row.kind}
-                  label={row.label}
+                <SoundCategoryDropdown
+                  row={row}
+                  enabled={enabled}
+                  activeIds={activeIds}
                   playingId={playingId}
-                  onPlay={() => audition(row.kind, row.preview)}
+                  onStartPreview={startPreview}
+                  onScheduleHover={scheduleHover}
+                  onCancelHover={cancelHover}
                 />
                 <Switch
                   id={`${rowId}-${row.kind}`}
@@ -239,65 +392,14 @@ export function ChatSoundSettings() {
                 />
               </div>
             }
-          >
-            {row.kind === "attention" ? (
-              <OptionSelect
-                size="sm"
-                aria-label="Needs attention sound"
-                data-testid="attention-sound-picker"
-                className="mt-2.5 w-52"
-                value={attentionSound}
-                options={ATTENTION_OPTIONS}
-                onValueChange={(id) => {
-                  attentionSoundPreference.set(id);
-                  startPreview(row.kind, row.preview);
-                }}
-              />
-            ) : null}
-          </SettingsRow>
+          />
         );
       })}
 
-      {VOICE_ROWS.map(({ kind, label, description, voices }) => (
-        <SettingsRow
-          key={kind}
-          label={
-            <Label htmlFor={`${rowId}-${kind}`} className="text-body font-normal text-foreground">
-              {label}
-            </Label>
-          }
-          description={description}
-          control={
-            <Switch
-              id={`${rowId}-${kind}`}
-              data-testid={`chat-sound-${kind}`}
-              checked={!muted.includes(kind)}
-              onCheckedChange={(checked) => setChatSoundMuted(kind, !checked)}
-            />
-          }
-        >
-          <div className="mt-2.5 flex flex-wrap items-center gap-2">
-            <Volume2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
-            {soundsIn(voices, soundStyle).map((voice) => (
-              <PreviewButton
-                key={voice.id}
-                id={`${kind}-${voice.id}`}
-                label={voice.name}
-                compact
-                playingId={playingId}
-                onPlay={() =>
-                  audition(`${kind}-${voice.id}`, () => chatSounds.previewVoice(kind, voice))
-                }
-              />
-            ))}
-          </div>
-        </SettingsRow>
-      ))}
-
       {!masterOn && masterAvailable ? (
         <p className="px-4 py-3 text-body-sm text-muted-foreground">
-          Sounds are currently turned off above. Your individual choices are saved and previews
-          still play when you tap Play.
+          Sounds are currently turned off above. Your choices are saved and dropdown hover previews
+          still play.
         </p>
       ) : null}
 
