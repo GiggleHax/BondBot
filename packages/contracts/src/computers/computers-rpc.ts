@@ -1,6 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
-import { Id, IsoDate } from "../ids.js";
+import { Id } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import { SettingsScopeSchema } from "../settings-scope.js";
 import {
@@ -30,7 +30,7 @@ import {
   VpnTestResultSchema,
 } from "./computer.js";
 import { ComputerCommandSchema } from "./computer-command.js";
-import { ComputerLogSchema } from "./computer-events.js";
+import { ComputerLogCursorSchema, ComputerLogSchema } from "./computer-events.js";
 
 const repairTarget = botId.extend({ expectedComputerId: Id.optional() });
 
@@ -102,7 +102,7 @@ export const computersRpc = {
     log: oc
       .input(
         z.object({
-          cursor: IsoDate.optional(),
+          cursor: ComputerLogCursorSchema.optional(),
           limit: z.number().int().min(1).max(100).optional(),
         }),
       )

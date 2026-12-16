@@ -319,15 +319,22 @@ export function threadsRoutes(ctx: RouterContext) {
       subscribeMany: authed.threads.subscribeMany.handler(async function* ({ context, input }) {
         const followed: { botId: string; cursor: number; threadId: string }[] = [];
         const refused: string[] = [];
-        // Each chat is authorized as on its own; one that has gone must not end the others.
-        for (const { botId, cursor } of input.bots) {
-          try {
-            const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, { botId });
-            followed.push({ botId, cursor, threadId });
-          } catch (error) {
-            if (!(error instanceof IsolationError)) throw error;
-            refused.push(botId);
-          }
+        // Each chat is authorized as on its own; resolve targets in parallel so large multi-bot subscribes do not serialize DB reads.
+        const resolved = await Promise.all(
+          input.bots.map(async ({ botId, cursor }) => {
+            try {
+              const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, { botId });
+              return { ok: true as const, botId, cursor, threadId };
+            } catch (error) {
+              if (!(error instanceof IsolationError)) throw error;
+              return { ok: false as const, botId };
+            }
+          }),
+        );
+        for (const entry of resolved) {
+          if (entry.ok)
+            followed.push({ botId: entry.botId, cursor: entry.cursor, threadId: entry.threadId });
+          else refused.push(entry.botId);
         }
         if (!followed.length) throw new IsolationError();
         for (const botId of refused) yield { botId };

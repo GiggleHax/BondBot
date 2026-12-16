@@ -295,14 +295,17 @@ export function mountBondbotRoutes(
       const { images } = createImages();
       const runningImage = await images.running();
       if (runningImage) {
-        const expectedSuffix = `-v${latestUiVersion.replace(/[^0-9A-Za-z]/g, "")}`;
+        const expectedSuffix = `-v${latestUiVersion}`;
+        const legacySuffix = `-v${latestUiVersion.replace(/[^0-9A-Za-z]/g, "")}`;
         const [alreadyTagged, runningRevision] = await Promise.all([
           images.tagged(`${PUBLISHED_IMAGE}:v${latestUiVersion}`),
           images.revision(runningImage),
         ]);
         if (
           (alreadyTagged && runningImage === alreadyTagged) ||
-          (runningRevision !== null && runningRevision.endsWith(expectedSuffix))
+          (runningRevision !== null &&
+            (runningRevision.endsWith(expectedSuffix) ||
+              (!runningRevision.includes(".") && runningRevision.endsWith(legacySuffix))))
         ) {
           return { started: false, targetVersion: null, reason: "up-to-date" };
         }
@@ -343,11 +346,14 @@ export function mountBondbotRoutes(
         const runningRevision = runningImage ? await images.revision(runningImage) : null;
 
         if (expectedVersion && runningImage) {
-          const expectedSuffix = `-v${expectedVersion.replace(/[^0-9A-Za-z]/g, "")}`;
+          const expectedSuffix = `-v${expectedVersion}`;
+          const legacySuffix = `-v${expectedVersion.replace(/[^0-9A-Za-z]/g, "")}`;
           const alreadyTagged = await images.tagged(`${PUBLISHED_IMAGE}:v${expectedVersion}`);
           if (
             (alreadyTagged && runningImage === alreadyTagged) ||
-            (runningRevision !== null && runningRevision.endsWith(expectedSuffix))
+            (runningRevision !== null &&
+              (runningRevision.endsWith(expectedSuffix) ||
+                (!runningRevision.includes(".") && runningRevision.endsWith(legacySuffix))))
           ) {
             job = {
               ...job,

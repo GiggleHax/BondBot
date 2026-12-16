@@ -365,7 +365,11 @@ export async function readSessionUsage(
     cacheWriteTokens += cwTok;
     totalTokens += rowTotal ?? inTok + outTok + crTok + cwTok;
 
-    if (!isMedia && (row.inputTokens != null || row.totalTokens != null)) {
+    if (
+      !isMedia &&
+      (row.operationKind === null || row.operationKind === "answer") &&
+      (row.inputTokens != null || row.totalTokens != null)
+    ) {
       lastContextTokens = rowTotal ?? inTok + outTok + crTok + cwTok;
     }
 

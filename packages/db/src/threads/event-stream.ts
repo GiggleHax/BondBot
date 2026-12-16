@@ -52,10 +52,16 @@ export async function publishTransientRealtime(
   event: ProductEvent,
 ): Promise<boolean> {
   if (!realtime) return false;
+  const topic = threadTopic(event.threadId);
   const serialized = JSON.stringify({ transient: event });
-  if (Buffer.byteLength(serialized, "utf8") > MAX_TRANSIENT_NOTIFY_BYTES) return false;
+  // Account for PostgresRealtimeFanout's outer JSON envelope (`{"topic":...,"payload":...}`)
+  // whose escaping can expand code/JSON payloads beyond pg_notify's 7,900-byte limit.
+  const envelopeBytes = Buffer.byteLength(JSON.stringify({ topic, payload: serialized }), "utf8");
+  if (Buffer.byteLength(serialized, "utf8") > MAX_TRANSIENT_NOTIFY_BYTES || envelopeBytes > 7_900) {
+    return false;
+  }
   try {
-    await realtime.publish(threadTopic(event.threadId), serialized);
+    await realtime.publish(topic, serialized);
     return true;
   } catch (error) {
     getLogger().warn("publish transient thread event failed", {
@@ -112,6 +118,7 @@ export async function* followThreadEvents(
   let needsDbPoll = true;
   const transientQueue: ProductEvent[] = [];
   const latch = new ChangeLatch();
+  let subscribed = false;
   const unsubscribe = realtime
     ? await realtime
         .subscribe(threadTopic(threadId), (raw) => {
@@ -124,8 +131,13 @@ export async function* followThreadEvents(
           }
           latch.notify();
         })
+        .then((stop) => {
+          subscribed = true;
+          return stop;
+        })
         .catch(() => async () => {})
     : async () => {};
+  const effectiveCatchUpMs = realtime && !subscribed ? POLL_ONLY_CATCH_UP_MS : catchUpMs;
   try {
     while (!signal?.aborted) {
       const observedGeneration = latch.generation;
@@ -146,7 +158,7 @@ export async function* followThreadEvents(
         yield next;
       }
       if (signal?.aborted) break;
-      await latch.waitForChange(observedGeneration, catchUpMs, signal);
+      await latch.waitForChange(observedGeneration, effectiveCatchUpMs, signal);
       // Periodic catch-up poll when the timeout elapsed without a push notification.
       if (latch.generation === observedGeneration) needsDbPoll = true;
     }

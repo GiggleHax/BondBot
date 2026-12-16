@@ -96,6 +96,11 @@ export async function evaluateVpnStatusSnapshot(
           take: 1,
           select: { id: true },
         },
+        vpnSwitchPrompts: {
+          where: { status: "pending" },
+          take: 1,
+          select: { id: true },
+        },
       },
     }),
   );
@@ -112,11 +117,14 @@ export async function evaluateVpnStatusSnapshot(
     const bridgeState = status.bridges[bridge];
     const primaryId = computer.vpnProfile;
 
+    const hasPendingPrompts = (computer.vpnSwitchPrompts?.length ?? 1) > 0;
     if (!primaryId) {
-      const closed = await runAsSystem("vpn.monitor.clear_prompts", () =>
-        resolvePendingPromptsForComputer(deps.prisma, computer.id, "recovered"),
-      );
-      if (closed > 0) dirtySpaces.add(computer.spaceId);
+      if (hasPendingPrompts) {
+        const closed = await runAsSystem("vpn.monitor.clear_prompts", () =>
+          resolvePendingPromptsForComputer(deps.prisma, computer.id, "recovered"),
+        );
+        if (closed > 0) dirtySpaces.add(computer.spaceId);
+      }
       continue;
     }
 
@@ -134,10 +142,12 @@ export async function evaluateVpnStatusSnapshot(
       bridgeState.state === "blocked" || bridgeState.state === "fallback" || !primaryProfile?.up;
 
     if (!isBroken && bridgeState.state === "vpn") {
-      const recovered = await runAsSystem("vpn.monitor.recover_prompts", () =>
-        resolvePendingPromptsForComputer(deps.prisma, computer.id, "recovered"),
-      );
-      if (recovered > 0) dirtySpaces.add(computer.spaceId);
+      if (hasPendingPrompts) {
+        const recovered = await runAsSystem("vpn.monitor.recover_prompts", () =>
+          resolvePendingPromptsForComputer(deps.prisma, computer.id, "recovered"),
+        );
+        if (recovered > 0) dirtySpaces.add(computer.spaceId);
+      }
       continue;
     }
 
@@ -161,29 +171,36 @@ export async function evaluateVpnStatusSnapshot(
           configuredFallbacks,
         );
         await runAsSystem("vpn.monitor.auto_switch", async () => {
-          await deps.prisma.computer.update({
-            where: { id: computer.id },
-            data: {
-              vpnProfile: selection.profileId,
-              vpnFallbackProfiles: nextFallbacks,
-            },
-          });
-          await resolvePendingPromptsForComputer(deps.prisma, computer.id, "auto_switched", {
-            resolvedProfile: selection.profileId,
-          });
-          await deps.prisma.vpnSwitchPrompt.create({
-            data: {
-              spaceId: computer.spaceId,
-              computerId: computer.id,
-              botId,
-              failedProfile: primaryId,
-              suggestedProfile: selection.profileId,
-              status: "auto_switched",
-              failureReason,
+          const applyDb = async (tx: PrismaClient) => {
+            await tx.computer.update({
+              where: { id: computer.id },
+              data: {
+                vpnProfile: selection.profileId,
+                vpnFallbackProfiles: nextFallbacks,
+              },
+            });
+            await resolvePendingPromptsForComputer(tx, computer.id, "auto_switched", {
               resolvedProfile: selection.profileId,
-              resolvedAt: new Date(),
-            },
-          });
+            });
+            await tx.vpnSwitchPrompt.create({
+              data: {
+                spaceId: computer.spaceId,
+                computerId: computer.id,
+                botId,
+                failedProfile: primaryId,
+                suggestedProfile: selection.profileId,
+                status: "auto_switched",
+                failureReason,
+                resolvedProfile: selection.profileId,
+                resolvedAt: new Date(),
+              },
+            });
+          };
+          if (typeof deps.prisma.$transaction === "function") {
+            await deps.prisma.$transaction((tx) => applyDb(tx as unknown as PrismaClient));
+          } else {
+            await applyDb(deps.prisma);
+          }
         });
         dirtySpaces.add(computer.spaceId);
         getLogger().info("auto-switched computer VPN to healthy fallback", {
@@ -246,9 +263,20 @@ async function readSupervisorEventStream(
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  const STREAM_READ_IDLE_MS = 90_000;
   try {
     for (;;) {
-      const { value, done } = await reader.read();
+      let idleTimer: ReturnType<typeof setTimeout> | undefined;
+      const readPromise = reader.read();
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        idleTimer = setTimeout(
+          () => reject(new Error("Supervisor VPN event stream read timed out")),
+          STREAM_READ_IDLE_MS,
+        );
+      });
+      const { value, done } = await Promise.race([readPromise, timeoutPromise]).finally(() => {
+        if (idleTimer !== undefined) clearTimeout(idleTimer);
+      });
       if (done || signal.aborted) break;
       buffer += decoder.decode(value, { stream: true });
       let sep = buffer.indexOf("\n\n");
@@ -359,7 +387,7 @@ export async function runMonitorLeader(deps: VpnMonitorDeps, signal: AbortSignal
 export function startComputerVpnRuntime(deps: VpnMonitorDeps & { signal: AbortSignal }): void {
   const creds = supervisorVpnCredentials(deps.env);
   if (!creds) return;
-  void reconcileAllComputerVpns(deps.prisma, deps.env);
+  let reconciled = false;
   void (async () => {
     while (!deps.signal.aborted) {
       try {
@@ -368,6 +396,10 @@ export function startComputerVpnRuntime(deps: VpnMonitorDeps & { signal: AbortSi
           VPN_MONITOR_LEASE_KEY,
           { ttlMs: LEASE_TTL_MS, signal: deps.signal },
           async (lease) => {
+            if (!reconciled) {
+              reconciled = true;
+              void reconcileAllComputerVpns(deps.prisma, deps.env);
+            }
             await runMonitorLeader(deps, lease.signal);
           },
         );

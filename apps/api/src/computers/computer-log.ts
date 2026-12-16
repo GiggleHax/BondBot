@@ -21,6 +21,7 @@ export function computerLogPage(
   last24h: { restarts: number; failures: number },
 ) {
   const page = rows.slice(0, limit);
+  const tail = page.at(-1);
   return ComputerLogSchema.parse({
     events: page.map(({ computer, stage, at, ...row }) => ({
       ...row,
@@ -28,7 +29,7 @@ export function computerLogPage(
       stage: stage === "" ? null : stage,
       at: at.toISOString(),
     })),
-    nextCursor: rows.length > limit ? (page.at(-1)?.at.toISOString() ?? null) : null,
+    nextCursor: rows.length > limit && tail ? `${tail.at.toISOString()}|${tail.id}` : null,
     last24h,
   });
 }

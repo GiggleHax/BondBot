@@ -94,7 +94,14 @@ export async function* followRosterChanges(
     }
     for (const topic of topics) {
       if (subscriptions.has(topic)) continue;
-      subscriptions.set(topic, await realtime.subscribe(topic, () => latch.notify()));
+      subscriptions.set(
+        topic,
+        await realtime.subscribe(topic, (payload) => {
+          // Transient streaming chunks (progress/thinking/commands) do not alter sidebar roster state.
+          if (payload.startsWith('{"transient":')) return;
+          latch.notify();
+        }),
+      );
     }
   };
   try {

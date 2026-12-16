@@ -35,8 +35,10 @@ export async function sendAsUser(
   startRoutines?: Parameters<typeof sendThreadMessage>[5],
   nativeSessionId?: string,
 ) {
-  const setup = await modelSetup(deps, actor);
-  const target = await resolveThreadTarget(deps.prisma, actor, input);
+  const [setup, target] = await Promise.all([
+    modelSetup(deps, actor),
+    resolveThreadTarget(deps.prisma, actor, input),
+  ]);
   assertShownThread(target, input.expectedThreadId);
   // A bot with its own runnable model needs no main model, and stopping work needs none.
   const replied =

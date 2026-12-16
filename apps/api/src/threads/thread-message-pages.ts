@@ -197,17 +197,27 @@ export async function withoutPeerRunMessages<
 
 type ThreadRunKind = "peer" | "background" | "ordinary";
 
+const MAX_RUN_CLASSIFIER_CACHE = 500;
+
 export function createThreadRunClassifier(prisma: MessageDb) {
   const cache = new Map<string, Promise<ThreadRunKind>>();
   return async (runId: string | undefined): Promise<ThreadRunKind> => {
     if (!runId) return "ordinary";
     let kind = cache.get(runId);
     if (!kind) {
+      if (cache.size >= MAX_RUN_CLASSIFIER_CACHE) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) cache.delete(oldest);
+      }
       kind = prisma.run
         .findUnique({ where: { id: runId }, select: { trigger: true } })
         .then((run) => {
           if (run?.trigger === "bot_message") return "peer";
           return isBackgroundRunTrigger(run?.trigger) ? "background" : "ordinary";
+        })
+        .catch((error) => {
+          cache.delete(runId);
+          throw error;
         });
       cache.set(runId, kind);
     }

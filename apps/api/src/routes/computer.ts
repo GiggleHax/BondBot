@@ -399,9 +399,22 @@ export function computerRoutes(ctx: RouterContext) {
           computer: { spaceId: context.actor.spaceId, ...updatesVisibleTo(context.actor) },
         };
         const since = { gte: new Date(Date.now() - COMPUTER_LOG_WINDOW_MS) };
+        let cursorWhere: Record<string, unknown> = {};
+        if (input.cursor) {
+          const pipe = input.cursor.indexOf("|");
+          if (pipe !== -1) {
+            const cursorAt = new Date(input.cursor.slice(0, pipe));
+            const cursorId = input.cursor.slice(pipe + 1);
+            cursorWhere = {
+              OR: [{ at: { lt: cursorAt } }, { at: cursorAt, id: { lt: cursorId } }],
+            };
+          } else {
+            cursorWhere = { at: { lt: new Date(input.cursor) } };
+          }
+        }
         const [rows, restarts, failures] = await Promise.all([
           deps.prisma.computerEvent.findMany({
-            where: { ...visible, ...(input.cursor ? { at: { lt: new Date(input.cursor) } } : {}) },
+            where: { ...visible, ...cursorWhere },
             include: {
               computer: {
                 include: {

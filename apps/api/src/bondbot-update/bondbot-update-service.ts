@@ -217,7 +217,8 @@ async function fetchRemoteRelease(
   }
   if (!force && inFlightReleaseCheck) return inFlightReleaseCheck;
 
-  const work = (async (): Promise<CachedRemoteRelease> => {
+  let work: Promise<CachedRemoteRelease> | null = null;
+  work = (async (): Promise<CachedRemoteRelease> => {
     const rawBase = `https://raw.githubusercontent.com/${BONDBOT_GITHUB_OWNER}/${BONDBOT_GITHUB_REPO}/${BONDBOT_GITHUB_BRANCH}`;
     const apiUrl = `https://api.github.com/repos/${BONDBOT_GITHUB_OWNER}/${BONDBOT_GITHUB_REPO}/commits/${BONDBOT_GITHUB_BRANCH}`;
     const controller = new AbortController();
@@ -309,7 +310,7 @@ async function fetchRemoteRelease(
       };
     } finally {
       clearTimeout(timer);
-      inFlightReleaseCheck = null;
+      if (inFlightReleaseCheck === work) inFlightReleaseCheck = null;
     }
   })();
 
@@ -507,7 +508,8 @@ async function fetchUpstreamRakazoStatus(
   }
   if (!force && inFlightUpstreamCheck) return inFlightUpstreamCheck;
 
-  const work = (async (): Promise<BondbotUpstreamUpdate | null> => {
+  let work: Promise<BondbotUpstreamUpdate | null> | null = null;
+  work = (async (): Promise<BondbotUpstreamUpdate | null> => {
     const compareApiUrl = `https://api.github.com/repos/${RAKAZO_GITHUB_OWNER}/${RAKAZO_GITHUB_REPO}/compare/${RAKAZO_BASE_COMMIT}...${RAKAZO_GITHUB_BRANCH}?per_page=1`;
     const latestReleaseUrl = `https://api.github.com/repos/${RAKAZO_GITHUB_OWNER}/${RAKAZO_GITHUB_REPO}/releases/latest`;
     const controller = new AbortController();
@@ -625,7 +627,7 @@ async function fetchUpstreamRakazoStatus(
       return value;
     } finally {
       clearTimeout(timer);
-      inFlightUpstreamCheck = null;
+      if (inFlightUpstreamCheck === work) inFlightUpstreamCheck = null;
     }
   })();
 
@@ -646,37 +648,64 @@ async function readSourceUiVersion(repoRoot: string | null): Promise<string | un
   }
 }
 
-async function hasPublishedAppImage(fetchImpl: typeof fetch, version: string | null) {
-  if (!version || !/^\d+\.\d+\.\d+$/.test(version)) return false;
-  const tokenUrl = new URL("https://ghcr.io/token");
-  tokenUrl.searchParams.set("service", "ghcr.io");
-  tokenUrl.searchParams.set("scope", `repository:${BONDBOT_APP_IMAGE_REPOSITORY}:pull`);
-  const options = {
-    cache: "no-store",
-    redirect: "error",
-    signal: AbortSignal.timeout(REGISTRY_FETCH_TIMEOUT_MS),
-  } satisfies RequestInit;
+const IMAGE_CHECK_TTL_MS = 60_000;
+const imageCheckCache = new Map<string, { checkedAtMs: number; published: boolean }>();
+const inFlightImageChecks = new Map<string, Promise<boolean>>();
 
-  try {
-    const auth = await fetchImpl(tokenUrl, options);
-    if (!auth.ok) return false;
-    const credentials = REGISTRY_TOKEN_SCHEMA.safeParse(await auth.json());
-    if (!credentials.success) return false;
-    const manifest = await fetchImpl(
-      `https://ghcr.io/v2/${BONDBOT_APP_IMAGE_REPOSITORY}/manifests/v${version}`,
-      {
-        ...options,
-        method: "HEAD",
-        headers: {
-          Accept: IMAGE_MANIFEST_TYPES,
-          Authorization: `Bearer ${credentials.data.token}`,
-        },
-      },
-    );
-    return manifest.status === 200;
-  } catch {
-    return false;
+async function hasPublishedAppImage(
+  fetchImpl: typeof fetch,
+  version: string | null,
+  force = false,
+) {
+  if (!version || !/^\d+\.\d+\.\d+$/.test(version)) return false;
+  // Bypass cache when a custom test fetch is supplied or caller forced a check.
+  const canCache = fetchImpl === fetch && !force;
+  if (canCache) {
+    const cached = imageCheckCache.get(version);
+    if (cached && Date.now() - cached.checkedAtMs < IMAGE_CHECK_TTL_MS) return cached.published;
+    const inflight = inFlightImageChecks.get(version);
+    if (inflight) return inflight;
   }
+  const work = (async () => {
+    const tokenUrl = new URL("https://ghcr.io/token");
+    tokenUrl.searchParams.set("service", "ghcr.io");
+    tokenUrl.searchParams.set("scope", `repository:${BONDBOT_APP_IMAGE_REPOSITORY}:pull`);
+    const options = {
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(REGISTRY_FETCH_TIMEOUT_MS),
+    } satisfies RequestInit;
+
+    try {
+      const auth = await fetchImpl(tokenUrl, options);
+      if (!auth.ok) return false;
+      const credentials = REGISTRY_TOKEN_SCHEMA.safeParse(await auth.json());
+      if (!credentials.success) return false;
+      const manifest = await fetchImpl(
+        `https://ghcr.io/v2/${BONDBOT_APP_IMAGE_REPOSITORY}/manifests/v${version}`,
+        {
+          ...options,
+          method: "HEAD",
+          headers: {
+            Accept: IMAGE_MANIFEST_TYPES,
+            Authorization: `Bearer ${credentials.data.token}`,
+          },
+        },
+      );
+      const published = manifest.status === 200;
+      if (canCache) imageCheckCache.set(version, { checkedAtMs: Date.now(), published });
+      return published;
+    } catch {
+      return false;
+    }
+  })();
+  if (canCache) {
+    inFlightImageChecks.set(version, work);
+    void work.finally(() => {
+      if (inFlightImageChecks.get(version) === work) inFlightImageChecks.delete(version);
+    });
+  }
+  return work;
 }
 
 export async function getBondbotUpdateAvailability(
@@ -727,15 +756,28 @@ export async function getBondbotUpdateAvailability(
     fetchRemoteRelease(fetchImpl, force),
     fetchUpstreamRakazoStatus(fetchImpl, force, currentCommit),
   ]);
+  const serverNewer = isBondbotVersionNewer({
+    currentUiVersion: serverUiVersion ?? currentUiVersion,
+    currentApiVersion,
+    latestUiVersion: release.latestUiVersion,
+    latestApiVersion: release.latestApiVersion,
+  });
   const newerVersion = isBondbotVersionNewer({
     currentUiVersion,
     currentApiVersion,
     latestUiVersion: release.latestUiVersion,
     latestApiVersion: release.latestApiVersion,
   });
+  // Only query GHCR when the server itself is behind; stale tabs already know serverUiVersion is current.
   const updateAvailable =
     newerVersion &&
-    (mode === "source" || (await hasPublishedAppImage(fetchImpl, release.latestUiVersion)));
+    (mode === "source" ||
+      (serverNewer &&
+        (await hasPublishedAppImage(
+          fetchImpl,
+          release.latestUiVersion ?? release.latestApiVersion,
+          force,
+        ))));
 
   return {
     canManage: true,
@@ -1011,6 +1053,14 @@ async function runSourceCheckoutUpdate(repoRoot: string, run: BondbotCommandRunn
     });
     if (!install.ok) throw new SourceUpdateFailure("pnpm install failed.", install.output);
 
+    await bestEffort(
+      "generate Prisma client before source build",
+      run("pnpm", ["--filter", "@rakazo/db", "generate"], {
+        cwd: repoRoot,
+        timeoutMs: 60_000,
+      }),
+    );
+
     sourceJob = {
       ...sourceJob,
       progress: 72,
@@ -1021,14 +1071,6 @@ async function runSourceCheckoutUpdate(repoRoot: string, run: BondbotCommandRunn
       timeoutMs: 600_000,
     });
     if (!build.ok) throw new SourceUpdateFailure("Workspace build failed.", build.output);
-
-    await bestEffort(
-      "run optional source migration",
-      run("pnpm", ["--filter", "@rakazo/db", "generate"], {
-        cwd: repoRoot,
-        timeoutMs: 60_000,
-      }),
-    );
 
     sourceJob = {
       ...sourceJob,

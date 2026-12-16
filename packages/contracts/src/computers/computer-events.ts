@@ -49,10 +49,16 @@ const ComputerEventSchema = z.object({
   at: IsoDate,
 });
 
-/** Newest first. `nextCursor` is the `at` of the last event, or null when there is no more. */
+/** Accepts either a legacy ISO timestamp or a composite `<iso>|<id>` keyset cursor. */
+export const ComputerLogCursorSchema = z.string().refine((value) => {
+  const [iso] = value.split("|");
+  return Boolean(iso && IsoDate.safeParse(iso).success);
+}, "Invalid computer log cursor");
+
+/** Newest first. `nextCursor` is `<at>|<id>` of the last event, or null when there is no more. */
 export const ComputerLogSchema = z.object({
   events: z.array(ComputerEventSchema),
-  nextCursor: IsoDate.nullable(),
+  nextCursor: ComputerLogCursorSchema.nullable(),
   last24h: z.object({ restarts: z.number().int(), failures: z.number().int() }),
 });
 

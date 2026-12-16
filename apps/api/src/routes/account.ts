@@ -572,6 +572,7 @@ export function accountRoutes(ctx: RouterContext) {
                     spaceChange !== "deploymentModel" &&
                     spaceChange !== "signedOutAccess" &&
                     spaceChange !== "preferences" &&
+                    spaceChange !== "memory" &&
                     spaceChange !== "vault"
               )
                 yield { spaceChange };
