@@ -5,13 +5,17 @@ import type { ChatSoundKind } from "../preferences/chat-sound-mutes-pref";
 import { mutedChatSoundsPreference } from "../preferences/chat-sound-mutes-pref";
 import { soundStylePreference } from "../preferences/sound-style-pref";
 import attentionUrl from "./assets/attention.m4a";
+import baseComputerUrl from "./assets/base-computer.m4a";
 import computingUrl from "./assets/computing.m4a";
 import dungeonMessageUrl from "./assets/dungeon-message.m4a";
 import errorUrl from "./assets/error.m4a";
+import painGruntUrl from "./assets/pain-grunt.m4a";
+import secretAreaUrl from "./assets/secret-area.m4a";
 import sentUrl from "./assets/sent.m4a";
 import sentUrl2 from "./assets/sent-2.m4a";
 import sentUrl3 from "./assets/sent-3.m4a";
 import sentUrl4 from "./assets/sent-4.m4a";
+import shotgunPumpUrl from "./assets/shotgun-pump.m4a";
 import terminalConfirmUrl from "./assets/terminal-confirm.m4a";
 import workingUrl from "./assets/working.m4a";
 import workingUrl2 from "./assets/working-2.m4a";
@@ -39,11 +43,16 @@ import { KEY_VOICES, renderVoice, THINKING_VOICES, TYPING_VOICES } from "./tick-
 /** A sound file, or one synthesized afresh each time it plays. `level` is its peak before the cue's. */
 type CueSource = string | { sound: RadioSound; pitch: number; level: number };
 
-/** The everyday cues come in styles. The two that ask for you stay recognisable. */
-const CUE_SOURCES: Record<Exclude<ChatSoundCue, "attention">, StyledSounds<CueSource>> = {
-  sent: { retro: [terminalConfirmUrl], earlier: [sentUrl, sentUrl2, sentUrl3, sentUrl4] },
+/** Every cue comes in styles. Needs attention follows the style unless the person picks one. */
+const CUE_SOURCES: Record<ChatSoundCue, StyledSounds<CueSource>> = {
+  sent: {
+    retro: [terminalConfirmUrl],
+    retroquake: [shotgunPumpUrl],
+    earlier: [sentUrl, sentUrl2, sentUrl3, sentUrl4],
+  },
   working: {
     retro: [computingUrl],
+    retroquake: [baseComputerUrl],
     earlier: [
       workingUrl,
       workingUrl2,
@@ -52,9 +61,14 @@ const CUE_SOURCES: Record<Exclude<ChatSoundCue, "attention">, StyledSounds<CueSo
       { sound: DATA_FROM_NOWHERE, pitch: 330, level: 0.05 },
     ],
   },
-  error: { retro: [errorUrl], earlier: [errorUrl] },
+  attention: {
+    retro: [dungeonMessageUrl],
+    retroquake: [secretAreaUrl],
+    earlier: [dungeonMessageUrl],
+  },
+  error: { retro: [errorUrl], retroquake: [painGruntUrl], earlier: [errorUrl] },
 };
-const ATTENTION_SOURCES: Record<AttentionSoundId, CueSource> = {
+const ATTENTION_SOURCES: Record<Exclude<AttentionSoundId, "style">, CueSource> = {
   "dungeon-message": dungeonMessageUrl,
   "first-contact": { sound: FIRST_CONTACT, pitch: 330, level: 0.083 },
   error: errorUrl,
@@ -378,9 +392,10 @@ class ChatSounds {
   }
 
   private cue(ctx: AudioContext, cue: ChatSoundCue): Promise<AudioBuffer> {
+    const attention = attentionSoundPreference.get();
     const sources =
-      cue === "attention"
-        ? [ATTENTION_SOURCES[attentionSoundPreference.get()]]
+      cue === "attention" && attention !== "style"
+        ? [ATTENTION_SOURCES[attention]]
         : soundsIn(CUE_SOURCES[cue], soundStylePreference.get());
     const variant = nextVariant(sources.length, this.lastVariant.get(cue) ?? -1);
     this.lastVariant.set(cue, variant);

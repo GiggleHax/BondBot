@@ -114,3 +114,11 @@ Review follow-up: Withhold display arguments and results when recognizable cooki
 - The component regression reproduced the missing command with loaded usage, then passed with the fix. All 18 timeline tests, web and web E2E typechecks, changed-file Biome, and `git diff --check` passed. Browser E2E was not run.
 
 - Release follow-up: bumped web and desktop to `0.35.5` and API to `1.37.5`. Verified version files, changelog, and changed-file Biome.
+
+## 2026-12-15 — RetroQuake sound style
+
+- New `retroquake` sound style. Key, thinking and typing reuse the Retro computer voices (same objects, so "All of them" lists each once). Sent, working, needs attention and error use four sounds from the original Quake: shotgun pump, base computer hum, secret area and a player pain grunt.
+- Needs attention now follows the style through a new default picker entry, "Match sound style". Retro computer and Earlier sounds map to Dungeon message, as before. A stored explicit choice is unchanged.
+- Assets are AAC-LC 48 kHz mono like the existing cues, leveled against the Retro cues they replace: attention, error and the working hum match Retro's loudness, and the shotgun pump is 25% above Retro's sent sound. The working hum plays its full 5.7 s, so back-to-back tool calls can overlap it.
+- Verified: sound and settings-panel tests (26) pass, including a new test that attention follows the style until a sound is picked. Web `tsc --noEmit` and `pnpm checks` (327) pass, and changed-file Biome is clean apart from a trailing blank line in `CHANGELOG-BONDBOT.md` that is already on `main`. Not tested: listening in the app, or browser E2E.
+- Released as BondBot v0.37.0 / API 1.39.0.

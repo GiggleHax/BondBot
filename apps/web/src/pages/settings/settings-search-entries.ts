@@ -157,7 +157,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     section: "bondbot",
     label: "Sound style",
     group: "Sounds",
-    words: "retro computer earlier all choose pick change sound set",
+    words: "retro computer retroquake quake earlier all choose pick change sound set",
   },
   {
     section: "bondbot",
