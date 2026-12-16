@@ -3,6 +3,10 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.37.1 / 1.39.1 (2026-12-15)  Signed macOS Build Verification
+
+- **macOS CI**: added a manual build that signs and notarizes the arm64 DMG and uploads it for verification without publishing it to releases.
+
 ## v0.37.0 / 1.39.0 (2026-12-15)  RetroQuake Sounds
 
 A new sound style, RetroQuake, keeps Retro computer's key, thinking and typing sounds and swaps in four sounds from the original Quake.
