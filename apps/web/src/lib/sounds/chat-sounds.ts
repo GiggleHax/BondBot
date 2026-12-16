@@ -3,30 +3,17 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { attentionSoundPreference } from "../preferences/attention-sound-pref";
 import type { ChatSoundKind } from "../preferences/chat-sound-mutes-pref";
 import { mutedChatSoundsPreference } from "../preferences/chat-sound-mutes-pref";
+import { activeSoundIds } from "../preferences/chat-sound-selections-pref";
 import { soundStylePreference } from "../preferences/sound-style-pref";
 import attentionUrl from "./assets/attention.m4a";
-import baseComputerUrl from "./assets/base-computer.m4a";
-import computingUrl from "./assets/computing.m4a";
 import dungeonMessageUrl from "./assets/dungeon-message.m4a";
 import errorUrl from "./assets/error.m4a";
-import painGruntUrl from "./assets/pain-grunt.m4a";
-import secretAreaUrl from "./assets/secret-area.m4a";
-import sentUrl from "./assets/sent.m4a";
-import sentUrl2 from "./assets/sent-2.m4a";
-import sentUrl3 from "./assets/sent-3.m4a";
-import sentUrl4 from "./assets/sent-4.m4a";
-import shotgunPumpUrl from "./assets/shotgun-pump.m4a";
-import terminalConfirmUrl from "./assets/terminal-confirm.m4a";
-import workingUrl from "./assets/working.m4a";
-import workingUrl2 from "./assets/working-2.m4a";
-import workingUrl3 from "./assets/working-3.m4a";
-import workingUrl4 from "./assets/working-4.m4a";
 import type { AttentionSoundId } from "./attention-sounds";
 import type { ChatSoundCue, StreamedChars } from "./chat-sound-events";
 import { chatSoundFor } from "./chat-sound-events";
-import type { RadioSound } from "./radio-sounds";
-import { DATA_FROM_NOWHERE, FIRST_CONTACT, renderRadioSound } from "./radio-sounds";
-import type { StyledSounds } from "./sound-styles";
+import { FIRST_CONTACT, renderRadioSound } from "./radio-sounds";
+import type { CueSource } from "./sound-catalog";
+import { CUE_OPTIONS, VOICE_BY_KIND } from "./sound-catalog";
 import { soundsIn } from "./sound-styles";
 import type { BurstVoice, TickPace, TickState } from "./tick-plan";
 import {
@@ -38,36 +25,8 @@ import {
   TYPING_PACE,
 } from "./tick-plan";
 import type { RecordedVoice, TickVoice } from "./tick-voices";
-import { KEY_VOICES, renderVoice, THINKING_VOICES, TYPING_VOICES } from "./tick-voices";
+import { renderVoice } from "./tick-voices";
 
-/** A sound file, or one synthesized afresh each time it plays. `level` is its peak before the cue's. */
-type CueSource = string | { sound: RadioSound; pitch: number; level: number };
-
-/** Every cue comes in styles. Needs attention follows the style unless the person picks one. */
-const CUE_SOURCES: Record<ChatSoundCue, StyledSounds<CueSource>> = {
-  sent: {
-    retro: [terminalConfirmUrl],
-    retroquake: [shotgunPumpUrl],
-    earlier: [sentUrl, sentUrl2, sentUrl3, sentUrl4],
-  },
-  working: {
-    retro: [computingUrl],
-    retroquake: [baseComputerUrl],
-    earlier: [
-      workingUrl,
-      workingUrl2,
-      workingUrl3,
-      workingUrl4,
-      { sound: DATA_FROM_NOWHERE, pitch: 330, level: 0.05 },
-    ],
-  },
-  attention: {
-    retro: [dungeonMessageUrl],
-    retroquake: [secretAreaUrl],
-    earlier: [dungeonMessageUrl],
-  },
-  error: { retro: [errorUrl], retroquake: [painGruntUrl], earlier: [errorUrl] },
-};
 const ATTENTION_SOURCES: Record<Exclude<AttentionSoundId, "style">, CueSource> = {
   "dungeon-message": dungeonMessageUrl,
   "first-contact": { sound: FIRST_CONTACT, pitch: 330, level: 0.083 },
@@ -89,8 +48,11 @@ const CUE_LEVELS: Record<ChatSoundCue, number> = {
   error: 1,
 };
 
-/** The voices the chosen style plays. */
-const voicesFor = (kind: TickKind) => soundsIn(VOICES[kind], soundStylePreference.get());
+/** The voices currently active for `kind` under the chosen style and per-sound toggles. */
+const voicesFor = (kind: TickKind) => {
+  const active = new Set(activeSoundIds(kind));
+  return soundsIn(VOICE_BY_KIND[kind], "all").filter((voice) => active.has(voice.id));
+};
 
 const muted = (kind: ChatSoundKind) => mutedChatSoundsPreference.get().includes(kind);
 
@@ -105,11 +67,6 @@ const REPEAT_MS: Record<ChatSoundCue, number> = {
 /** Barely there: thinking and typing should be noticed only if you listen for them. */
 const TICK_PEAK = 0.022;
 type TickKind = keyof StreamedChars | "keys";
-const VOICES: Record<TickKind, StyledSounds<TickVoice>> = {
-  thinking: THINKING_VOICES,
-  typing: TYPING_VOICES,
-  keys: KEY_VOICES,
-};
 const PACES: Record<keyof StreamedChars, TickPace> = {
   thinking: THINKING_PACE,
   typing: TYPING_PACE,
@@ -141,7 +98,7 @@ class ChatSounds {
   private cues = new Map<string, Promise<AudioBuffer>>();
   private lastKey = Number.NEGATIVE_INFINITY;
   private keyVoice: BurstVoice | null = null;
-  private lastVariant = new Map<ChatSoundCue, number>();
+  private lastVariant = new Map<string, number>();
   private tickBanks = new Map<TickVoice, TickBank>();
   /** Each bot's thinking and typing tick on their own, even when two bots stream at once. */
   private tickStreams = new Map<string, TickStream>();
@@ -177,11 +134,27 @@ class ChatSounds {
 
   /** Auditions a file-based cue directly from Settings, even while muted or disabled. */
   async previewCue(cue: ChatSoundCue): Promise<number> {
+    return this.playPreviewCue(cue, this.cueSources(cue, true));
+  }
+
+  /** Auditions one specific cue option (for dropdown hover/selection preview). */
+  async previewCueOption(cue: ChatSoundCue, optionId: string): Promise<number> {
+    const option = CUE_OPTIONS[cue].find((entry) => entry.id === optionId);
+    const sources = option ? option.sources : this.cueSources(cue, true);
+    return this.playPreviewCue(cue, sources, `${cue}:${optionId}`);
+  }
+
+  private async playPreviewCue(
+    cue: ChatSoundCue,
+    sources: readonly CueSource[],
+    variantKey: string = cue,
+  ): Promise<number> {
     this.stopPreview();
+    if (sources.length === 0) return 0;
     const token = this.previewToken;
     const ctx = await this.resumeForPreview();
     if (!ctx || token !== this.previewToken) return 0;
-    const buffer = await this.cue(ctx, cue);
+    const buffer = await this.loadSource(ctx, sources, variantKey);
     if (token !== this.previewToken) return 0;
     const source = this.start(ctx, buffer, ctx.currentTime, CUE_LEVELS[cue]);
     if (source) this.previewSources.push(source);
@@ -266,13 +239,15 @@ class ChatSounds {
   play(cue: ChatSoundCue, threadId: string) {
     const ctx = this.running();
     if (!ctx || muted(CUE_KINDS[cue])) return;
+    const sources = this.cueSources(cue, false);
+    if (sources.length === 0) return;
     const key = `${threadId}:${cue}`;
     const now = Date.now();
     if (now - (this.lastPlayed.get(key) ?? Number.NEGATIVE_INFINITY) < REPEAT_MS[cue]) return;
     this.lastPlayed.set(key, now);
     void bestEffort(
       "play chat sound",
-      this.cue(ctx, cue).then((buffer) =>
+      this.loadSource(ctx, sources, cue).then((buffer) =>
         this.start(ctx, buffer, ctx.currentTime, CUE_LEVELS[cue]),
       ),
     );
@@ -286,6 +261,7 @@ class ChatSounds {
     const now = ctx.currentTime;
     if (now - this.lastKey < MIN_KEY_GAP) return;
     const voices = voicesFor("keys");
+    if (voices.length === 0) return;
     this.keyVoice = burstVoice(voices.length, this.keyVoice, this.lastKey, now);
     this.lastKey = now;
     // The style may have changed to one with fewer voices since this burst began.
@@ -299,6 +275,7 @@ class ChatSounds {
     const ctx = this.running();
     if (!ctx || muted(kind)) return;
     const voices = voicesFor(kind);
+    if (voices.length === 0) return;
     const key = `${botId}:${kind}`;
     const stream = this.tickStreams.get(key) ?? { state: idleTicks, tock: false, voice: null };
     const now = ctx.currentTime;
@@ -391,14 +368,30 @@ class ChatSounds {
     return source;
   }
 
-  private cue(ctx: AudioContext, cue: ChatSoundCue): Promise<AudioBuffer> {
+  private cueSources(cue: ChatSoundCue, fallbackForPreview: boolean): readonly CueSource[] {
     const attention = attentionSoundPreference.get();
-    const sources =
-      cue === "attention" && attention !== "style"
-        ? [ATTENTION_SOURCES[attention]]
-        : soundsIn(CUE_SOURCES[cue], soundStylePreference.get());
-    const variant = nextVariant(sources.length, this.lastVariant.get(cue) ?? -1);
-    this.lastVariant.set(cue, variant);
+    if (cue === "attention" && attention !== "style") {
+      return [ATTENTION_SOURCES[attention]];
+    }
+    const active = new Set(activeSoundIds(CUE_KINDS[cue]));
+    const selected = CUE_OPTIONS[cue]
+      .filter((option) => active.has(option.id))
+      .flatMap((option) => option.sources);
+    if (selected.length > 0 || !fallbackForPreview) return selected;
+    const style = soundStylePreference.get();
+    const byStyle = CUE_OPTIONS[cue]
+      .filter((option) => style === "all" || option.styles.includes(style))
+      .flatMap((option) => option.sources);
+    return byStyle.length > 0 ? byStyle : (CUE_OPTIONS[cue][0]?.sources ?? []);
+  }
+
+  private loadSource(
+    ctx: AudioContext,
+    sources: readonly CueSource[],
+    variantKey: string,
+  ): Promise<AudioBuffer> {
+    const variant = nextVariant(sources.length, this.lastVariant.get(variantKey) ?? -1);
+    this.lastVariant.set(variantKey, variant);
     const source = sources[variant]!;
     return typeof source === "string"
       ? this.file(ctx, source)

@@ -1,7 +1,7 @@
 import { createStoredPreference } from "./stored-preference";
 
 /** Each individual chat sound a person can enable or mute on this device. */
-const CHAT_SOUND_KINDS = [
+export const CHAT_SOUND_KINDS = [
   "keys",
   "sent",
   "thinking",

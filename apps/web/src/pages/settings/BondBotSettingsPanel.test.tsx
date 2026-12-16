@@ -4,11 +4,19 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const { previewCueMock, previewVoiceMock, stopPreviewMock, rpcMock, meState } = vi.hoisted(() => {
+const {
+  previewCueMock,
+  previewCueOptionMock,
+  previewVoiceMock,
+  stopPreviewMock,
+  rpcMock,
+  meState,
+} = vi.hoisted(() => {
   const meState = { liveUpdates: false };
   return {
     meState,
     previewCueMock: vi.fn(async () => 400),
+    previewCueOptionMock: vi.fn(async () => 400),
     previewVoiceMock: vi.fn(async () => 500),
     stopPreviewMock: vi.fn(),
     rpcMock: {
@@ -42,6 +50,7 @@ const { previewCueMock, previewVoiceMock, stopPreviewMock, rpcMock, meState } = 
 vi.mock("../../lib/sounds/chat-sounds", () => ({
   chatSounds: {
     previewCue: previewCueMock,
+    previewCueOption: previewCueOptionMock,
     previewVoice: previewVoiceMock,
     stopPreview: stopPreviewMock,
   },
@@ -58,7 +67,9 @@ import { screenBackdropPreference } from "../../components/screen-backdrop/scree
 import { themeMotionPreference } from "../../components/theme-backdrop/theme-motion-pref";
 import { bondbotFeatures } from "../../lib/preferences/bondbot-features";
 import { mutedChatSoundsPreference } from "../../lib/preferences/chat-sound-mutes-pref";
+import { disabledChatSoundsPreference } from "../../lib/preferences/chat-sound-selections-pref";
 import { typingEffectPreference } from "../../lib/preferences/chat-style-prefs";
+import { soundStylePreference } from "../../lib/preferences/sound-style-pref";
 import { QueryUserProvider } from "../../lib/query/query";
 import { reasoningPreference } from "../../lib/reasoning-preference";
 import { BondBotSettingsPanel } from "./BondBotSettingsPanel";
@@ -77,6 +88,8 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   resetFeaturePreferences();
   mutedChatSoundsPreference.set([]);
+  soundStylePreference.set("all");
+  disabledChatSoundsPreference.set({});
   meState.liveUpdates = false;
   vi.clearAllMocks();
 });
@@ -177,35 +190,60 @@ it("turns every BondBot feature on or off at once", async () => {
   await view.cleanup();
 });
 
-it("auditions cues and thinking/typing voices even while sounds are disabled", async () => {
+it("auditions sounds automatically on dropdown hover and click even while sounds are disabled", async () => {
   const view = await mountPanel();
 
-  const sentPlay = view.container.querySelector<HTMLButtonElement>(
-    '[data-testid="sound-preview-sent"]',
+  const sentTrigger = view.container.querySelector<HTMLButtonElement>(
+    '[data-testid="sound-picker-sent"]',
   );
-  expect(sentPlay).not.toBeNull();
-  await act(async () => sentPlay?.click());
-  expect(previewCueMock).toHaveBeenCalledWith("sent");
+  expect(sentTrigger?.textContent).toContain("All (3)");
+  await act(async () => sentTrigger?.click());
 
-  const blipsPlay = view.container.querySelector<HTMLButtonElement>(
-    '[data-testid="sound-preview-thinking-mainframe-blips"]',
+  const shotgunOption = await vi.waitFor(() => {
+    const found = document.querySelector<HTMLButtonElement>(
+      '[data-testid="sound-option-sent-shotgun-pump"]',
+    );
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  await act(async () => {
+    shotgunOption.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  });
+  await vi.waitFor(() => {
+    expect(previewCueOptionMock).toHaveBeenCalledWith("sent", "shotgun-pump");
+  });
+
+  await act(async () => shotgunOption.click());
+  expect(disabledChatSoundsPreference.get().sent).toEqual(["shotgun-pump"]);
+  expect(sentTrigger?.textContent).toContain("2 of 3 active");
+
+  const thinkingTrigger = view.container.querySelector<HTMLButtonElement>(
+    '[data-testid="sound-picker-thinking"]',
   );
-  expect(blipsPlay).not.toBeNull();
-  await act(async () => blipsPlay?.click());
+  await act(async () => thinkingTrigger?.click());
+  const blipsOption = await vi.waitFor(() => {
+    const found = document.querySelector<HTMLButtonElement>(
+      '[data-testid="sound-option-thinking-mainframe-blips"]',
+    );
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  await act(async () => blipsOption.click());
   expect(previewVoiceMock).toHaveBeenCalledWith(
     "thinking",
     expect.objectContaining({ id: "mainframe-blips" }),
   );
 
-  const typingPlay = view.container.querySelector<HTMLButtonElement>(
-    '[data-testid="sound-preview-typing-pc-speaker"]',
+  const selectAllBtn = document.querySelector<HTMLButtonElement>(
+    '[data-testid="sound-picker-all-thinking"]',
   );
-  expect(typingPlay).not.toBeNull();
-  await act(async () => typingPlay?.click());
-  expect(previewVoiceMock).toHaveBeenCalledWith(
-    "typing",
-    expect.objectContaining({ id: "pc-speaker" }),
+  await act(async () => selectAllBtn?.click());
+  expect(thinkingTrigger?.textContent).toContain("All (9)");
+  const onlyFirstBtn = document.querySelector<HTMLButtonElement>(
+    '[data-testid="sound-picker-all-thinking"]',
   );
+  await act(async () => onlyFirstBtn?.click());
+  expect(thinkingTrigger?.textContent).toContain("Mainframe blips");
 
   await view.cleanup();
   expect(stopPreviewMock).toHaveBeenCalled();
@@ -223,33 +261,61 @@ async function choose(picker: HTMLButtonElement | null, name: string) {
   await act(async () => option.click());
 }
 
-it("starts on the retro sounds and lists the voices of the style a person picks", async () => {
+it("defaults to All of them and supports preset switching plus cross-style mix and match", async () => {
   const view = await mountPanel();
-  const voices = () =>
-    [...view.container.querySelectorAll('[data-testid^="sound-preview-keys-"]')].map(
-      (button) => button.textContent,
-    );
-  const picker = view.container.querySelector<HTMLButtonElement>(
+  const stylePicker = view.container.querySelector<HTMLButtonElement>(
     '[data-testid="sound-style-picker"]',
   );
-  expect(picker?.textContent).toContain("Retro computer");
-  expect(voices()).toEqual(["Hacker deck"]);
-  await choose(picker, "All of them");
-  expect(localStorage.getItem("bondbot.soundStyle")).toBe("all");
-  expect(voices()).toEqual(["Hacker deck", "Pulsar key"]);
+  expect(stylePicker?.textContent).toContain("All of them");
+  expect(
+    view.container.querySelector('[data-testid="sound-picker-thinking"]')?.textContent,
+  ).toContain("All (9)");
+
+  await choose(stylePicker, "Retro computer");
+  expect(localStorage.getItem("bondbot.soundStyle")).toBe("retro");
+  expect(view.container.querySelector('[data-testid="sound-picker-sent"]')?.textContent).toContain(
+    "Terminal confirm",
+  );
+  expect(
+    view.container.querySelector('[data-testid="sound-picker-thinking"]')?.textContent,
+  ).toContain("2 of 9 active");
+
+  const sentTrigger = view.container.querySelector<HTMLButtonElement>(
+    '[data-testid="sound-picker-sent"]',
+  );
+  await act(async () => sentTrigger?.click());
+  const shotgunOption = await vi.waitFor(() => {
+    const found = document.querySelector<HTMLButtonElement>(
+      '[data-testid="sound-option-sent-shotgun-pump"]',
+    );
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  await act(async () => shotgunOption.click());
+
+  expect(localStorage.getItem("bondbot.soundStyle")).toBeNull();
+  expect(soundStylePreference.get()).toBe("all");
+  expect(stylePicker?.textContent).toContain("Custom mix");
+  expect(sentTrigger?.textContent).toContain("2 of 3 active");
+  expect(
+    view.container.querySelector('[data-testid="sound-picker-thinking"]')?.textContent,
+  ).toContain("2 of 9 active");
   await view.cleanup();
 });
 
-it("saves the needs-attention sound a person picks and plays it", async () => {
+it("disables a category when its switch or last sound is turned off", async () => {
   const view = await mountPanel();
-  const picker = view.container.querySelector<HTMLButtonElement>(
-    '[data-testid="attention-sound-picker"]',
+  const thinkingSwitch = view.container.querySelector<HTMLButtonElement>(
+    '[data-testid="chat-sound-thinking"]',
   );
-  expect(picker?.textContent).toContain("Match sound style");
-  await choose(picker, "Same as Error");
-  expect(localStorage.getItem("bondbot.attentionSound")).toBe("error");
-  expect(picker?.textContent).toContain("Same as Error");
-  expect(previewCueMock).toHaveBeenCalledWith("attention");
+  const thinkingTrigger = view.container.querySelector<HTMLButtonElement>(
+    '[data-testid="sound-picker-thinking"]',
+  );
+  expect(thinkingSwitch?.getAttribute("aria-checked")).toBe("true");
+  await act(async () => thinkingSwitch?.click());
+  expect(thinkingSwitch?.getAttribute("aria-checked")).toBe("false");
+  expect(thinkingTrigger?.disabled).toBe(true);
+  expect(thinkingTrigger?.textContent).toContain("Off");
   await view.cleanup();
 });
 
