@@ -11,8 +11,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SCREEN_FRAME_LOAD_TIMEOUT_MS, screenFrames } from "../../../lib/computers/computer-screen";
 
 vi.mock("@rakazo/ui-web", () => ({
+  BotAvatar: () => null,
   Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
   Spinner: () => null,
+  toast: { success: vi.fn(), error: vi.fn() },
 }));
 vi.mock("../../../components/computers/ComputerMaintenanceActions", () => ({
   ComputerMaintenanceActions: () => <button type="button">Restore last save</button>,
@@ -1381,4 +1383,112 @@ it("scopes cached computer state, screen URL, and iframe keys to the selected bo
   });
   expect(state.screenUrl).toBe("https://screen.test/bot-1-fresh");
   expect(state.screenBotId).toBe("bot-1");
+});
+
+it("immediately shows booting state when Wake is pressed even before computer status exists", async () => {
+  const bootPending = deferred<{ botId: string; state: "running" }>();
+  const rpc = {
+    computer: {
+      boot: vi.fn(() => bootPending.promise),
+      screenUrl: vi.fn(async () => ({ url: "https://screen.example.test/" })),
+    },
+  } as never;
+  const bot = { id: "bot-1", name: "Ada" } as never;
+  let controls!: ReturnType<typeof useComputerControls>;
+  function Controls() {
+    state = useComputerState({
+      rpc,
+      panel: "settings",
+      activeId: "bot-1",
+      activeBotId: { current: "bot-1" },
+    });
+    controls = useComputerControls({
+      rpc,
+      state,
+      panel: "settings",
+      active: bot,
+      bots: [bot],
+      botsRef: { current: [bot] },
+      activeBotId: { current: "bot-1" },
+      activeGroupId: { current: undefined },
+      runStatus: undefined,
+      sandboxProvider: undefined,
+      refreshThread: vi.fn(async () => ({}) as never),
+      refreshGroupThread: vi.fn(),
+      onUpgrade: vi.fn(),
+      onSendError: vi.fn(),
+    });
+    return null;
+  }
+  await act(async () => root.render(<Controls />));
+  expect(state.computer).toBeNull();
+  expect(controls.panelProps(bot).booting).toBe(false);
+
+  await act(async () => {
+    controls.panelProps(bot).onWake();
+  });
+  expect(state.booting).toBe(true);
+  expect(controls.panelProps(bot).booting).toBe(true);
+  expect(controls.panelProps(bot).computerBooting).not.toBeNull();
+
+  await act(async () => {
+    bootPending.resolve({ botId: "bot-1", state: "running" });
+  });
+  expect(controls.panelProps(bot).booting).toBe(false);
+});
+
+it("clears both diskFullPercent and storage warning flags on dismissDiskWarning", async () => {
+  const dismissDiskWarning = vi.fn(async () => ({ ok: true }));
+  const rpc = { computer: { dismissDiskWarning } } as never;
+  const bot = { id: "bot-1", name: "Ada" } as never;
+  let controls!: ReturnType<typeof useComputerControls>;
+  function Controls() {
+    state = useComputerState({
+      rpc,
+      panel: "settings",
+      activeId: "bot-1",
+      activeBotId: { current: "bot-1" },
+    });
+    controls = useComputerControls({
+      rpc,
+      state,
+      panel: "settings",
+      active: bot,
+      bots: [bot],
+      botsRef: { current: [bot] },
+      activeBotId: { current: "bot-1" },
+      activeGroupId: { current: undefined },
+      runStatus: undefined,
+      sandboxProvider: undefined,
+      refreshThread: vi.fn(),
+      refreshGroupThread: vi.fn(),
+      onUpgrade: vi.fn(),
+      onSendError: vi.fn(),
+    });
+    return null;
+  }
+  await act(async () => root.render(<Controls />));
+  await act(async () => {
+    state.commitComputer({
+      botId: "bot-1",
+      state: "running",
+      diskFullPercent: 92,
+      storage: {
+        usedBytes: 4.6 * 1024 ** 3,
+        limitBytes: 5 * 1024 ** 3,
+        usedPercent: 92,
+        hostFreeBytes: 40 * 1024 ** 3,
+        hostTotalBytes: 250 * 1024 ** 3,
+        warning: true,
+        hostLow: false,
+      },
+    } as never);
+  });
+  await act(async () => {
+    controls.panelProps(bot).onDismissDiskWarning();
+  });
+  expect(state.computer?.diskFullPercent).toBeUndefined();
+  expect(state.computer?.storage?.warning).toBe(false);
+  expect(state.computer?.storage?.hostLow).toBe(false);
+  expect(dismissDiskWarning).toHaveBeenCalledWith({ botId: "bot-1" });
 });

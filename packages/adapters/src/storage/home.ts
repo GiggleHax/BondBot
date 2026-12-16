@@ -12,6 +12,7 @@ import {
   rename,
   rm,
   stat,
+  statfs,
   unlink,
   utimes,
   writeFile,
@@ -41,6 +42,8 @@ const STAGING_HEARTBEAT_MS = 30_000;
 export const STALE_STAGING_MS = 5 * 60_000;
 
 export class LocalAgentHomeStore implements AgentHomeStore {
+  /** Subclasses backed by remote object storage or remote disks override this to `false`. */
+  readonly usesLocalDrive: boolean = true;
   private readonly botWrites = new Map<string, Promise<void>>();
 
   constructor(
@@ -68,6 +71,10 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     return path.resolve(this.botDir(botId));
   }
 
+  rootDir() {
+    return path.resolve(this.root);
+  }
+
   async checkout(botId: string, dest: string, _context: AdapterContext): Promise<string> {
     await this.waitForBotWrite(botId);
     await this.recoverInterruptedCommit(botId);
@@ -78,7 +85,12 @@ export class LocalAgentHomeStore implements AgentHomeStore {
     return "working";
   }
 
-  async commit(botId: string, src: string, _context: AdapterContext): Promise<string> {
+  async commit(
+    botId: string,
+    src: string,
+    _context: AdapterContext,
+    _options?: { saveLimits?: WorkspaceExportLimits },
+  ): Promise<string> {
     // Files staged on this volume by `createStaging` are moved into place, not copied, so a
     // save never needs room for two copies.
     const staged = path.dirname(path.resolve(src)) === path.resolve(this.root, "staging");
@@ -380,6 +392,40 @@ export class LocalAgentHomeStore implements AgentHomeStore {
 
   private async waitForBotWrite(botId: string) {
     await (this.botWrites.get(botId) ?? Promise.resolve());
+  }
+}
+
+export async function readHostDriveStats(
+  home: AgentHomeStore,
+  dataDir = "./data",
+): Promise<{ totalBytes: number; freeBytes: number; usedBytes: number } | null> {
+  if (home instanceof LocalAgentHomeStore && !home.usesLocalDrive) return null;
+  let dir = home instanceof LocalAgentHomeStore ? home.rootDir() : path.resolve(dataDir);
+  // On a fresh local install before `dataDir` / `rootDir` is created, walk up to the nearest
+  // existing parent directory so `statfs` measures the target volume instead of failing ENOENT.
+  while (true) {
+    try {
+      const stats = await statfs(dir);
+      const totalBytes = Number(stats.blocks) * Number(stats.bsize);
+      const freeBytes = Number(stats.bavail) * Number(stats.bsize);
+      if (!Number.isFinite(totalBytes) || totalBytes <= 0 || !Number.isFinite(freeBytes)) {
+        return null;
+      }
+      const clampedFree = Math.max(0, Math.min(totalBytes, freeBytes));
+      return {
+        totalBytes,
+        freeBytes: clampedFree,
+        usedBytes: Math.max(0, totalBytes - clampedFree),
+      };
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      const parent = path.dirname(dir);
+      if (code === "ENOENT" && parent !== dir) {
+        dir = parent;
+        continue;
+      }
+      return null;
+    }
   }
 }
 

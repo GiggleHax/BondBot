@@ -2298,6 +2298,10 @@ function idleHarness(
         yield { type: "exit", code: 0 } as const;
         return;
       }
+      if (request.argv[0] === "du") {
+        yield { type: "exit", code: 1 } as const;
+        return;
+      }
       if (request.argv[3] === "rakazo-coding-agent-probe") {
         if (options.codingAgent)
           yield { type: "stdout", data: `${options.codingAgent}\n` } as const;

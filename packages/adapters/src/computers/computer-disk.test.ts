@@ -10,8 +10,10 @@ import {
   diskNoteInstruction,
   diskUpdate,
   diskUsedPercent,
+  homeUsedPercent,
   measureComputerDisk,
   parseDf,
+  parseDu,
   recordComputerDisk,
 } from "./computer-disk.js";
 
@@ -46,6 +48,24 @@ describe("computer disk", () => {
     expect(parseDf("")).toBeUndefined();
   });
 
+  it("reads workspace size from du -sk .", () => {
+    expect(parseDu("1048576\t.\n")).toBe(1048576n * 1024n);
+    expect(parseDu("0\t.")).toBe(0n);
+    expect(parseDu(DF)).toBeUndefined();
+    expect(parseDu("")).toBeUndefined();
+  });
+
+  it("computes bot allowance percentage from homeUsedBytes and diskLimitBytes", () => {
+    expect(homeUsedPercent({ homeUsedBytes: null, diskLimitBytes: null })).toBeNull();
+    expect(homeUsedPercent({ homeUsedBytes: 0n, diskLimitBytes: 5n * GiB })).toBe(0);
+    expect(homeUsedPercent({ homeUsedBytes: 4n * GiB + GiB / 2n, diskLimitBytes: 5n * GiB })).toBe(
+      90,
+    );
+    expect(homeUsedPercent({ homeUsedBytes: 4n * GiB + GiB / 2n, diskLimitBytes: 10n * GiB })).toBe(
+      45,
+    );
+  });
+
   it("measures Linux computers and skips the user's own", async () => {
     const linux = sandbox([
       { type: "stdout", data: DF },
@@ -55,7 +75,10 @@ describe("computer disk", () => {
     expect(await measureComputerDisk(linux.provider, { ...ref, kind: "docker" }, context)).toEqual(
       parseDf(DF),
     );
-    expect(linux.argv).toEqual([["df", "-Pk", "."]]);
+    expect(linux.argv).toEqual([
+      ["df", "-Pk", "."],
+      ["du", "-sk", "."],
+    ]);
     expect(await measureComputerDisk(linux.provider, { ...ref, kind: "desktop" }, context)).toBe(
       undefined,
     );
@@ -67,6 +90,33 @@ describe("computer disk", () => {
     expect(await measureComputerDisk(refused.provider, { ...ref, kind: "docker" }, context)).toBe(
       undefined,
     );
+  });
+
+  it("tells the bot when its home nears its limit even on a roomy host", () => {
+    const note = diskNoteInstruction({
+      diskUsedBytes: 20n * GiB,
+      diskFreeBytes: 480n * GiB,
+      homeUsedBytes: 4n * GiB + GiB / 2n,
+      diskLimitBytes: 5n * GiB,
+    });
+    expect(note).toContain("almost full");
+    expect(
+      diskNoteInstruction({
+        diskUsedBytes: 20n * GiB,
+        diskFreeBytes: 480n * GiB,
+        homeUsedBytes: 4n * GiB + GiB / 2n,
+        diskLimitBytes: 15n * GiB,
+      }),
+    ).toBeUndefined();
+    // On a host that is 95% full, a small bot within its own limit does not get blamed.
+    expect(
+      diskNoteInstruction({
+        diskUsedBytes: 95n * GiB,
+        diskFreeBytes: 5n * GiB,
+        homeUsedBytes: 500n * 1024n * 1024n,
+        diskLimitBytes: 5n * GiB,
+      }),
+    ).toBeUndefined();
   });
 
   it("tells the bot only once the disk is 85% full", () => {

@@ -94,6 +94,7 @@ export function BotSettings({
   onClose,
   computer,
   computerStatus,
+  onExpandDisk,
   usage,
   vpn,
   routines,
@@ -108,6 +109,7 @@ export function BotSettings({
   onClose?: () => void;
   computer?: ReactNode;
   computerStatus?: ComputerStatus | null;
+  onExpandDisk?: () => void;
   /** The computer's resource reading, shown as compact chips beside the name. */
   usage?: ReactNode;
   vpn?: ComputerVpnController;
@@ -757,6 +759,7 @@ export function BotSettings({
                 modelFocusPending.current = true;
                 setSettingsOpen(true);
               }}
+              onExpandDisk={onExpandDisk}
             />
           ) : null}
           <PagesList botId={bot.id} preview={{ onOpenAll: () => onViewChange?.("pages") }} />

@@ -55,6 +55,55 @@ export const COMPUTER_BUSY_ERROR = "COMPUTER_BUSY";
 export const ComputerHomeVersionSchema = z.object({ id: Id, savedAt: IsoDate });
 export type ComputerHomeVersion = z.infer<typeof ComputerHomeVersionSchema>;
 
+export const COMPUTER_DISK_MIN_GB = 1;
+export const COMPUTER_DISK_DEFAULT_GB = 5;
+export const COMPUTER_DISK_MAX_GB = 15;
+export const COMPUTER_DISK_EXPAND_MAX_GB = 45;
+export const COMPUTER_DISK_WARNING_PERCENT = 90;
+export const COMPUTER_DISK_BYTES_PER_GIB = 1024 ** 3;
+
+export function formatStorageBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
+  const gb = bytes / COMPUTER_DISK_BYTES_PER_GIB;
+  if (gb >= 1) {
+    const rounded = Math.round(gb * 10) / 10;
+    return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)} GB`;
+  }
+  const mb = Math.max(1, Math.round(bytes / (1024 * 1024)));
+  return `${mb} MB`;
+}
+
+const ComputerStorageSchema = z.object({
+  usedBytes: z.number().nonnegative().nullable(),
+  limitBytes: z.number().positive(),
+  usedPercent: z.number().int().min(0).nullable(),
+  hostFreeBytes: z.number().nonnegative().nullable(),
+  hostTotalBytes: z.number().positive().nullable(),
+  warning: z.boolean(),
+  hostLow: z.boolean(),
+});
+export type ComputerStorage = z.infer<typeof ComputerStorageSchema>;
+
+export const ComputerStorageOverviewSchema = z.object({
+  driveTotalBytes: z.number().positive().nullable(),
+  driveFreeBytes: z.number().nonnegative().nullable(),
+  driveUsedBytes: z.number().nonnegative().nullable(),
+  allocatedBytes: z.number().nonnegative(),
+  botsUsedBytes: z.number().nonnegative(),
+  computerCount: z.number().int().nonnegative(),
+  teamComputerLimitBytes: z.number().positive().nullable(),
+  teamComputerUsedBytes: z.number().nonnegative().nullable(),
+  defaultGb: z.number().int().min(1),
+  minGb: z.number().int().min(1),
+  maxGb: z.number().int().min(1),
+});
+export type ComputerStorageOverview = z.infer<typeof ComputerStorageOverviewSchema>;
+
+export const SetComputerDiskLimitInputSchema = z.object({
+  botId: Id,
+  limitGb: z.number().int().min(COMPUTER_DISK_MIN_GB).max(COMPUTER_DISK_EXPAND_MAX_GB),
+});
+
 /** A running computer's current use of its own allowance. */
 export const ComputerStatsSchema = z.object({
   memoryBytes: z.number().nonnegative(),
@@ -84,6 +133,8 @@ export const ComputerStatusSchema = z.object({
   runsOnUserMachine: z.boolean().optional(),
   /** Set only while the user should see that the disk is nearly full. */
   diskFullPercent: z.number().int().min(0).max(100).optional(),
+  /** Actual storage usage, allowance, and host drive space for this computer. */
+  storage: ComputerStorageSchema.optional(),
   /** Set while an un-dismissed unexpected computer restart or stop should be indicated. */
   lastRestartAt: IsoDate.optional(),
   /** Concise explanation of why the computer restarted or stopped unexpectedly. */

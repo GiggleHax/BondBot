@@ -379,7 +379,9 @@ describe("bondbot-update-service", () => {
       { run, startDir: repoDir },
     );
     expect(repeat.phase).toBe("succeeded");
-    expect(run.mock.calls.filter(([cmd, args]) => cmd === "pnpm" && args[0] === "build")).toHaveLength(1);
+    expect(
+      run.mock.calls.filter(([cmd, args]) => cmd === "pnpm" && args[0] === "build"),
+    ).toHaveLength(1);
   });
 
   it.each([

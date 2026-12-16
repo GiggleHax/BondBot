@@ -286,7 +286,7 @@ export async function prepareRunComputer(
       const computer = await provisionComputer(deps, storedComputer.id, context, "bot");
       earlierFiles.computerStarted();
       computerUse.screenRelease = { computer, context, keepWarm: false };
-      recordComputerDisk(deps, storedComputer.id, computer, context);
+      recordComputerDisk(deps, storedComputer.id, computer, context, storedComputer.diskLimitBytes);
       scheduleComputerSleep(
         deps.jobs,
         storedComputer.id,

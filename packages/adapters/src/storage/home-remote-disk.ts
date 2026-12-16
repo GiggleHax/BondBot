@@ -227,6 +227,7 @@ export class PrismaRemoteDiskHomeRecords implements RemoteDiskHomeRecords {
  * disk once from a prior local or object home store so existing deployments migrate seamlessly.
  */
 export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
+  override readonly usesLocalDrive = false;
   readonly diskProvider: RemoteDiskProvider;
   readonly migrationSource: LocalAgentHomeStore | undefined;
   private readonly providerId: string;
@@ -482,7 +483,12 @@ export class RemoteDiskAgentHomeStore extends LocalAgentHomeStore {
     });
   }
 
-  override async commit(botId: string, src: string, context: AdapterContext): Promise<string> {
+  override async commit(
+    botId: string,
+    src: string,
+    context: AdapterContext,
+    _options?: { saveLimits?: WorkspaceExportLimits },
+  ): Promise<string> {
     return this.withBotWrite(botId, async () => {
       const diskId = await this.ensureDisk(botId, context);
       const stagedEntries = await collectStagedFilePaths(src, src);

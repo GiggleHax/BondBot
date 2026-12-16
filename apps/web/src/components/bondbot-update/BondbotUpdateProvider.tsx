@@ -14,6 +14,7 @@ import {
 } from "../../lib/preferences/bondbot-update-pref";
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorCode } from "../../lib/query/user-error";
+import { useEventListener } from "../../lib/use-event-listener";
 
 export interface BondbotUpdateContextValue {
   availability: BondbotUpdateAvailability | null;
@@ -90,6 +91,7 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
   const mountedRef = useRef(true);
   const startingRef = useRef(false);
   const syncInFlightRef = useRef(false);
+  const syncedSucceededJobIdRef = useRef<string | null>(null);
   const pollingProgressRef = useRef(false);
   const reloadingRef = useRef(false);
   const jobRef = useRef<BondbotUpdateJob | null>(null);
@@ -249,7 +251,13 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
         follow();
         return;
       }
-      if (running.phase === "succeeded" && !jobRef.current) {
+      if (
+        running.phase === "succeeded" &&
+        (!jobRef.current || jobRef.current.phase === "failed") &&
+        syncedSucceededJobIdRef.current !== running.jobId
+      ) {
+        syncedSucceededJobIdRef.current = running.jobId;
+        if (jobRef.current?.phase === "failed") setJob(null);
         await checkNowInternal(false);
       }
     } finally {
@@ -264,16 +272,26 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!canManage) return;
     void syncRunningProgress();
-  }, [canManage, statusQuery.dataUpdatedAt, syncRunningProgress]);
+  }, [canManage, syncRunningProgress]);
+
+  const syncIfVisible = useCallback(() => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    void syncRunningProgress();
+  }, [syncRunningProgress]);
+
+  useEventListener(
+    canManage && typeof window !== "undefined" ? window : null,
+    "focus",
+    syncIfVisible,
+  );
+  useEventListener(
+    canManage && typeof document !== "undefined" ? document : null,
+    "visibilitychange",
+    syncIfVisible,
+  );
 
   useEffect(() => {
     if (!canManage || typeof window === "undefined") return;
-    const syncIfVisible = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      void syncRunningProgress();
-    };
-    window.addEventListener("focus", syncIfVisible);
-    document.addEventListener("visibilitychange", syncIfVisible);
     const stopReconnect = connectionMonitor.subscribeReconnect(() => {
       void syncRunningProgress();
       void refetchStatus({ cancelRefetch: false });
@@ -298,8 +316,6 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
       }
     }
     return () => {
-      window.removeEventListener("focus", syncIfVisible);
-      document.removeEventListener("visibilitychange", syncIfVisible);
       stopReconnect();
       channel?.close();
     };
@@ -419,7 +435,12 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
           broadcastUpdateStarted(current);
           return;
         }
-        if (current?.phase === "succeeded" && !current.restartRequired) {
+        if (
+          current?.phase === "succeeded" &&
+          !current.restartRequired &&
+          targetVersion &&
+          (current.targetUiVersion === targetVersion || current.targetApiVersion === targetVersion)
+        ) {
           await checkNowInternal(false);
           return;
         }

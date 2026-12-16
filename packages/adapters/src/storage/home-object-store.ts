@@ -135,6 +135,7 @@ export class HomeSaveConflictError extends Error {
  * checkout and workspace import.
  */
 export class ObjectAgentHomeStore extends LocalAgentHomeStore {
+  override readonly usesLocalDrive = false;
   /** Exports in progress per home, which eviction waits out. */
   private readonly readers = new Map<string, number>();
 
@@ -280,10 +281,16 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
    * Saves a remote computer's exported files from `src` without copying them into the cache.
    * A cached copy this makes stale is downloaded again when next read, and removed once idle.
    */
-  override async commit(botId: string, src: string, _context: AdapterContext): Promise<string> {
+  override async commit(
+    botId: string,
+    src: string,
+    _context: AdapterContext,
+    options?: { saveLimits?: WorkspaceExportLimits },
+  ): Promise<string> {
     return this.withBotWrite(
       botId,
-      async () => (await this.upload(botId, { source: src })).revision,
+      async () =>
+        (await this.upload(botId, { source: src, saveLimits: options?.saveLimits })).revision,
     );
   }
 
@@ -441,6 +448,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       verify?: boolean;
       source?: string;
       checkpoint?: MountedHomeCheckpoint;
+      saveLimits?: WorkspaceExportLimits;
     } = {},
   ): Promise<{ revision: string }> {
     const stored = await this.records.create(botId);
@@ -459,7 +467,7 @@ export class ObjectAgentHomeStore extends LocalAgentHomeStore {
       sealArtifact(
         stored.key,
         sealedId(stored.storageId, revision),
-        tap(packHome(home, this.limits, this.saveLimits), digest, signal),
+        tap(packHome(home, this.limits, options.saveLimits ?? this.saveLimits), digest, signal),
       ),
     );
     if (signal?.aborted) {

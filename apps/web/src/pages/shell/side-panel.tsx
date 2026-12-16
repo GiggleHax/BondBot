@@ -32,6 +32,7 @@ export function ShellSidePanel({
   refreshGroupThread,
   computerOpen,
   computerStatus,
+  onExpandDisk,
   computerPanel,
   computerUsage,
   vpn,
@@ -58,6 +59,7 @@ export function ShellSidePanel({
   refreshGroupThread: (groupId: string) => Promise<ThreadSnapshot>;
   computerOpen: boolean;
   computerStatus?: ComputerStatus | null;
+  onExpandDisk?: () => void;
   computerPanel: ReactNode;
   computerUsage?: ReactNode;
   vpn?: ComputerVpnController;
@@ -166,6 +168,7 @@ export function ShellSidePanel({
               onClose={() => setPanel(null)}
               computer={computerPanel}
               computerStatus={computerStatus}
+              onExpandDisk={onExpandDisk}
               usage={computerUsage}
               vpn={vpn}
               routines={routineList}

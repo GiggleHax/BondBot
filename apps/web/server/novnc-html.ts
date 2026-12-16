@@ -287,7 +287,7 @@ export function injectNovncStorageShim(
               ? "disconnected"
               : ""
             : document.querySelector("#screen canvas")
-              ? "connecting"
+              ? "connected"
               : "";
     if (!state || state === last) return;
     last = state;

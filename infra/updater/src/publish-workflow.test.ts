@@ -233,9 +233,8 @@ describe("server image publish workflow", () => {
     const nativeBuild = workflow.jobs.build.steps.find((step) => step.id === "build");
     expect(nativeBuild?.with?.["cache-to"]).toContain("mode=min");
     expect(
-      workflow.jobs.build.steps.find((step) =>
-        step.uses?.startsWith("docker/setup-buildx-action@"),
-      )?.with?.cleanup,
+      workflow.jobs.build.steps.find((step) => step.uses?.startsWith("docker/setup-buildx-action@"))
+        ?.with?.cleanup,
     ).toBe(false);
     for (const text of [workflowText, publisherText, scannerText]) {
       for (const match of text.matchAll(/uses:\s+([^\s#]+)/g)) {

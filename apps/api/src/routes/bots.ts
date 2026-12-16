@@ -4,6 +4,7 @@ import {
   carriedBotModelPin,
   forgetPageShareSecrets,
   groupsRemovedByDeletingBot,
+  readHostDriveStats,
   stopCancelledGroupRuns,
   storeBotWebhookKey,
   switchBotComputer,
@@ -11,6 +12,7 @@ import {
 import {
   botInboundPath,
   botInboundUrl,
+  COMPUTER_DISK_BYTES_PER_GIB,
   disabledBuiltinToolSet,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
@@ -71,7 +73,28 @@ export function botsRoutes(ctx: RouterContext) {
       ...botDetailsRoutes(ctx),
       create: authed.bots.create.handler(async ({ context, input }) => {
         // Older apps always send Original, which would pin every new bot to it.
-        const { avatarSet: _ignored, chosenAvatarSet, ...request } = input;
+        const { avatarSet: _ignored, chosenAvatarSet, diskLimitGb, ...request } = input;
+        const diskLimitBytes =
+          diskLimitGb !== undefined
+            ? BigInt(diskLimitGb) * BigInt(COMPUTER_DISK_BYTES_PER_GIB)
+            : undefined;
+        if (diskLimitGb !== undefined) {
+          const createsNewComputer =
+            request.computerMode !== "team" ||
+            !(await deps.prisma.computer.findFirst({
+              where: { spaceId: context.actor.spaceId, scope: "team" },
+              select: { id: true },
+            }));
+          if (createsNewComputer) {
+            const drive = await readHostDriveStats(deps.home, deps.dataDir);
+            if (drive && diskLimitGb * COMPUTER_DISK_BYTES_PER_GIB > drive.freeBytes) {
+              throw new ClientError(
+                "BAD_REQUEST",
+                "Not enough free space on this computer's drive for that storage size",
+              );
+            }
+          }
+        }
         if (
           input.modelProvider !== undefined ||
           input.modelId !== undefined ||
@@ -98,6 +121,7 @@ export function botsRoutes(ctx: RouterContext) {
         }
         const bot = await repos.createBot(context.actor, {
           ...request,
+          ...(diskLimitBytes !== undefined && { diskLimitBytes }),
           avatarSet: chosenAvatarSet,
         });
         await enqueueBotIntroRun(deps, context.actor, bot).catch((error) => {

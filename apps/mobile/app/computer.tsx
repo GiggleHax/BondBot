@@ -1,8 +1,15 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { ComputerMode, ComputerReleaseReason } from "@rakazo/contracts";
-import { isComputerAllowanceUsed } from "@rakazo/contracts";
+import type { ComputerMode, ComputerReleaseReason, ComputerStatus } from "@rakazo/contracts";
+import {
+  COMPUTER_DISK_BYTES_PER_GIB,
+  COMPUTER_DISK_DEFAULT_GB,
+  COMPUTER_DISK_EXPAND_MAX_GB,
+  COMPUTER_DISK_MAX_GB,
+  formatStorageBytes,
+  isComputerAllowanceUsed,
+} from "@rakazo/contracts";
 import type { ScreenPageState } from "@rakazo/core";
 import {
   COMPUTER_CONTROL_HEARTBEAT_MS,
@@ -20,6 +27,7 @@ import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   AppState,
   Modal,
   Pressable,
@@ -361,8 +369,57 @@ export default function Computer() {
   }
 
   function dismissDiskWarning() {
-    setComputer((current) => current && { ...current, diskFullPercent: undefined });
+    setComputer((current) =>
+      current
+        ? {
+            ...current,
+            diskFullPercent: undefined,
+            storage: current.storage
+              ? { ...current.storage, warning: false, hostLow: false }
+              : undefined,
+          }
+        : current,
+    );
     void rpc("computer/dismissDiskWarning", { botId: botId ?? "" }).catch(() => undefined);
+  }
+
+  const saveDiskLimit = useSave<{ botId: string; limitGb: number }, ComputerStatus>({
+    save: (input, send) => send("computer/setDiskLimit", input),
+    onSaved: (next) => setComputer(next),
+    onFailed: (err) => setError(errorText(err)),
+  });
+
+  function promptMoreSpace() {
+    if (!botId) return;
+    const limitBytes =
+      computer?.storage?.limitBytes ?? COMPUTER_DISK_DEFAULT_GB * COMPUTER_DISK_BYTES_PER_GIB;
+    const currentGb = Math.max(1, Math.round(limitBytes / COMPUTER_DISK_BYTES_PER_GIB));
+    const maxExpandGb = Math.min(
+      COMPUTER_DISK_EXPAND_MAX_GB,
+      Math.max(COMPUTER_DISK_MAX_GB, currentGb * 3),
+    );
+    const options = [currentGb + 2, currentGb * 2, currentGb * 3].filter(
+      (gb, idx, arr) => gb > currentGb && gb <= maxExpandGb && arr.indexOf(gb) === idx,
+    );
+    if (options.length === 0) {
+      Alert.alert(
+        t`Storage limit reached`,
+        t`This computer is already at the maximum ${ph({ limit: `${COMPUTER_DISK_EXPAND_MAX_GB} GB` })} allowance.`,
+        [{ text: t`OK` }],
+      );
+      return;
+    }
+    Alert.alert(
+      t`Give bot more space`,
+      t`Current allowance: ${ph({ limit: formatStorageBytes(limitBytes) })}`,
+      [
+        ...options.map((gb) => ({
+          text: `${gb} GB`,
+          onPress: () => saveDiskLimit.run({ botId, limitGb: gb }),
+        })),
+        { text: t`Cancel`, style: "cancel" as const },
+      ],
+    );
   }
 
   const saveRestartDismissal = useSave({
@@ -638,27 +695,59 @@ export default function Computer() {
           />
         </View>
       ) : null}
-      {computer?.diskFullPercent !== undefined ? (
+      {computer &&
+      (computer.storage?.warning ||
+        computer.storage?.hostLow ||
+        computer.diskFullPercent !== undefined) ? (
         <View
           style={{
             marginTop: 16,
-            flexDirection: stacked ? "column" : "row",
-            alignItems: stacked ? "flex-start" : "center",
-            gap: 12,
+            flexDirection: "column",
+            alignItems: "flex-start",
+            gap: 10,
           }}
         >
-          <Text
-            style={{ color: tokens.warning, ...(stacked ? { alignSelf: "stretch" } : { flex: 1 }) }}
-          >
-            {t`Computer is ${ph({ percent: computer.diskFullPercent })}% full`}
+          <Text style={{ color: tokens.warning, alignSelf: "stretch", fontWeight: "600" }}>
+            {computer.storage?.warning
+              ? computer.storage.usedBytes !== null
+                ? t`Bot storage at ${ph({ used: formatStorageBytes(computer.storage.usedBytes) })} of ${ph({ limit: formatStorageBytes(computer.storage.limitBytes) })}`
+                : t`Bot storage near ${ph({ limit: formatStorageBytes(computer.storage.limitBytes) })} limit`
+              : computer.storage?.hostLow
+                ? computer.storage.hostFreeBytes !== null &&
+                  computer.storage.hostTotalBytes !== null
+                  ? t`Host drive low (${ph({ free: formatStorageBytes(computer.storage.hostFreeBytes) })} free of ${ph({ total: formatStorageBytes(computer.storage.hostTotalBytes) })})`
+                  : t`Host drive is running low on space`
+                : t`Computer is ${ph({ percent: computer.diskFullPercent ?? 0 })}% full`}
           </Text>
-          <NativeActionButton label={t`Dismiss`} prominence="plain" onPress={dismissDiskWarning} />
-          <NativeActionButton
-            label={t`Clean up`}
-            prominence="secondary"
-            busy={cleaningUp}
-            onPress={() => void cleanUpDisk()}
-          />
+          <Text style={{ color: tokens.mutedForeground, alignSelf: "stretch", fontSize: 13 }}>
+            {computer.storage?.warning
+              ? t`Workspaces hold browser profiles, downloads, and packages. Clean up asks the bot in chat to delete old build files and caches, or give this bot more space.`
+              : t`Clean up asks the bot in chat to remove old build files and caches.`}
+          </Text>
+          <View
+            style={{
+              flexDirection: stacked ? "column" : "row",
+              alignItems: stacked ? "flex-start" : "center",
+              gap: 10,
+            }}
+          >
+            <NativeActionButton
+              label={t`Give bot more space`}
+              prominence="secondary"
+              onPress={promptMoreSpace}
+            />
+            <NativeActionButton
+              label={t`Clean up`}
+              prominence="secondary"
+              busy={cleaningUp}
+              onPress={() => void cleanUpDisk()}
+            />
+            <NativeActionButton
+              label={t`Dismiss`}
+              prominence="plain"
+              onPress={dismissDiskWarning}
+            />
+          </View>
         </View>
       ) : null}
       <ComputerModePicker

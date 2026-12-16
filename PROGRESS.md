@@ -63,9 +63,11 @@
 ### 2026-12-15 — Keep visible reasoning through live work updates
 
 Live work updates keep the run's reasoning when a saved update replaces its streamed text. Completion can save a reasoning-only reply; a failed turn keeps only its streamed reasoning alongside any partial reply. Reasoning blocks remain excluded from conversation replay. Both regressions failed on main; 190 focused tests passed after the fix. Cancellation and browser CI were not verified.
+
 ### 2026-12-15 — Latest reasoning shimmer
 
 Web chat animates only the latest reasoning paragraph for the same active run, using the existing reduced-motion-aware shimmer. The activity store now accepts transient thinking markers without moving the durable event cursor. The regression failed before the fix; 164 focused tests passed after it. Browser CI is not yet verified.
+
 ### 2026-12-15 — Expand tool usage history
 
 Added per-tool disclosure and a group Expand all control. A separate protected message field retains redacted call details without changing model replay. The owner-scoped reader leaves details out of snapshots and live events. Passed 22 focused tests, 327 repository checks, changed-file Biome, and web and adapter typechecks. The API typecheck was killed locally; the PostgreSQL privacy regression and browser suite await CI.

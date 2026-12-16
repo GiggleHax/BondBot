@@ -628,7 +628,7 @@ export async function sleepComputerIfIdle(
   // Read beside the save so the warning and the next run's note show what the last run left,
   // including when the save fails because build output outgrew it.
   const disk = measureComputerDisk(deps.sandbox, ref, ctx).then((measured) =>
-    measured ? diskUpdate(measured) : {},
+    measured ? diskUpdate(measured, computer.diskLimitBytes) : {},
   );
   let damaged = false;
   try {
@@ -1168,6 +1168,7 @@ function loadComputer(prisma: PrismaClient, computerId: string) {
       controlBotId: true,
       runningSince: true,
       homeRevisionAt: true,
+      diskLimitBytes: true,
       updatedAt: true,
     },
   });

@@ -1,5 +1,9 @@
 import * as z from "zod";
-import { ComputerModeSchema } from "../computers/computer.js";
+import {
+  COMPUTER_DISK_MAX_GB,
+  COMPUTER_DISK_MIN_GB,
+  ComputerModeSchema,
+} from "../computers/computer.js";
 import { ConversationModeSchema, Id, ReplyModeSchema, ThinkingLevelSchema } from "../ids.js";
 import { TEAM_CHAT_RULES_MAX_LENGTH } from "../threads/external-conversations.js";
 import { BotSettingsValuesSchema } from "../threads/message-blocks.js";
@@ -215,6 +219,8 @@ export const CreateBotInput = z
     avatarFamily: z.number().int().min(0).max(9).optional(),
     /** Unset follows the deployment's default computer. */
     computerMode: ComputerModeSchema.optional(),
+    /** Requested storage allowance in GiB when creating a bot's computer (1-15 GiB). */
+    diskLimitGb: z.number().int().min(COMPUTER_DISK_MIN_GB).max(COMPUTER_DISK_MAX_GB).optional(),
     ...botModelFields,
     /** Idempotency key within a space (unique with spaceId). */
     spawnKey: z.string().trim().min(1).max(120).optional(),

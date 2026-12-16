@@ -8,7 +8,6 @@ import {
   checkpointAndStopComputer,
   computerUpdateView,
   controlLeaseExpiresAt,
-  diskUsedPercent,
   displayBotWorkspacePath,
   endTeachingWithLease,
   ensureComputerWorkspaceLayout,
@@ -79,6 +78,7 @@ import {
 } from "../computers/computer-control.js";
 import { scrollPoint } from "../computers/computer-input.js";
 import { computerLogPage } from "../computers/computer-log.js";
+import { computerStorageRoutes } from "./computer-storage-routes.js";
 import { computerVpnRoutes } from "./computer-vpn-routes.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
@@ -441,17 +441,7 @@ export function computerRoutes(ctx: RouterContext) {
           await deps.events.publishSpaceChange?.(context.actor.spaceId, "computerUpdates");
         return { ok: true as const };
       }),
-      dismissDiskWarning: authed.computer.dismissDiskWarning.handler(async ({ context, input }) => {
-        const computer = (await getComputerBot(deps, context.actor, input.botId)).computer;
-        const percent = computer ? diskUsedPercent(computer) : null;
-        if (computer && percent !== null) {
-          await deps.prisma.computer.updateMany({
-            where: { id: computer.id },
-            data: { diskDismissedPercent: percent },
-          });
-        }
-        return { ok: true as const };
-      }),
+      ...computerStorageRoutes(ctx),
       dismissRestartNotice: authed.computer.dismissRestartNotice.handler(
         async ({ context, input }) => {
           const computer = (await getComputerBot(deps, context.actor, input.botId)).computer;

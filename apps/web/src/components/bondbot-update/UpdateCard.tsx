@@ -48,7 +48,12 @@ export function UpdateCard({ mini = false }: { mini?: boolean }) {
       >
         <span className="text-label font-medium text-muted-foreground">{reloadLabel}</span>
         <div className="flex items-center gap-1.5">
-          <Button size="sm" variant="secondary" className="min-w-0 flex-1" onClick={update.reloadApp}>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="min-w-0 flex-1"
+            onClick={update.reloadApp}
+          >
             <RotateCw aria-hidden="true" />
             <span className="truncate">Reload app</span>
           </Button>

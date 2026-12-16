@@ -106,6 +106,10 @@ class ChatSounds {
   private previewTimer: ReturnType<typeof setTimeout> | null = null;
   private previewToken = 0;
 
+  isEnabled(): boolean {
+    return this.enabled;
+  }
+
   setEnabled(enabled: boolean) {
     this.enabled = enabled;
     // Switched off, the audio device is let go; the next gesture after switching on resumes it.

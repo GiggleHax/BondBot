@@ -2589,6 +2589,8 @@ model Computer {
   runningSizeSince        DateTime?
   diskUsedBytes           BigInt?
   diskFreeBytes           BigInt?
+  homeUsedBytes           BigInt?
+  diskLimitBytes          BigInt?
   /// How full the disk was when the user hid its warning; the warning returns once it is fuller.
   diskDismissedPercent    Int?
   /// The provider's current runtime boot timestamp, used to detect in-place restarts.

@@ -4,6 +4,7 @@ import type {
   Bot,
   ComputerReleaseReason,
   ComputerStatus,
+  ComputerStorageOverview,
   Me,
   Run,
   ThreadSnapshot,
@@ -17,14 +18,16 @@ import {
   newClientId,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { Button, Spinner } from "@rakazo/ui-web";
+import { Button, toast } from "@rakazo/ui-web";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ComputerMaintenanceActions } from "../../../components/computers/ComputerMaintenanceActions";
 import { computersAreUnavailable } from "../../../components/computers/ComputersUnavailableHint";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { bootComputerOnce, embeddableScreenUrl } from "../../../lib/computers/computer-screen";
+import { playComputerSound, primeComputerAudio } from "../../../lib/computers/computer-sounds";
 import { rememberPreview, shrinkScreen } from "../../../lib/motion/screen-motion";
+import { queryClient } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import {
   computerBusyWithRun,
@@ -34,7 +37,7 @@ import {
 import { errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { Panel } from "../right-panel-state";
-import { resolveOwnedComputerScreen } from "./computer-view";
+import { ComputerWakeState, resolveOwnedComputerScreen } from "./computer-view";
 import type { ComputerState } from "./use-computer";
 
 function cachedComputerTarget(
@@ -102,6 +105,8 @@ export function useComputerControls({
     setBootingBotId,
     booting,
     bootsInFlight,
+    frameConnected,
+    markScreenFrameLoaded,
     screenUrl,
     screenBotId,
     setScreenUrl,
@@ -150,6 +155,7 @@ export function useComputerControls({
     setScreenLoadError(null);
   }, [computerBot?.id, screenUrl]);
   const computerBootEpoch = useRef(0);
+  const pendingWakeFeedbackBotId = useRef<string | null>(null);
   const [refusedBootBotId, setRefusedBootBotId] = useState<string | null>(null);
   const controlRequests = useRef(new Set<string>());
   const [takingControlBotIds, setTakingControlBotIds] = useState<ReadonlySet<string>>(
@@ -226,9 +232,16 @@ export function useComputerControls({
         await bestEffort("read busy computer status", refreshComputerFor(targetBotId, false));
         if (!stillThisBoot() || !stillThisBot()) return;
         if (computerRef.current?.busyBotName) {
+          if (pendingWakeFeedbackBotId.current === targetBotId) {
+            pendingWakeFeedbackBotId.current = null;
+          }
           setRefusedBootBotId(targetBotId);
           throw error;
         }
+      }
+      if (pendingWakeFeedbackBotId.current === targetBotId) {
+        pendingWakeFeedbackBotId.current = null;
+        playComputerSound("error");
       }
       setComputerError(
         errorText(error, takeControl ? t`Could not take control` : t`Computer failed to boot`),
@@ -274,12 +287,76 @@ export function useComputerControls({
   }
 
   const [cleaningUpDisk, setCleaningUpDisk] = useState(false);
+  const [expandStorageBot, setExpandStorageBot] = useState<Bot | null>(null);
+  const [expandingStorage, setExpandingStorage] = useState(false);
+  const [storageOverview, setStorageOverview] = useState<ComputerStorageOverview | null>(null);
+  const expandOverviewRequestId = useRef(0);
+
+  function openExpandStorage(targetBot: Bot) {
+    setExpandStorageBot(targetBot);
+    if (!rpc.computer?.storageOverview) return;
+    const reqId = ++expandOverviewRequestId.current;
+    void bestEffort(
+      "load computer storage overview",
+      rpc.computer.storageOverview().then((overview) => {
+        if (expandOverviewRequestId.current === reqId) {
+          setStorageOverview(overview ?? null);
+        }
+      }),
+    );
+  }
+
+  function confirmExpandStorage(limitGb: number) {
+    if (!expandStorageBot || expandingStorage) return;
+    const targetBotId = expandStorageBot.id;
+    setExpandingStorage(true);
+    void rpc.computer
+      .setDiskLimit({ botId: targetBotId, limitGb })
+      .then((updated) => {
+        const updateSameComputer = (status: ComputerStatus): ComputerStatus => ({
+          ...status,
+          diskFullPercent: updated.diskFullPercent,
+          storage: updated.storage,
+        });
+        if (computerRef.current?.botId === targetBotId) {
+          commitComputer(updated);
+        } else if (updated.computerId && computerRef.current?.computerId === updated.computerId) {
+          commitComputer(updateSameComputer(computerRef.current));
+        }
+        const cached = computerCacheRef.current.get(targetBotId);
+        cacheComputerFor(targetBotId, {
+          computer: updated,
+          screenUrl: cached?.screenUrl ?? null,
+        });
+        // Sibling bots sharing a Team computer must see the new allowance and cleared warning too.
+        if (updated.computerId) {
+          for (const [cachedBotId, entry] of computerCacheRef.current.entries()) {
+            if (cachedBotId !== targetBotId && entry.computer?.computerId === updated.computerId) {
+              cacheComputerFor(cachedBotId, {
+                computer: updateSameComputer(entry.computer),
+                screenUrl: entry.screenUrl,
+              });
+            }
+          }
+        }
+        void queryClient.invalidateQueries({ queryKey: ["computer", "storageOverview"] });
+        toast.success(t`Space updated to ${limitGb} GB`);
+        setExpandStorageBot(null);
+      })
+      .catch((error: unknown) => toast.error(errorText(error, t`Could not update space`)))
+      .finally(() => setExpandingStorage(false));
+  }
+
   function dismissDiskWarning(targetBotId: string) {
+    const clearWarning = (status: ComputerStatus): ComputerStatus => ({
+      ...status,
+      diskFullPercent: undefined,
+      storage: status.storage ? { ...status.storage, warning: false, hostLow: false } : undefined,
+    });
     const current = computerRef.current;
-    if (current?.botId === targetBotId) commitComputer({ ...current, diskFullPercent: undefined });
+    if (current?.botId === targetBotId) commitComputer(clearWarning(current));
     const cached = computerCacheRef.current.get(targetBotId)?.computer;
-    if (cached)
-      cacheComputerFor(targetBotId, { computer: { ...cached, diskFullPercent: undefined } });
+    if (cached) cacheComputerFor(targetBotId, { computer: clearWarning(cached) });
     return bestEffort(
       "dismiss computer disk warning",
       rpc.computer.dismissDiskWarning({ botId: targetBotId }),
@@ -321,6 +398,7 @@ export function useComputerControls({
 
   useEffect(() => {
     wakeRequest.current = null;
+    pendingWakeFeedbackBotId.current = null;
     setComputerOpen(false);
     setComputerError(null);
     setComputerErrorFromScreen(false);
@@ -478,8 +556,19 @@ export function useComputerControls({
       computerVisible.current = true;
     }
     if (bootInFlight && !takeControl) {
-      // An external boot may have finished since this snapshot was cached.
-      if (!bootsInFlight.current.has(id)) await refreshComputerFor(id).catch(() => undefined);
+      if (bootsInFlight.current.has(id)) {
+        setBootingBotId(id);
+        return true;
+      }
+      // An external boot may have finished since this snapshot was cached; clear booting once checked.
+      setBootingBotId(id);
+      try {
+        await refreshComputerFor(id).catch(() => undefined);
+      } finally {
+        if (!bootsInFlight.current.has(id)) {
+          setBootingBotId((current) => (current === id ? null : current));
+        }
+      }
       return true;
     }
     const needsTakeover = takeControl && !userHoldsComputerControl(targetComputer, id);
@@ -508,8 +597,8 @@ export function useComputerControls({
    * Local change (BondBot, 2026-11-21): one press brings the docked screen back in place. A computer
    * that is not running boots; a running one reconnects its screen. Never opens the full window.
    */
-  async function refreshDockedComputer() {
-    const id = active?.id;
+  async function refreshDockedComputer(botId?: string) {
+    const id = botId ?? active?.id;
     if (!id) return;
     const current = computerRef.current;
     if (current?.botId !== id || current.state !== "running") {
@@ -523,6 +612,20 @@ export function useComputerControls({
     setComputerError(null);
     setComputerErrorFromScreen(false);
     await bestEffort("refresh the computer screen", refreshComputerScreen(id));
+  }
+
+  /** Explicit user Wake or Start action with immediate audio and animated feedback. */
+  function wakeComputer(botId?: string, inPlace = true) {
+    const id = botId ?? active?.id;
+    if (!id) return;
+    primeComputerAudio();
+    playComputerSound("wake");
+    pendingWakeFeedbackBotId.current = id;
+    if (inPlace) {
+      void refreshDockedComputer(id);
+      return;
+    }
+    void openComputer(id);
   }
 
   /** Local change: one tap on the docked screen takes control of it, without opening the window. */
@@ -635,7 +738,7 @@ export function useComputerControls({
   // Only a RUNNING computer is retried; a stopped one is never woken.
   const autoReconnectBotId = computerBot?.id;
   const autoReconnectWanted =
-    Boolean(computerFailure) && !allowanceUsed && ownedComputer?.state === "running";
+    docked && Boolean(computerFailure) && !allowanceUsed && ownedComputer?.state === "running";
   // Counts across the error clearing and returning on each attempt, so a dead server cannot loop;
   // the app coming back to the foreground or the network returning starts it over.
   const autoReconnectAttempts = useRef({ botId: autoReconnectBotId, count: 0 });
@@ -747,13 +850,24 @@ export function useComputerControls({
       {t`${busyBotName} is using it`}
     </p>
   ) : null;
+  useEffect(() => {
+    if (!frameConnected || !computerBot?.id) return;
+    if (pendingWakeFeedbackBotId.current !== computerBot.id) return;
+    pendingWakeFeedbackBotId.current = null;
+    playComputerSound("ready");
+  }, [frameConnected, computerBot?.id]);
+
+  useEffect(() => {
+    if (!screenLoadError || !computerBot?.id) return;
+    if (pendingWakeFeedbackBotId.current !== computerBot.id) return;
+    pendingWakeFeedbackBotId.current = null;
+    playComputerSound("error");
+  }, [screenLoadError, computerBot?.id]);
+
   // Booting shows inline with the screen's own Close; leaving it lets the boot finish.
   const computerBooting =
     booting || ownedComputer?.state === "booting" ? (
-      <span className="flex flex-col items-center gap-3">
-        <Spinner aria-hidden className="size-5 motion-reduce:animate-none" />
-        {t`Booting live desktop…`}
-      </span>
+      <ComputerWakeState phase="booting" bot={computerBot} />
     ) : null;
   const computerPreviewScreen =
     !computerOpen &&
@@ -768,12 +882,15 @@ export function useComputerControls({
     !computerScreenError &&
     showComputerRecoveryHint;
   const takingControl = Boolean(computerBot?.id && takingControlBotIds.has(computerBot.id));
+  const screenConnecting = Boolean(embeddedScreenUrl && !frameConnected && !state.heldScreen);
   /** The screen as both the bot panel and the full-screen computer show it. */
   const screenProps = {
     computer,
     booting,
     takingControl,
     embeddedScreenUrl,
+    screenConnecting,
+    onScreenFrameLoad: markScreenFrameLoaded,
     screenFrameKey: state.screenFrameKey,
     heldScreen: state.heldScreen,
     screenFrameRef: state.setScreenFrame,
@@ -787,9 +904,14 @@ export function useComputerControls({
   };
   /** The bot panel's computer for `bot`, apart from settings and recovery, which the shell owns. */
   function panelProps(bot: Bot) {
+    const botBooting =
+      state.bootingBotId === bot.id ||
+      (ownedComputer?.botId === bot.id && ownedComputer.state === "booting");
     return {
       ...screenProps,
       bot,
+      booting: botBooting,
+      computerBooting: botBooting ? <ComputerWakeState phase="booting" bot={bot} /> : null,
       computerOpen,
       hasControl: hasControl && computerBot?.id === bot.id,
       takingControl: takingControlBotIds.has(bot.id),
@@ -797,20 +919,30 @@ export function useComputerControls({
       showingRecoveryHint,
       showComputerRecoveryHint,
       onRecoveryDismissed: releaseComputerRecovery,
-      onWake: () => void refreshDockedComputer(),
+      onWake: () => wakeComputer(bot.id, true),
       onOpen: () => void openComputer(),
       onTakeControl: () => void takeInPlaceControl(bot.id),
       onRelease: () => void releaseComputer(),
       cleaningUpDisk,
       onCleanUpDisk: () => cleanUpDisk(bot.id),
       onDismissDiskWarning: () => void dismissDiskWarning(bot.id),
+      onExpandDisk: () => openExpandStorage(bot),
       onDismissRestartNotice: () => void dismissRestartNotice(bot.id),
     };
   }
 
+  const expandTargetStatus = expandStorageBot
+    ? cachedComputerTarget(
+        expandStorageBot.id,
+        { computer, screenUrl, screenBotId },
+        computerCacheRef.current.get(expandStorageBot.id),
+      ).computer
+    : null;
+
   return {
     computerBot,
     openComputer,
+    wakeComputer,
     refreshDockedComputer,
     takeDockedControl,
     onOpenComputer,
@@ -828,5 +960,16 @@ export function useComputerControls({
     computerBooting,
     screenProps,
     panelProps,
+    openExpandStorage,
+    expandStorageProps: {
+      open: expandStorageBot !== null,
+      botName: expandStorageBot?.name ?? "",
+      botColor: expandStorageBot?.color,
+      computer: expandTargetStatus,
+      overview: storageOverview,
+      saving: expandingStorage,
+      onCancel: () => setExpandStorageBot(null),
+      onConfirm: confirmExpandStorage,
+    },
   };
 }

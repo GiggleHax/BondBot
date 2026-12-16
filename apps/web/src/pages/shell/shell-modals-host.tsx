@@ -14,6 +14,7 @@ import type { CreateBotDialogInput } from "./bots/create-bot-dialog";
 import type { useThreadState } from "./chat/use-thread-state";
 import type { useComposerActions } from "./composer/use-composer-actions";
 import type { PendingVpnChoice } from "./computer-vpn-control";
+import { ExpandComputerStorageDialog } from "./computers/computer-storage-visuals";
 import { ShellComputerOverlay } from "./computers/shell-computer-overlay";
 import { TeamComputerVpnChoice } from "./computers/team-computer-vpn-choice";
 import type { useComputerControls, useComputerState } from "./computers/use-computer";
@@ -284,6 +285,8 @@ export function ShellModalsHost({
         modelPicker={composerModelPicker}
       />
 
+      <ExpandComputerStorageDialog {...computerControls.expandStorageProps} />
+
       {computerOpen && computerBot ? (
         <ShellComputerOverlay
           key={computerBot.id}
@@ -303,7 +306,7 @@ export function ShellModalsHost({
           onStopRun={() => void stopRun()}
           onRelease={computerControls.releaseComputer}
           onTakeControl={() => void openComputer(computerBot.id, true)}
-          onStart={() => void openComputer(computerBot.id)}
+          onStart={() => computerControls.wakeComputer(computerBot.id, false)}
           onRefreshTeaching={refreshActiveTeaching}
           onClose={() => shrinkScreen(() => setComputerOpen(false))}
         />

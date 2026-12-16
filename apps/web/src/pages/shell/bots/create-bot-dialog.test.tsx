@@ -2,6 +2,7 @@
 
 import type {
   BotAvatarSet,
+  ComputerStorageOverview,
   ModelCatalogEntry,
   ModelCredential,
   Space,
@@ -20,6 +21,7 @@ const rpcMocks = vi.hoisted(() => ({
   credentials: [] as ModelCredential[],
   catalog: [] as ModelCatalogEntry[],
   me: null as { defaultProvider: string | null; defaultModel: string | null } | null,
+  storageOverview: null as ComputerStorageOverview | null,
 }));
 
 vi.mock("../../../lib/query/rpc", () => {
@@ -27,6 +29,9 @@ vi.mock("../../../lib/query/rpc", () => {
     models: {
       credentials: vi.fn(async () => rpcMocks.credentials),
       list: vi.fn(async () => rpcMocks.catalog),
+    },
+    computer: {
+      storageOverview: vi.fn(async () => rpcMocks.storageOverview),
     },
     me: vi.fn(async () => rpcMocks.me),
     spacePolicy: {
@@ -50,6 +55,7 @@ beforeEach(() => {
   rpcMocks.credentials = [];
   rpcMocks.catalog = [];
   rpcMocks.me = null;
+  rpcMocks.storageOverview = null;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.ResizeObserver ??= class {
     observe() {}
@@ -517,6 +523,50 @@ describe("CreateBotDialog", () => {
       "Bot limit reached",
     );
     expect(document.querySelector('[data-testid="create-bot-dialog"]')).not.toBeNull();
+  });
+
+  it("shows the 1-15 GB storage slider, pie chart, and blocks creation when exceeding free drive space", async () => {
+    const GiB = 1024 ** 3;
+    rpcMocks.storageOverview = {
+      driveTotalBytes: 100 * GiB,
+      driveFreeBytes: 4 * GiB,
+      driveUsedBytes: 96 * GiB,
+      allocatedBytes: 5 * GiB,
+      botsUsedBytes: 2 * GiB,
+      computerCount: 1,
+      teamComputerLimitBytes: null,
+      teamComputerUsedBytes: null,
+      defaultGb: 5,
+      minGb: 1,
+      maxGb: 15,
+    };
+    const onCreate = vi.fn(async (_inputs: CreateBotDialogInput[]) => undefined);
+    await render(onCreate);
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain("Not enough free drive space"),
+    );
+
+    expect(document.querySelector('[data-testid="create-bot-storage-slider"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="storage-pie-chart"]')).not.toBeNull();
+    // Default 5 GB exceeds the 4 GB free on the drive, so Create is blocked with an explanation.
+    await typeName("Scout");
+    expect(button("Create")?.hasAttribute("disabled")).toBe(true);
+    expect(onCreate).not.toHaveBeenCalled();
+
+    // When enough space is free, diskLimitGb is passed through on create.
+    rpcMocks.storageOverview = {
+      ...rpcMocks.storageOverview,
+      driveFreeBytes: 40 * GiB,
+      driveUsedBytes: 60 * GiB,
+    };
+    queryClient.clear();
+    await render(onCreate);
+    await vi.waitFor(() =>
+      expect(document.body.textContent).not.toContain("Not enough free drive space"),
+    );
+    await typeName("Scout");
+    await click(button("Create"));
+    expect(onCreate.mock.lastCall?.[0][0]).toMatchObject({ diskLimitGb: 5 });
   });
 });
 

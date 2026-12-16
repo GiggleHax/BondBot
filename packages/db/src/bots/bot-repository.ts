@@ -632,6 +632,7 @@ export function createRepos(
         avatarFamily?: number;
         parentBotId?: string | null;
         computerMode?: ComputerMode;
+        diskLimitBytes?: bigint;
         spawnKey?: string;
         modelProvider?: string | null;
         modelId?: string | null;
@@ -728,12 +729,18 @@ export function createRepos(
                   userId: actor.userId,
                   botId: avatar.id,
                   kind,
+                  ...(input.diskLimitBytes !== undefined && {
+                    diskLimitBytes: input.diskLimitBytes,
+                  }),
                 }
               : {
                   mode: computerMode,
                   spaceId: actor.spaceId,
                   userId: await teamComputerUserId(tx, actor),
                   kind,
+                  ...(input.diskLimitBytes !== undefined && {
+                    diskLimitBytes: input.diskLimitBytes,
+                  }),
                 },
           );
           const created = await tx.bot.create({

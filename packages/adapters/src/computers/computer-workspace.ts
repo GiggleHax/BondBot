@@ -428,7 +428,7 @@ export async function checkpointComputerWorkspace(
   /** The computer saved; its deleted bots' folders are read after the export, just before saving. */
   record?: {
     prisma: Pick<PrismaClient, "botDeletion" | "computer">;
-    computer: { id: string; scope: string; spaceId: string };
+    computer: { id: string; scope: string; spaceId: string; diskLimitBytes?: bigint | null };
     /** Called once the export has finished, just before the files are stored. */
     onExported?: () => void;
   },
@@ -458,7 +458,17 @@ export async function checkpointComputerWorkspace(
       ? await home.createStaging()
       : await createStagingDirectory();
   try {
-    const limits = await withinFreeDisk(saveLimits, staging.path);
+    const effectiveSaveLimits =
+      record?.computer.diskLimitBytes && record.computer.diskLimitBytes > 0n
+        ? {
+            ...saveLimits,
+            maxBytes: Math.min(
+              100 * 1024 ** 3,
+              Math.max(saveLimits.maxBytes, Number(record.computer.diskLimitBytes)),
+            ),
+          }
+        : saveLimits;
+    const limits = await withinFreeDisk(effectiveSaveLimits, staging.path);
     const copied = { bytes: 0, files: 0, unchecked: 0 };
     // Other saves share the volume, so free space is checked again as the disk use grows.
     const use = async (diskBytes: number) => {
@@ -485,7 +495,9 @@ export async function checkpointComputerWorkspace(
     for (const folder of excluded ?? []) {
       await rm(path.join(staging.path, folder), { recursive: true, force: true });
     }
-    const revision = await home.commit(homeKey, staging.path, context);
+    const revision = await home.commit(homeKey, staging.path, context, {
+      saveLimits: effectiveSaveLimits,
+    });
     if (
       home instanceof RemoteDiskAgentHomeStore &&
       sandboxKindCapabilities(computer.kind).serverHomeMount === "always"
@@ -519,7 +531,13 @@ const TEAM_HOME_SAVE_INTERVAL_MS = 30 * 60_000;
 /** Remote exports quiesce browsers, so a run must not checkpoint while peers are driving them. */
 export async function checkpointRunComputerWorkspace(
   deps: { home: AgentHomeStore; sandbox: SandboxProvider; prisma: PrismaClient },
-  computerRecord: { id: string; homeKey: string; scope: string; spaceId: string },
+  computerRecord: {
+    id: string;
+    homeKey: string;
+    scope: string;
+    spaceId: string;
+    diskLimitBytes?: bigint | null;
+  },
   computer: ComputerRef,
   context: AdapterContext,
   /** Saves only while no person has the screen, and lets nobody take it until the save ends. */
@@ -621,7 +639,13 @@ export async function checkpointRunComputerWorkspace(
 
 export async function checkpointAndRecordComputerWorkspace(
   deps: { home: AgentHomeStore; sandbox: SandboxProvider; prisma: PrismaClient },
-  computerRecord: { id: string; homeKey: string; scope: string; spaceId: string },
+  computerRecord: {
+    id: string;
+    homeKey: string;
+    scope: string;
+    spaceId: string;
+    diskLimitBytes?: bigint | null;
+  },
   computer: ComputerRef,
   context: AdapterContext,
 ): Promise<string | undefined> {
@@ -649,7 +673,13 @@ export async function checkpointAndRecordComputerWorkspace(
  */
 export async function checkpointAndStopComputer(
   deps: { home: AgentHomeStore; sandbox: SandboxProvider; prisma: PrismaClient },
-  computerRecord: { id: string; homeKey: string; scope: string; spaceId: string },
+  computerRecord: {
+    id: string;
+    homeKey: string;
+    scope: string;
+    spaceId: string;
+    diskLimitBytes?: bigint | null;
+  },
   computer: ComputerRef,
   context: AdapterContext,
   onStop?: () => void,

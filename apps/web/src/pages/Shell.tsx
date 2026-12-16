@@ -1024,6 +1024,9 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         onOverlays={setPanelOverlays}
         computerOpen={computerOpen}
         computerStatus={computerState.computer}
+        onExpandDisk={
+          active && !multiviewOpen ? () => computerControls.openExpandStorage(active) : undefined
+        }
         vpn={vpn}
         computerUsage={
           active ? (

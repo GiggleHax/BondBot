@@ -1754,6 +1754,7 @@ export async function replaceComputer(
         autoRecoveredAt: null,
         diskUsedBytes: null,
         diskFreeBytes: null,
+        homeUsedBytes: null,
         diskDismissedPercent: null,
         updatedAt: claimStamp,
       },
