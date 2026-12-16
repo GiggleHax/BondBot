@@ -2,10 +2,11 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, open, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { bestEffort } from "@rakazo/logging";
 import { dialog } from "electron";
 import { desktop } from "./desktop-state.js";
-import { handleIpc } from "./ipc/ipc.js";
+import { handleIpc, sentFrom } from "./ipc/ipc.js";
 
 const DEFAULT_ALLOWED_COMMANDS = [
   "git",
@@ -176,19 +177,34 @@ function defaultExecCommand(input: {
       resolve(result);
     };
 
-    const killChild = () => {
+    const killProcessTree = (signal: NodeJS.Signals) => {
       try {
-        child.kill("SIGTERM");
+        if (process.platform === "win32" && child.pid) {
+          spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+            stdio: "ignore",
+            windowsHide: true,
+          }).unref();
+          return;
+        }
+        if (child.pid) {
+          try {
+            process.kill(-child.pid, signal);
+            return;
+          } catch {
+            // Fall through to direct kill when not a process group leader.
+          }
+        }
+        child.kill(signal);
       } catch {
         // Process already exited.
       }
+    };
+
+    const killChild = () => {
+      killProcessTree("SIGTERM");
       if (!forceKillTimer) {
         forceKillTimer = setTimeout(() => {
-          try {
-            child.kill("SIGKILL");
-          } catch {
-            // Process already exited.
-          }
+          killProcessTree("SIGKILL");
         }, 3_000);
         forceKillTimer.unref?.();
       }
@@ -206,15 +222,26 @@ function defaultExecCommand(input: {
       killChild();
     }, input.timeoutMs);
 
+    const stdoutDecoder = new StringDecoder("utf8");
+    const stderrDecoder = new StringDecoder("utf8");
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+
     child.stdout.on("data", (chunk: Buffer) => {
-      if (stdout.length < MAX_COMMAND_OUTPUT_BYTES) {
-        stdout += chunk.toString("utf8").slice(0, MAX_COMMAND_OUTPUT_BYTES - stdout.length);
+      if (stdoutBytes < MAX_COMMAND_OUTPUT_BYTES) {
+        const remaining = MAX_COMMAND_OUTPUT_BYTES - stdoutBytes;
+        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+        stdoutBytes += slice.length;
+        stdout += stdoutDecoder.write(slice);
       }
     });
 
     child.stderr.on("data", (chunk: Buffer) => {
-      if (stderr.length < MAX_COMMAND_OUTPUT_BYTES) {
-        stderr += chunk.toString("utf8").slice(0, MAX_COMMAND_OUTPUT_BYTES - stderr.length);
+      if (stderrBytes < MAX_COMMAND_OUTPUT_BYTES) {
+        const remaining = MAX_COMMAND_OUTPUT_BYTES - stderrBytes;
+        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+        stderrBytes += slice.length;
+        stderr += stderrDecoder.write(slice);
       }
     });
 
@@ -329,6 +356,7 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
 
   async function enable(): Promise<HostBridgeStatus> {
     if (enabled) return status();
+    const epoch = revokeEpoch;
     const decision = await deps.confirm({
       title: "Enable Local Host Bridge",
       message: "Allow BondBot to request access to local workspace paths and allowlisted commands?",
@@ -336,8 +364,13 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
         "Off by default. You will still approve specific workspace folders and commands, and you can revoke access at any time.",
       allowSession: false,
     });
-    if (decision === "deny") {
-      recordAudit("bridge.enable", "host-bridge", "denied");
+    if (decision === "deny" || revokeEpoch !== epoch) {
+      recordAudit(
+        "bridge.enable",
+        "host-bridge",
+        "denied",
+        revokeEpoch !== epoch ? "Access revoked during confirmation." : undefined,
+      );
       return status();
     }
     enabled = true;
@@ -539,7 +572,18 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
       typeof req.timeoutMs === "number" && Number.isFinite(req.timeoutMs)
         ? Math.min(Math.max(1_000, Math.round(req.timeoutMs)), MAX_COMMAND_TIMEOUT_MS)
         : DEFAULT_COMMAND_TIMEOUT_MS;
-    const displayCommand = [command, ...args].join(" ");
+    const rawDisplayCommand = [command, ...args].join(" ");
+    // Strip ASCII control characters and Unicode BiDi overrides so native prompts cannot be spoofed.
+    const sanitizedCommand = rawDisplayCommand.replace(
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: strip control and BiDi spoofing characters before showing in native dialog
+      /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069\u200E\u200F]/g,
+      " ",
+    );
+    const MAX_PROMPT_COMMAND_CHARS = 400;
+    const displayCommand =
+      sanitizedCommand.length > MAX_PROMPT_COMMAND_CHARS
+        ? `${sanitizedCommand.slice(0, MAX_PROMPT_COMMAND_CHARS)}… (${sanitizedCommand.length} chars total)`
+        : sanitizedCommand;
     const approved = await requireApproval(`cmd:${command}:${cwd}:${JSON.stringify(args)}`, {
       title: "Run Local Host Command",
       message: `Allow BondBot to run:\n${displayCommand}`,
@@ -642,16 +686,32 @@ export function registerHostBridgeIpc(userDataDir: string) {
   });
 
   handleIpc("desktop.hostBridge.status", () => bridge.status());
-  handleIpc("desktop.hostBridge.enable", () => bridge.enable());
+  handleIpc("desktop.hostBridge.enable", async (event) => {
+    const result = await bridge.enable();
+    if (!sentFrom("app", event)) return bridge.revoke();
+    return result;
+  });
   handleIpc("desktop.hostBridge.revoke", () => bridge.revoke());
-  handleIpc("desktop.hostBridge.authorizePath", (_event, targetPath) =>
-    bridge.authorizePath(targetPath),
-  );
+  handleIpc("desktop.hostBridge.authorizePath", async (event, targetPath) => {
+    const result = await bridge.authorizePath(targetPath);
+    if (!sentFrom("app", event)) {
+      bridge.revoke();
+      return { ok: false, error: "Host bridge window changed during confirmation." };
+    }
+    return result;
+  });
   handleIpc("desktop.hostBridge.listDirectory", (_event, targetPath) =>
     bridge.listDirectory(targetPath),
   );
   handleIpc("desktop.hostBridge.readFile", (_event, targetPath) => bridge.readFile(targetPath));
-  handleIpc("desktop.hostBridge.runCommand", (_event, request) => bridge.runCommand(request));
+  handleIpc("desktop.hostBridge.runCommand", async (event, request) => {
+    const result = await bridge.runCommand(request);
+    if (!sentFrom("app", event)) {
+      bridge.revoke();
+      return { ok: false, error: "Host bridge window changed during confirmation." };
+    }
+    return result;
+  });
   handleIpc("desktop.hostBridge.auditLog", () => bridge.auditLog());
 
   return bridge;

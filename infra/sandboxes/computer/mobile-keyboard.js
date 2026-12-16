@@ -78,7 +78,8 @@ function createViewZoom(surface, { onZoomChange } = {}) {
     };
   };
   const apply = () => {
-    const { width, height } = box();
+    const width = surface.clientWidth;
+    const height = surface.clientHeight;
     if (zoom <= 1.02) {
       zoom = 1;
       panX = 0;
@@ -124,7 +125,7 @@ function createViewZoom(surface, { onZoomChange } = {}) {
     },
     // Pan so a client point stays in view; returns the point moved with the content.
     follow(x, y, bounds) {
-      if (zoom === 1) return { x, y };
+      if (zoom === 1) return { x, y, panned: false };
       const { left, top, width, height } = box();
       const before = { x: panX, y: panY };
       const overflow = (value, start, size) =>
@@ -133,10 +134,14 @@ function createViewZoom(surface, { onZoomChange } = {}) {
       const visibleTop = Math.max(top, bounds.top);
       const visibleRight = Math.min(left + width, bounds.right);
       const visibleBottom = Math.min(top + height, bounds.bottom);
-      panX -= overflow(x, visibleLeft, visibleRight - visibleLeft);
-      panY -= overflow(y, visibleTop, visibleBottom - visibleTop);
+      const dx = overflow(x, visibleLeft, visibleRight - visibleLeft);
+      const dy = overflow(y, visibleTop, visibleBottom - visibleTop);
+      if (dx === 0 && dy === 0) return { x, y, panned: false };
+      panX -= dx;
+      panY -= dy;
       apply();
-      return { x: x + panX - before.x, y: y + panY - before.y };
+      const panned = panX !== before.x || panY !== before.y;
+      return { x: x + panX - before.x, y: y + panY - before.y, panned };
     },
     // noVNC maps a client point with the canvas's on-screen box but its own unzoomed scale.
     toCanvas(x, y, bounds) {
@@ -219,16 +224,14 @@ export function attachMobileTrackpad(
   const view = createViewZoom(surface, { onZoomChange: updateZoomReset });
 
   const canvas = () => surface.querySelector("canvas");
-  const clampToCanvas = (x, y) => {
-    const bounds = canvas()?.getBoundingClientRect();
+  const clampToCanvas = (x, y, bounds = canvas()?.getBoundingClientRect()) => {
     if (!bounds) return null;
     return {
       x: Math.max(bounds.left, Math.min(bounds.right - 1, x)),
       y: Math.max(bounds.top, Math.min(bounds.bottom - 1, y)),
     };
   };
-  const clampToVisibleCanvas = (x, y) => {
-    const bounds = canvas()?.getBoundingClientRect();
+  const clampToVisibleCanvas = (x, y, bounds = canvas()?.getBoundingClientRect()) => {
     if (!bounds) return null;
     const viewRect = surface.clientWidth > 0 && surface.clientHeight > 0 ? view.bounds() : null;
     const minX = viewRect ? Math.max(bounds.left, viewRect.left) : bounds.left;
@@ -239,14 +242,13 @@ export function attachMobileTrackpad(
     const maxY = viewRect
       ? Math.min(bounds.bottom - 1, viewRect.top + viewRect.height - 1)
       : bounds.bottom - 1;
-    if (minX > maxX || minY > maxY) return clampToCanvas(x, y);
+    if (minX > maxX || minY > maxY) return clampToCanvas(x, y, bounds);
     return {
       x: Math.max(minX, Math.min(maxX, x)),
       y: Math.max(minY, Math.min(maxY, y)),
     };
   };
-  const cursorOffset = () => {
-    const bounds = canvas()?.getBoundingClientRect();
+  const cursorOffset = (bounds = canvas()?.getBoundingClientRect()) => {
     if (!bounds || cursorX == null || cursorY == null) return null;
     const z = view.getZoom();
     return { x: (cursorX - bounds.left) / z, y: (cursorY - bounds.top) / z };
@@ -258,15 +260,14 @@ export function attachMobileTrackpad(
     const overlay = documentTarget.getElementById?.("noVNC_mouse_capture_elem");
     return overlay && overlay.style?.display !== "none" ? overlay : null;
   };
-  const canvasPoint = () => {
-    const bounds = canvas()?.getBoundingClientRect();
+  const canvasPoint = (bounds = canvas()?.getBoundingClientRect()) => {
     if (!bounds || cursorX == null || cursorY == null) return null;
     return view.toCanvas(cursorX, cursorY, bounds);
   };
   const isButtonHeld = () => dragging || dragLocked;
-  const mouse = (type, buttonNumber = 0) => {
+  const mouse = (type, buttonNumber = 0, bounds) => {
     const target = (type === "mouseup" && captureOverlay()) || canvas();
-    const point = canvasPoint();
+    const point = canvasPoint(bounds);
     if (!target || !point) return;
     const buttons =
       type === "mousedown"
@@ -348,7 +349,7 @@ export function attachMobileTrackpad(
     }
   };
   // noVNC turns every 50px of wheel delta into one scroll step at the pointer.
-  const wheel = (deltaY) => {
+  const wheel = (deltaY, deltaX = 0) => {
     const target = canvas();
     const point = canvasPoint();
     if (!target || !point) return;
@@ -358,6 +359,7 @@ export function attachMobileTrackpad(
         cancelable: true,
         clientX: point.x,
         clientY: point.y,
+        deltaX,
         deltaY,
         deltaMode: 0,
       }),
@@ -381,19 +383,20 @@ export function attachMobileTrackpad(
   const positionCursor = (deltaX = 0, deltaY = 0, dtMs = 16) => {
     const target = canvas();
     if (!target) return;
-    const bounds = target.getBoundingClientRect();
+    let bounds = target.getBoundingClientRect();
     if (bounds.width <= 0 || bounds.height <= 0) return;
     cursorX ??= bounds.left + bounds.width / 2;
     cursorY ??= bounds.top + bounds.height / 2;
     const scaled = scaleDelta(deltaX, deltaY, dtMs);
     const shown = view.follow(cursorX + scaled.x, cursorY + scaled.y, bounds);
-    const next = clampToCanvas(shown.x, shown.y);
+    if (shown.panned) bounds = target.getBoundingClientRect();
+    const next = clampToCanvas(shown.x, shown.y, bounds);
     if (!next) return;
     cursorX = next.x;
     cursorY = next.y;
-    previousBounds = target.getBoundingClientRect();
+    previousBounds = bounds;
     showPointer();
-    mouse("mousemove");
+    mouse("mousemove", 0, bounds);
   };
   const setEnabled = (next) => {
     if (!next) {
@@ -484,12 +487,12 @@ export function attachMobileTrackpad(
           clientY,
         }));
         twoFingerMode = null;
-        twoFingerStartDist = touchDistance(touches);
+        twoFingerStartDist = Math.max(20, touchDistance(touches));
         twoFingerStartZoom = view.getZoom();
         twoFingerStartMid = averagePoint(touches);
       } else if (touches.length === 2) {
         // Re-baseline pinch when a lifted second finger returns so zoom never snaps.
-        twoFingerStartDist = touchDistance(touches);
+        twoFingerStartDist = Math.max(20, touchDistance(touches));
         twoFingerStartZoom = view.getZoom();
         twoFingerStartMid = averagePoint(touches);
       }
@@ -565,24 +568,24 @@ export function attachMobileTrackpad(
       }
       if (twoFingerMode === "pinch" && twoFingerStartDist > 0) {
         const offset = cursorOffset();
-        const nextZoom = twoFingerStartZoom * (dist / Math.max(20, twoFingerStartDist));
+        const nextZoom = twoFingerStartZoom * (dist / twoFingerStartDist);
         view.setZoom(nextZoom, mid.x, mid.y, mid.x - twoFingerMid.x, mid.y - twoFingerMid.y);
         const bounds = canvas()?.getBoundingClientRect();
         if (offset && bounds) {
           const z = view.getZoom();
           const projectedX = bounds.left + offset.x * z;
           const projectedY = bounds.top + offset.y * z;
-          const next = clampToVisibleCanvas(projectedX, projectedY);
+          const next = clampToVisibleCanvas(projectedX, projectedY, bounds);
           if (next) {
             cursorX = next.x;
             cursorY = next.y;
             previousBounds = bounds;
             showPointer();
-            if (next.x !== projectedX || next.y !== projectedY) mouse("mousemove");
+            if (next.x !== projectedX || next.y !== projectedY) mouse("mousemove", 0, bounds);
           }
         }
-      } else if (scrolled) {
-        wheel(scrollY - mid.y);
+      } else if (twoFingerMode === "scroll") {
+        wheel(scrollY - mid.y, twoFingerMid.x - mid.x);
       }
       twoFingerMid = mid;
       scrollY = mid.y;

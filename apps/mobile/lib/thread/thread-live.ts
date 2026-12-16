@@ -184,7 +184,9 @@ export function useThreadLiveSubscription({
     showSavedThread(abort.signal);
     void (async () => {
       // Pending search jumps load the around-page separately; avoid replacing it with latest.
-      const resuming = liveCursor.current !== null;
+      // Only resume from cursor when a prior snapshot actually loaded; a failed initial refresh leaves cursor at -1.
+      const resuming =
+        liveCursor.current !== null && liveCursor.current >= 0 && snapRef.current !== null;
       const next = resuming
         ? null
         : messageId

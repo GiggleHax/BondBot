@@ -1,5 +1,5 @@
 import type { DesktopMenuCommand, DesktopSetup, DesktopUpdateState } from "@rakazo/contracts";
-import { app, BrowserWindow, dialog, Menu, powerMonitor } from "electron";
+import { app, dialog, Menu, powerMonitor } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
 import {
@@ -102,11 +102,17 @@ export function installUpdateWhenAway() {
   let tried: string | null = null;
   setInterval(() => {
     const state = desktop.desktopUpdater.state();
-    if (state.phase !== "ready" || desktop.quitting || tried === state.availableVersion) return;
-    const onScreen = BrowserWindow.getAllWindows().some(
-      (win) => !win.isDestroyed() && win.isVisible() && !win.isMinimized(),
-    );
-    if (onScreen && powerMonitor.getSystemIdleTime() < AWAY_SECONDS) return;
+    if (
+      state.phase !== "ready" ||
+      desktop.quitting ||
+      isSetupSaveInProgress() ||
+      tried === state.availableVersion
+    ) {
+      return;
+    }
+    // Require actual system idle even when windows are minimized/hidden so we never steal focus
+    // and pop BondBot over another app while the person is actively working.
+    if (powerMonitor.getSystemIdleTime() < AWAY_SECONDS) return;
     tried = state.availableVersion;
     void installUpdate({ silent: true });
   }, 60_000).unref();

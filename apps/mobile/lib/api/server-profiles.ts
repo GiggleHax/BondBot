@@ -4,7 +4,7 @@ import type { EndpointResult } from "./endpoint";
 import { defaultApiBase, displaySavedServer, normalizeApiBase } from "./endpoint";
 import { savedServers } from "./saved-servers";
 import { serverHeaders } from "./server-headers";
-import { loadServerSession } from "./server-sessions";
+import { loadServerSession, parkedAccounts } from "./server-sessions";
 import { loadSessionToken } from "./session";
 
 export type ServerProfile = {
@@ -60,10 +60,22 @@ export async function loadServerProfiles(): Promise<ServerProfile[]> {
     others.push({ apiBase: defaultBase, headers: {} });
   }
 
+  const accountsByServer = new Map<string, string[]>();
+  for (const account of parkedAccounts()) {
+    const userIds = accountsByServer.get(account.apiBase) ?? [];
+    userIds.push(account.userId);
+    accountsByServer.set(account.apiBase, userIds);
+  }
+
   const sessionChecks = await Promise.all(
     others.map(async (entry) => {
       const parked = await loadServerSession(entry.apiBase);
-      return Boolean(parked.ok && parked.value?.token);
+      if (parked.ok && parked.value?.token) return true;
+      for (const userId of accountsByServer.get(entry.apiBase) ?? []) {
+        const accountSession = await loadServerSession(entry.apiBase, userId);
+        if (accountSession.ok && accountSession.value?.token) return true;
+      }
+      return false;
     }),
   );
 

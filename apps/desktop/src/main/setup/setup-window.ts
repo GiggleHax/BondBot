@@ -235,19 +235,27 @@ export function registerSetupIpc({
     const current = desktop.currentSetup;
     const win = desktop.mainWindow;
     const busy = () => desktop.quitting || setupSaveInProgress || appOpener.busy();
-    if (typeof url !== "string" || !current || !win || busy() || confirmingRemoval) {
+    if (
+      typeof url !== "string" ||
+      !current ||
+      !win ||
+      win.isDestroyed() ||
+      busy() ||
+      confirmingRemoval
+    ) {
       return { ok: false };
     }
+    const normalizedUrl = normalizeServerUrl(url) ?? url;
     const key = (server: DesktopSetup) => normalizeServerUrl(server.serverUrl) ?? server.serverUrl;
-    const saved = desktop.savedServers.find((entry) => key(entry) === url);
-    if (!saved || key(current) === url) return { ok: false };
+    const saved = desktop.savedServers.find((entry) => key(entry) === normalizedUrl);
+    if (!saved || key(current) === normalizedUrl) return { ok: false };
 
     confirmingRemoval = true;
     try {
       const { response } = await dialog.showMessageBox(win, {
         type: "warning",
         message: t("Remove from this device?"),
-        detail: url,
+        detail: normalizedUrl,
         buttons: [t("Cancel"), t("Remove")],
         defaultId: 0,
         cancelId: 0,
@@ -262,13 +270,13 @@ export function registerSetupIpc({
           userDataDir,
           current,
           desktop.savedServers,
-          url,
+          normalizedUrl,
           persistentDir,
         );
         if (remaining === null) return { ok: false };
         desktop.savedServers = remaining;
-        const warm = desktop.warmServerWindows.get(url);
-        desktop.warmServerWindows.delete(url);
+        const warm = desktop.warmServerWindows.get(normalizedUrl);
+        desktop.warmServerWindows.delete(normalizedUrl);
         if (warm && warm !== desktop.mainWindow && !warm.isDestroyed()) warm.destroy();
         onServersChanged?.();
         return { ok: true };

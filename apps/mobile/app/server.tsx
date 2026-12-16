@@ -54,6 +54,7 @@ export default function ServerScreen() {
   const colorScheme = useResolvedAppearance();
   const active = useRef(true);
   const saving = useRef(false);
+  const headersDirty = useRef(false);
   const removing = useRef(new Set<string>());
 
   useEffect(() => {
@@ -82,7 +83,10 @@ export default function ServerScreen() {
   }
 
   const parsedDraft = normalizeApiBase(draft, { upgradePublicHttp: true });
-  const warning = parsedDraft.ok ? apiBaseWarning(parsedDraft.url) : null;
+  const rawDraft = draft.trim();
+  const warning = rawDraft
+    ? apiBaseWarning(/^[a-z][a-z0-9+.-]*:\/\//i.test(rawDraft) ? rawDraft : `https://${rawDraft}`)
+    : null;
 
   // A saved server brings the headers it was set up with; typing an address uses the rows.
   async function save(target?: SavedServer) {
@@ -146,7 +150,8 @@ export default function ServerScreen() {
   function handleDraftChange(value: string) {
     setDraft(value);
     setError(null);
-    // Keep edits only within the same origin. A new destination starts with its own headers.
+    // Keep user-edited headers intact while fixing a URL typo; otherwise load saved headers for the origin.
+    if (headersDirty.current) return;
     const next = normalizeApiBase(value, { upgradePublicHttp: true });
     if (next.ok && parsedDraft.ok && next.url === parsedDraft.url) return;
     const remembered = next.ok ? savedHeadersForOrigin(next.url) : {};
@@ -155,12 +160,14 @@ export default function ServerScreen() {
 
   function profileDetail(profile: ServerProfile): string {
     const parts: string[] = [];
-    if (profile.isCurrent) parts.push("Connected");
-    if (profile.hasSavedSession) parts.push("Signed in");
-    else parts.push("Sign-in required");
+    if (profile.isCurrent) parts.push(t`Connected`);
+    if (profile.hasSavedSession) parts.push(t`Signed in`);
+    else parts.push(t`Sign-in required`);
     const headerCount = Object.keys(profile.headers).length;
-    if (headerCount > 0) {
-      parts.push(`${headerCount} ${headerCount === 1 ? "header" : "headers"} saved`);
+    if (headerCount === 1) {
+      parts.push(t`1 header saved`);
+    } else if (headerCount > 1) {
+      parts.push(t`${headerCount} headers saved`);
     }
     return parts.join(", ");
   }
@@ -240,6 +247,7 @@ export default function ServerScreen() {
           <HeaderRowsEditor
             rows={headerRows}
             onChange={(rows) => {
+              headersDirty.current = rows.length > 0;
               setHeaderRows(rows);
               setError(null);
             }}
@@ -262,63 +270,65 @@ export default function ServerScreen() {
               />
             </SettingsGroup>
             {activeProfile ? (
-              <SettingsGroup label="Active server">
+              <SettingsGroup label={t`Active server`}>
                 <SettingsRow
                   title={activeProfile.displayName}
                   detail={profileDetail(activeProfile)}
-                  value={activeProfile.isDefault ? "Default" : "Active"}
+                  value={activeProfile.isDefault ? t`Default` : t`Active`}
                 />
               </SettingsGroup>
             ) : null}
-            <SettingsGroup
-              label="Quick switch servers"
-              footer="Sessions and custom headers are saved per server origin so switching back keeps you signed in."
-            >
-              {switchableProfiles.map((entry) =>
-                entry.isDefault ? (
-                  <SettingsRow
-                    key={entry.apiBase}
-                    accessibilityRole="button"
-                    title={entry.displayName}
-                    detail={profileDetail(entry)}
-                    value="Default"
-                    disabled={pending}
-                    dimmed={pending}
-                    onPress={() => void save({ apiBase: entry.apiBase, headers: entry.headers })}
-                  />
-                ) : (
-                  <LongPressMenu
-                    key={entry.apiBase}
-                    colorScheme={colorScheme}
-                    title={displaySavedServer(entry.apiBase)}
-                    actions={[
-                      {
-                        id: "remove",
-                        title: t`Remove`,
-                        image: "trash",
-                        attributes: { destructive: true },
-                      },
-                    ]}
-                    onPressAction={() => void forget(entry.apiBase)}
-                  >
-                    {(onLongPress) => (
-                      <SettingsRow
-                        accessibilityRole="button"
-                        title={entry.displayName}
-                        detail={profileDetail(entry)}
-                        value={entry.hasSavedSession ? "Switch" : undefined}
-                        disabled={pending}
-                        dimmed={pending}
-                        onPress={() =>
-                          void save({ apiBase: entry.apiBase, headers: entry.headers })
-                        }
-                        onLongPress={onLongPress}
-                      />
-                    )}
-                  </LongPressMenu>
-                ),
-              )}
-            </SettingsGroup>
+            {switchableProfiles.length > 0 ? (
+              <SettingsGroup
+                label={t`Quick switch servers`}
+                footer={t`Sessions and custom headers are saved per server origin so switching back keeps you signed in.`}
+              >
+                {switchableProfiles.map((entry) =>
+                  entry.isDefault ? (
+                    <SettingsRow
+                      key={entry.apiBase}
+                      accessibilityRole="button"
+                      title={entry.displayName}
+                      detail={profileDetail(entry)}
+                      value={t`Default`}
+                      disabled={pending}
+                      dimmed={pending}
+                      onPress={() => void save({ apiBase: entry.apiBase, headers: entry.headers })}
+                    />
+                  ) : (
+                    <LongPressMenu
+                      key={entry.apiBase}
+                      colorScheme={colorScheme}
+                      title={displaySavedServer(entry.apiBase)}
+                      actions={[
+                        {
+                          id: "remove",
+                          title: t`Remove`,
+                          image: "trash",
+                          attributes: { destructive: true },
+                        },
+                      ]}
+                      onPressAction={() => void forget(entry.apiBase)}
+                    >
+                      {(onLongPress) => (
+                        <SettingsRow
+                          accessibilityRole="button"
+                          title={entry.displayName}
+                          detail={profileDetail(entry)}
+                          value={entry.hasSavedSession ? t`Switch` : undefined}
+                          disabled={pending}
+                          dimmed={pending}
+                          onPress={() =>
+                            void save({ apiBase: entry.apiBase, headers: entry.headers })
+                          }
+                          onLongPress={onLongPress}
+                        />
+                      )}
+                    </LongPressMenu>
+                  ),
+                )}
+              </SettingsGroup>
+            ) : null}
           </View>
           {usesCustomApiBase(current) || draft.trim() !== current ? (
             <NativeActionButton

@@ -276,17 +276,39 @@ function activateDesktopMonitoring(url: string | undefined, targetSession?: Sess
     disableDesktopMonitoring();
     return;
   }
-  const fetchMonitoringConfig = () =>
-    targetSession.fetch(new URL("/api/monitoring/config", url).href, {
+  const fetchMonitoringConfig = () => {
+    const endpoint = new URL("/api/monitoring/config", url).href;
+    const headers = serverHeadersFor(endpoint, desktop.currentSetup);
+    return targetSession.fetch(endpoint, {
+      ...(Object.keys(headers).length > 0 ? { headers } : {}),
       signal: AbortSignal.timeout(8_000),
     });
-  const refreshMonitoringUser = () => {
-    if (monitoringSession === targetSession && monitoringTargetUrl === url)
-      void refreshDesktopMonitoringUser(fetchMonitoringConfig);
+  };
+  let cookieRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+  const targetHost = (() => {
+    try {
+      return new URL(url).hostname.toLowerCase();
+    } catch {
+      return "";
+    }
+  })();
+  const refreshMonitoringUser = (_event: Electron.Event, cookie: Electron.Cookie) => {
+    if (monitoringSession !== targetSession || monitoringTargetUrl !== url) return;
+    const domain = cookie.domain?.replace(/^\./, "").toLowerCase() ?? "";
+    if (targetHost && domain && targetHost !== domain && !targetHost.endsWith(`.${domain}`)) return;
+    if (cookieRefreshTimer) clearTimeout(cookieRefreshTimer);
+    cookieRefreshTimer = setTimeout(() => {
+      cookieRefreshTimer = undefined;
+      if (monitoringSession === targetSession && monitoringTargetUrl === url)
+        void refreshDesktopMonitoringUser(fetchMonitoringConfig);
+    }, 500);
+    cookieRefreshTimer.unref?.();
   };
   targetSession.cookies.on("changed", refreshMonitoringUser);
-  stopMonitoringSession = () =>
+  stopMonitoringSession = () => {
+    if (cookieRefreshTimer) clearTimeout(cookieRefreshTimer);
     targetSession.cookies.removeListener("changed", refreshMonitoringUser);
+  };
   void configureDesktopMonitoring(fetchMonitoringConfig, {
     version: app.getVersion(),
     base: url,
@@ -952,17 +974,17 @@ app.on("quit", (_event, exitCode) => {
 });
 app.on("before-quit", (event) => {
   desktop.quitting = true;
-  // A stop from a server switch must settle before the updater can take over the quit.
+  // Stop any left-behind server switch and the native stack before the updater takes over the quit.
   const waiting =
     leftBehindStopSettled() ??
-    desktop.desktopUpdater?.installBeforeQuit() ??
     (desktop.localStack instanceof NativeStackController
       ? desktop.localStack.stopBeforeQuit()
-      : null);
+      : null) ??
+    desktop.desktopUpdater?.installBeforeQuit();
   if (waiting) {
     event.preventDefault();
     for (const window of BrowserWindow.getAllWindows()) window.hide();
-    void waiting.then(() => app.quit());
+    void bestEffort("settle before-quit wait", waiting).finally(() => app.quit());
     return;
   }
   clearTimeout(desktop.warmWindowTimer);

@@ -107,7 +107,14 @@ async function captureWindowSnapshot(win: BrowserWindow | null): Promise<string 
         }),
       ]);
       if (image === null || image.isEmpty()) return null;
-      return `data:image/jpeg;base64,${image.toJPEG(86).toString("base64")}`;
+      // Downscale HiDPI captures to 1x logical window dimensions so JPEG encoding doesn't stall main.
+      const logicalWidth = win.getContentSize()[0] ?? 0;
+      const size = image.getSize();
+      const encoded =
+        logicalWidth > 0 && size.width > logicalWidth
+          ? image.resize({ width: logicalWidth, quality: "good" })
+          : image;
+      return `data:image/jpeg;base64,${encoded.toJPEG(80).toString("base64")}`;
     } finally {
       if (timeoutId !== undefined) clearTimeout(timeoutId);
     }

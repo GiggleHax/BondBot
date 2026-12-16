@@ -208,10 +208,12 @@ async function readParkedAccounts(): Promise<void> {
     parked = parseParkedAccounts(await SecureStore.getItemAsync(PARKED_ACCOUNTS_KEY));
     readable = true;
     // Only a server with a parked account hides its row, so only those are checked.
-    for (const apiBase of new Set(parked.map((entry) => entry.apiBase))) {
-      const kept = await loadServerSession(apiBase);
-      if (kept.ok && kept.value) perServer.add(apiBase);
-    }
+    await Promise.all(
+      [...new Set(parked.map((entry) => entry.apiBase))].map(async (apiBase) => {
+        const kept = await loadServerSession(apiBase);
+        if (kept.ok && kept.value) perServer.add(apiBase);
+      }),
+    );
   } catch {
     // Nothing is listed, and nothing is written over what could not be read.
     readable = false;

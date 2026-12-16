@@ -187,9 +187,14 @@ export async function startWaitSound(): Promise<void> {
 
 function endFade(): void {
   if (!fade) return;
-  clearInterval(fade.timer);
-  fade.player.release();
+  const active = fade;
   fade = null;
+  clearInterval(active.timer);
+  try {
+    active.player.release();
+  } catch {
+    // Native player may already be released on call teardown.
+  }
 }
 
 /** Fade out the playing unit; the queued one stays loaded for the next turn. */
@@ -202,9 +207,13 @@ export function stopWaitSound(): void {
   endFade();
   let step = 0;
   const timer = setInterval(() => {
-    step += 1;
-    player.volume = Math.max(0, 1 - step / WAIT_FADE_STEPS);
-    if (step >= WAIT_FADE_STEPS) endFade();
+    try {
+      step += 1;
+      player.volume = Math.max(0, 1 - step / WAIT_FADE_STEPS);
+      if (step >= WAIT_FADE_STEPS) endFade();
+    } catch {
+      endFade();
+    }
   }, WAIT_FADE_MS / WAIT_FADE_STEPS);
   fade = { timer, player };
 }

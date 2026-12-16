@@ -117,6 +117,12 @@ function legacyDefaultSessionFlag(partition: string) {
     `legacy-default-${partition.replace(/[^a-zA-Z0-9_-]/g, "_")}.flag`,
   );
 }
+function isolatedSessionFlag(partition: string) {
+  return path.join(
+    app.getPath("userData"),
+    `isolated-partition-${partition.replace(/[^a-zA-Z0-9_-]/g, "_")}.flag`,
+  );
+}
 /**
  * Prefer the default session when that origin already has cookies or site
  * storage there, so upgrades keep localStorage/IndexedDB. Fresh origins get
@@ -129,6 +135,9 @@ export async function resolveSessionForTarget(targetUrl: string) {
   }
   if (existsSync(legacyDefaultSessionFlag(partition))) {
     return { partition: null, value: session.defaultSession };
+  }
+  if (existsSync(isolatedSessionFlag(partition))) {
+    return { partition, value: session.fromPartition(partition) };
   }
   const origin = safeOrigin(targetUrl);
   if (origin !== null) {
@@ -164,6 +173,14 @@ export async function resolveSessionForTarget(targetUrl: string) {
         }
         return { partition: null, value: session.defaultSession };
       }
+      if (originData === "absent") {
+        // Persist the verified negative probe result so subsequent cold starts skip spawning a hidden window.
+        try {
+          await writeFile(isolatedSessionFlag(partition), new Date().toISOString(), "utf8");
+        } catch {
+          // Flag is best-effort; still use the isolated partition this launch.
+        }
+      }
     }
   }
   return { partition, value: session.fromPartition(partition) };
@@ -192,7 +209,7 @@ function defaultSessionProfileExists() {
  */
 async function defaultSessionHasOriginData(
   origin: string,
-): Promise<"present" | "absent" | "unknown"> {
+): Promise<"present" | "absent" | "refused" | "unknown"> {
   const probe = new BrowserWindow({
     show: false,
     width: 1,
@@ -233,7 +250,7 @@ async function defaultSessionHasOriginData(
     );
     return hasData === true ? "present" : "absent";
   } catch {
-    return deadline.signal.aborted || probe.isDestroyed() ? "unknown" : "absent";
+    return deadline.signal.aborted || probe.isDestroyed() ? "unknown" : "refused";
   } finally {
     deadline.dispose();
     if (!probe.isDestroyed()) {
@@ -518,7 +535,7 @@ export function createWindow(url: string, partition: string | null, options?: { 
     }
   });
   win.once("closed", () => {
-    clearTimeout(desktop.warmWindowTimer);
+    if (desktop.mainWindow === win) clearTimeout(desktop.warmWindowTimer);
     for (const [key, warm] of desktop.warmServerWindows) {
       if (warm === win) desktop.warmServerWindows.delete(key);
     }

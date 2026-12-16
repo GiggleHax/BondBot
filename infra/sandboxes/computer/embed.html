@@ -270,10 +270,12 @@
       if (!rfb.viewOnly) attachHostClipboardPaste(rfb);
       if (!rfb.viewOnly && (isTouchBrowser() || window.__rakazoNativeKeys)) {
         const keyboardInput = document.getElementById("mobile-keyboard-input");
-        attachMobilePaste(rfb, {
-          button: document.getElementById("mobile-paste"),
-          fallbackFocus: keyboardInput,
-        });
+        if (!window.__rakazoNativeKeys) {
+          attachMobilePaste(rfb, {
+            button: document.getElementById("mobile-paste"),
+            fallbackFocus: keyboardInput,
+          });
+        }
         attachMobileKeyboard(rfb, {
           button: document.getElementById("mobile-keyboard"),
           input: keyboardInput,
@@ -284,10 +286,16 @@
           pasteText: (text) => pasteHostText(rfb, text),
         });
         const mobileChrome = document.getElementById("mobile-chrome");
+        const mobileControls = document.getElementById("mobile-controls");
         const extrasToggle = document.getElementById("mobile-extras-toggle");
         let idleTimer = null;
-        const wakeChrome = () => {
-          root.classList.remove("mobile-chrome-idle");
+        let lastWakeAt = 0;
+        const wakeChrome = (force = false) => {
+          const now = Date.now();
+          const wasIdle = root.classList.contains("mobile-chrome-idle");
+          if (!force && !wasIdle && idleTimer !== null && now - lastWakeAt < 400) return;
+          lastWakeAt = now;
+          if (wasIdle) root.classList.remove("mobile-chrome-idle");
           if (idleTimer !== null) clearTimeout(idleTimer);
           idleTimer = setTimeout(() => {
             idleTimer = null;
@@ -296,6 +304,15 @@
             }
           }, 2200);
         };
+        mobileControls?.addEventListener("pointerdown", (event) => {
+          if (
+            document.activeElement === keyboardInput &&
+            !event.target?.closest?.("#mobile-paste")
+          ) {
+            event.preventDefault();
+          }
+          wakeChrome(true);
+        });
         attachMobileTrackpad(rfb, {
           button: document.getElementById("mobile-trackpad"),
           surface: document.getElementById("screen"),

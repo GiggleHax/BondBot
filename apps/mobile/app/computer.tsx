@@ -635,7 +635,7 @@ export default function Computer() {
           accessibilityLabel={bootPending ? placeholder : t`Open computer`}
           accessibilityState={{ disabled: bootPending, busy: bootPending }}
           disabled={bootPending}
-          onPress={() => void openComputer({ takeControl: false })}
+          onPress={() => void openComputer({ takeControl: Boolean(computer?.takeoverRequested) })}
           style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
         />
       </View>
@@ -816,6 +816,7 @@ export default function Computer() {
                     label={t`Take control`}
                     prominence="secondary"
                     fill={false}
+                    disabled={bootPending}
                     style={{ alignSelf: "center" }}
                     onPress={() =>
                       void bootComputer({ takeControl: true, showProgress: false }).catch(
