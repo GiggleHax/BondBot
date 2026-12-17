@@ -48,7 +48,7 @@ import {
   Switch,
 } from "@rakazo/ui-web";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
-import { Check } from "lucide-react";
+import { Check, Pencil } from "lucide-react";
 import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Notice } from "../../../components/Notice";
 import type { NewBotVpnChoice } from "../../../components/vpn/CreateBotVpnField";
@@ -60,7 +60,7 @@ import { rpc, rpcForSpace } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
 import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import { ChatModelPicker } from "../chat/chat-model-picker";
-import { StoragePieChart } from "../computers/computer-storage-visuals";
+import { StorageBar } from "../computers/computer-storage-visuals";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { AvatarDownloadMenu } from "./avatar-download-menu";
 
@@ -217,6 +217,7 @@ export function CreateBotDialog({
   }, [spaceId, targetBots]);
   const [pickedSet, setPickedSet] = useState<BotAvatarSet>();
   const avatarSet = pickedSet ?? accountSet;
+  const [lookOpen, setLookOpen] = useState(false);
   const [ownComputer, setOwnComputer] = useState(false);
   const [diskLimitGb, setDiskLimitGb] = useState(COMPUTER_DISK_DEFAULT_GB);
   const [vpnAutoOwnComputer, setVpnAutoOwnComputer] = useState(false);
@@ -443,40 +444,9 @@ export function CreateBotDialog({
               <Trans>New bot</Trans>
             </DialogTitle>
           </DialogHeader>
-          <div className="flex flex-wrap items-center justify-center gap-3 py-1">
-            {quantity === 1 ? (
-              <AvatarDownloadMenu name={baseName}>
-                <BotAvatar
-                  color={primaryRow.look.color}
-                  identity={primaryIdentity}
-                  size={84}
-                  avatarSet={avatarSet}
-                />
-              </AvatarDownloadMenu>
-            ) : (
-              activeRows.map((row, index) => (
-                <button
-                  key={row.look.id}
-                  type="button"
-                  disabled={row.created || submitting}
-                  onClick={() => handleRowColorCycle(index)}
-                  title={t`Click to change color`}
-                  aria-label={t`Bot ${index + 1} avatar preview`}
-                  className="rounded-2xl p-1 transition-transform hover:scale-105 active:scale-95 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-                >
-                  <BotAvatar
-                    color={row.look.color}
-                    identity={newBotPreviewIdentity(avatarSet, row.look)}
-                    size={52}
-                    avatarSet={avatarSet}
-                  />
-                </button>
-              ))
-            )}
-          </div>
           {spaces.length > 1 ? (
-            <Field>
-              <FieldLabel htmlFor={spaceSelectId}>
+            <Field orientation="horizontal">
+              <FieldLabel htmlFor={spaceSelectId} className="shrink-0">
                 <Trans>Space</Trans>
               </FieldLabel>
               <OptionSelect
@@ -488,25 +458,52 @@ export function CreateBotDialog({
               />
             </Field>
           ) : null}
-          <Input
-            ref={nameRef}
-            aria-label={t`Name`}
-            placeholder={t`Name your Bot`}
-            value={baseName}
-            maxLength={BOT_NAME_MAX_LENGTH}
-            disabled={submitting}
-            onChange={(event) => handleBaseNameChange(event.target.value)}
-            className="text-center"
-          />
 
-          <div className="flex items-center justify-between gap-3">
-            <FieldLabel>
-              <Trans>Quantity</Trans>
-            </FieldLabel>
+          <div className="flex min-w-0 items-center gap-2">
+            <AvatarDownloadMenu name={baseName}>
+              <button
+                type="button"
+                disabled={submitting}
+                aria-expanded={lookOpen}
+                aria-label={t`Customize avatar style and color`}
+                title={t`Customize style & color`}
+                data-testid="create-bot-look-toggle"
+                onClick={() => setLookOpen((open) => !open)}
+                className={cn(
+                  "relative flex size-10 shrink-0 items-center justify-center rounded-xl border bg-muted/40 transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
+                  lookOpen ? "border-ring bg-muted" : "border-input",
+                )}
+              >
+                <BotAvatar
+                  color={primaryRow.look.color}
+                  identity={primaryIdentity}
+                  size={28}
+                  avatarSet={avatarSet}
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full border border-background bg-primary text-primary-foreground"
+                >
+                  <Pencil className="size-2.5" />
+                </span>
+              </button>
+            </AvatarDownloadMenu>
+
+            <Input
+              ref={nameRef}
+              aria-label={t`Name`}
+              placeholder={t`Name your Bot`}
+              value={baseName}
+              maxLength={BOT_NAME_MAX_LENGTH}
+              disabled={submitting}
+              onChange={(event) => handleBaseNameChange(event.target.value)}
+              className="min-w-0 flex-1"
+            />
+
             <fieldset
               aria-label={t`Quantity`}
               data-testid="create-bot-quantity"
-              className="m-0 inline-flex rounded-lg border border-input bg-muted/40 p-0.5"
+              className="m-0 inline-flex shrink-0 rounded-lg border border-input bg-muted/40 p-0.5"
             >
               {QUANTITIES.map((count) => {
                 const selected = quantity === count;
@@ -519,7 +516,7 @@ export function CreateBotDialog({
                     data-testid={`create-bot-quantity-${count}`}
                     onClick={() => handleQuantityChange(count)}
                     className={cn(
-                      "min-w-8 rounded-md px-2.5 py-1 text-body-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+                      "min-w-7 rounded-md px-2 py-1 text-body-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
                       selected
                         ? "bg-background text-foreground shadow-xs"
                         : "text-muted-foreground hover:text-foreground",
@@ -531,6 +528,56 @@ export function CreateBotDialog({
               })}
             </fieldset>
           </div>
+
+          {lookOpen ? (
+            <div
+              data-testid="create-bot-look-popover"
+              className="min-w-0 space-y-2.5 rounded-xl border border-border/70 bg-muted/30 p-3"
+            >
+              <Field orientation="horizontal">
+                <FieldLabel htmlFor="create-bot-style-select" className="shrink-0">
+                  <Trans>Style</Trans>
+                </FieldLabel>
+                <OptionSelect
+                  id="create-bot-style-select"
+                  data-testid="create-bot-style-select"
+                  aria-label={t`Style`}
+                  value={avatarSet}
+                  options={styleOptions}
+                  showSelectedIcon
+                  disabled={submitting}
+                  onValueChange={(next) => setPickedSet(next)}
+                />
+              </Field>
+              <div className="space-y-1.5">
+                <span className="text-caption font-medium text-muted-foreground">
+                  {quantity > 1 ? <Trans>Primary color</Trans> : <Trans>Color</Trans>}
+                </span>
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  {BOT_COLORS.map((color) => {
+                    const selected = primaryRow.look.color.toLowerCase() === color.toLowerCase();
+                    return (
+                      <button
+                        key={color}
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handlePrimaryColorChange(color)}
+                        aria-label={t`Color ${color}`}
+                        aria-pressed={selected}
+                        className={cn(
+                          "size-5.5 rounded-full border transition-[transform,opacity] hover:opacity-80 active:scale-95 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+                          selected
+                            ? "scale-105 border-transparent ring-2 ring-foreground ring-offset-2 ring-offset-popover"
+                            : "border-border",
+                        )}
+                        style={{ backgroundColor: color }}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : null}
 
           {quantity > 1 ? (
             <div className="space-y-2" data-testid="create-bot-names-list">
@@ -587,53 +634,8 @@ export function CreateBotDialog({
               {error}
             </p>
           ) : null}
-          <div className="min-w-0 space-y-3">
-            <Field>
-              <FieldLabel htmlFor="create-bot-style-select">
-                <Trans>Style</Trans>
-              </FieldLabel>
-              <OptionSelect
-                id="create-bot-style-select"
-                data-testid="create-bot-style-select"
-                aria-label={t`Style`}
-                value={avatarSet}
-                options={styleOptions}
-                showSelectedIcon
-                disabled={submitting}
-                onValueChange={(next) => setPickedSet(next)}
-              />
-            </Field>
 
-            <Field>
-              <FieldLabel>
-                {quantity > 1 ? <Trans>Primary color</Trans> : <Trans>Color</Trans>}
-              </FieldLabel>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                {BOT_COLORS.map((color) => {
-                  const selected = primaryRow.look.color.toLowerCase() === color.toLowerCase();
-                  return (
-                    <button
-                      key={color}
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => handlePrimaryColorChange(color)}
-                      aria-label={t`Color ${color}`}
-                      aria-pressed={selected}
-                      className={cn(
-                        "size-6 rounded-full border transition-[transform,opacity] hover:opacity-80 active:scale-95 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
-                        selected
-                          ? "scale-105 border-transparent ring-2 ring-foreground ring-offset-2 ring-offset-popover"
-                          : "border-border",
-                      )}
-                      style={{ backgroundColor: color }}
-                    />
-                  );
-                })}
-              </div>
-            </Field>
-          </div>
-
-          <div className="min-w-0 space-y-3 border-t border-border/60 pt-3">
+          <div className="min-w-0 space-y-2.5">
             {hasQueryClient ? (
               <CreateBotStorageOverviewSync
                 spaceId={spaceId ?? currentSpaceId}
@@ -644,139 +646,143 @@ export function CreateBotDialog({
               <CreateBotModelFields disabled={submitting} onChange={setModelOverride} />
             ) : null}
 
-            <div className="space-y-1">
-              <label
-                htmlFor="create-bot-own-computer"
-                className="flex min-h-9 cursor-pointer items-center justify-between gap-3 text-body text-foreground"
-              >
-                <span>
-                  <Trans>Own computer</Trans>
-                </span>
-                <Switch
-                  id="create-bot-own-computer"
-                  data-testid="create-bot-own-computer"
-                  checked={ownComputer}
-                  disabled={submitting}
-                  onCheckedChange={handleOwnComputerChange}
-                />
-              </label>
-              {vpnAutoOwnComputer ? (
-                <p className="text-caption text-muted-foreground">
-                  <Trans>Turned on automatically so each bot gets its own VPN.</Trans>
-                </p>
-              ) : null}
-            </div>
-
             <div className="space-y-2.5 rounded-xl border border-border/60 p-3">
-              <div className="flex items-center justify-between gap-2 text-body">
-                <span className="font-medium text-foreground">
-                  {teamAlreadyExists ? (
-                    <Trans>Shared team storage</Trans>
-                  ) : newComputerCount > 1 ? (
-                    <Trans>Space per bot</Trans>
-                  ) : (
-                    <Trans>Computer space</Trans>
-                  )}
-                </span>
-                <span className="font-medium tabular-nums text-foreground">
-                  {teamAlreadyExists && storageOverview?.teamComputerLimitBytes != null ? (
-                    storageOverview.teamComputerUsedBytes !== null ? (
-                      <Trans>
-                        {formatStorageBytes(storageOverview.teamComputerUsedBytes)} /{" "}
-                        {formatStorageBytes(storageOverview.teamComputerLimitBytes)}
-                      </Trans>
-                    ) : (
-                      formatStorageBytes(storageOverview.teamComputerLimitBytes)
-                    )
-                  ) : newComputerCount > 1 ? (
-                    <Trans>
-                      {diskLimitGb} GB each ({newComputerCount * diskLimitGb} GB total)
-                    </Trans>
-                  ) : (
-                    `${diskLimitGb} GB`
-                  )}
-                </span>
+              <div className="space-y-1">
+                <label
+                  htmlFor="create-bot-own-computer"
+                  className="flex min-h-7 cursor-pointer items-center justify-between gap-3 text-body text-foreground"
+                >
+                  <span>
+                    <Trans>Own computer</Trans>
+                  </span>
+                  <Switch
+                    id="create-bot-own-computer"
+                    data-testid="create-bot-own-computer"
+                    checked={ownComputer}
+                    disabled={submitting}
+                    onCheckedChange={handleOwnComputerChange}
+                  />
+                </label>
+                {vpnAutoOwnComputer ? (
+                  <p className="text-caption text-muted-foreground">
+                    <Trans>Turned on automatically so each bot gets its own VPN.</Trans>
+                  </p>
+                ) : null}
               </div>
 
-              {!teamAlreadyExists ? (
-                <div className="space-y-1">
-                  <Slider
-                    aria-label={t`Computer space`}
-                    data-testid="create-bot-storage-slider"
-                    min={storageOverview?.minGb ?? COMPUTER_DISK_MIN_GB}
-                    max={storageOverview?.maxGb ?? COMPUTER_DISK_MAX_GB}
-                    step={1}
-                    value={diskLimitGb}
-                    disabled={submitting}
-                    onValueChange={(next) => {
-                      const value = Array.isArray(next) ? next[0] : next;
-                      if (typeof value === "number") setDiskLimitGb(value);
-                    }}
-                  />
-                  <div className="flex justify-between text-caption text-muted-foreground tabular-nums">
-                    <span>{storageOverview?.minGb ?? COMPUTER_DISK_MIN_GB} GB</span>
-                    <span>
-                      <Trans>{COMPUTER_DISK_DEFAULT_GB} GB default</Trans>
-                    </span>
-                    <span>{storageOverview?.maxGb ?? COMPUTER_DISK_MAX_GB} GB</span>
+              <div className="space-y-2 border-t border-border/60 pt-2.5">
+                <div className="flex items-center justify-between gap-2 text-body-sm">
+                  <span className="font-medium text-foreground">
+                    {teamAlreadyExists ? (
+                      <Trans>Shared team storage</Trans>
+                    ) : newComputerCount > 1 ? (
+                      <Trans>Space per bot</Trans>
+                    ) : (
+                      <Trans>Computer space</Trans>
+                    )}
+                  </span>
+                  <span className="font-medium tabular-nums text-foreground">
+                    {teamAlreadyExists && storageOverview?.teamComputerLimitBytes != null ? (
+                      storageOverview.teamComputerUsedBytes !== null ? (
+                        <Trans>
+                          {formatStorageBytes(storageOverview.teamComputerUsedBytes)} /{" "}
+                          {formatStorageBytes(storageOverview.teamComputerLimitBytes)}
+                        </Trans>
+                      ) : (
+                        formatStorageBytes(storageOverview.teamComputerLimitBytes)
+                      )
+                    ) : newComputerCount > 1 ? (
+                      <Trans>
+                        {diskLimitGb} GB each ({newComputerCount * diskLimitGb} GB total)
+                      </Trans>
+                    ) : (
+                      `${diskLimitGb} GB`
+                    )}
+                  </span>
+                </div>
+
+                {!teamAlreadyExists ? (
+                  <div className="space-y-1">
+                    <Slider
+                      aria-label={t`Computer space`}
+                      data-testid="create-bot-storage-slider"
+                      min={storageOverview?.minGb ?? COMPUTER_DISK_MIN_GB}
+                      max={storageOverview?.maxGb ?? COMPUTER_DISK_MAX_GB}
+                      step={1}
+                      value={diskLimitGb}
+                      disabled={submitting}
+                      onValueChange={(next) => {
+                        const value = Array.isArray(next) ? next[0] : next;
+                        if (typeof value === "number") setDiskLimitGb(value);
+                      }}
+                    />
+                    <div className="flex justify-between text-caption text-muted-foreground tabular-nums">
+                      <span>{storageOverview?.minGb ?? COMPUTER_DISK_MIN_GB} GB</span>
+                      <span>
+                        <Trans>{COMPUTER_DISK_DEFAULT_GB} GB default</Trans>
+                      </span>
+                      <span>{storageOverview?.maxGb ?? COMPUTER_DISK_MAX_GB} GB</span>
+                    </div>
                   </div>
+                ) : null}
+
+                <StorageBar
+                  driveTotalBytes={storageOverview?.driveTotalBytes ?? null}
+                  driveFreeBytes={driveFreeBytes}
+                  driveUsedBytes={storageOverview?.driveUsedBytes ?? null}
+                  otherBotsBytes={
+                    teamAlreadyExists
+                      ? Math.max(
+                          0,
+                          (storageOverview?.botsUsedBytes ?? 0) -
+                            (storageOverview?.teamComputerUsedBytes ?? 0),
+                        )
+                      : (storageOverview?.botsUsedBytes ?? 0)
+                  }
+                  selectedBytes={
+                    teamAlreadyExists
+                      ? (storageOverview?.teamComputerUsedBytes ?? 0)
+                      : requestedNewBytes
+                  }
+                  selectedExistingBytes={
+                    teamAlreadyExists ? (storageOverview?.teamComputerUsedBytes ?? 0) : 0
+                  }
+                  selectedLabel={
+                    teamAlreadyExists
+                      ? t`Team computer`
+                      : newComputerCount > 1
+                        ? t`These ${newComputerCount} bots`
+                        : t`This new bot`
+                  }
+                  selectedColor={primaryRow.look.color}
+                  overBudget={exceedsDrive}
+                />
+
+                {exceedsDrive && driveFreeBytes !== null ? (
+                  <Notice tone="error">
+                    <Trans>
+                      Not enough free drive space. Only {formatStorageBytes(driveFreeBytes)} is
+                      free, so {formatStorageBytes(requestedNewBytes)} cannot fit. Lower space or
+                      create fewer bots.
+                    </Trans>
+                  </Notice>
+                ) : overcommitted && driveFreeBytes !== null && storageOverview ? (
+                  <Notice tone="warning">
+                    <Trans>
+                      Promised bot space (
+                      {formatStorageBytes(storageOverview.allocatedBytes + requestedNewBytes)}) is
+                      more than the {formatStorageBytes(driveFreeBytes)} free on your drive.
+                    </Trans>
+                  </Notice>
+                ) : null}
+              </div>
+
+              {vpn ? (
+                <div className="border-t border-border/60 pt-2.5">
+                  <CreateBotVpnField vpn={vpn} value={vpnChoice} onChange={handleVpnChange} />
                 </div>
               ) : null}
-
-              <StoragePieChart
-                driveTotalBytes={storageOverview?.driveTotalBytes ?? null}
-                driveFreeBytes={driveFreeBytes}
-                driveUsedBytes={storageOverview?.driveUsedBytes ?? null}
-                otherBotsBytes={
-                  teamAlreadyExists
-                    ? Math.max(
-                        0,
-                        (storageOverview?.botsUsedBytes ?? 0) -
-                          (storageOverview?.teamComputerUsedBytes ?? 0),
-                      )
-                    : (storageOverview?.botsUsedBytes ?? 0)
-                }
-                selectedBytes={
-                  teamAlreadyExists
-                    ? (storageOverview?.teamComputerUsedBytes ?? 0)
-                    : requestedNewBytes
-                }
-                selectedExistingBytes={
-                  teamAlreadyExists ? (storageOverview?.teamComputerUsedBytes ?? 0) : 0
-                }
-                selectedLabel={
-                  teamAlreadyExists
-                    ? t`Team computer`
-                    : newComputerCount > 1
-                      ? t`These ${newComputerCount} bots`
-                      : t`This new bot`
-                }
-                selectedColor={primaryRow.look.color}
-                overBudget={exceedsDrive}
-              />
-
-              {exceedsDrive && driveFreeBytes !== null ? (
-                <Notice tone="error">
-                  <Trans>
-                    Not enough free drive space. Only {formatStorageBytes(driveFreeBytes)} is free,
-                    so {formatStorageBytes(requestedNewBytes)} cannot fit. Lower space or create
-                    fewer bots.
-                  </Trans>
-                </Notice>
-              ) : overcommitted && driveFreeBytes !== null && storageOverview ? (
-                <Notice tone="warning">
-                  <Trans>
-                    Promised bot space (
-                    {formatStorageBytes(storageOverview.allocatedBytes + requestedNewBytes)}) is
-                    more than the {formatStorageBytes(driveFreeBytes)} free on your drive.
-                  </Trans>
-                </Notice>
-              ) : null}
             </div>
-
-            {vpn ? (
-              <CreateBotVpnField vpn={vpn} value={vpnChoice} onChange={handleVpnChange} />
-            ) : null}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" disabled={submitting} onClick={onCancel}>
@@ -843,8 +849,8 @@ function CreateBotModelFields({
   }
 
   return (
-    <div className="min-w-0 space-y-3">
-      <div className="min-w-0 rounded-lg border border-input px-3">
+    <div className="flex min-w-0 items-center gap-2">
+      <div className="min-w-0 flex-1 rounded-lg border border-input px-3">
         <ChatModelPicker
           id="create-bot-model"
           choices={choices}
@@ -859,10 +865,10 @@ function CreateBotModelFields({
         />
       </div>
       {thinkingLevels.length > 0 ? (
-        <Field>
-          <FieldLabel htmlFor="create-bot-effort">
+        <div className="flex h-12 shrink-0 items-center gap-1.5 rounded-lg border border-input px-2.5">
+          <span className="text-body-sm text-muted-foreground">
             <Trans>Effort</Trans>
-          </FieldLabel>
+          </span>
           <OptionSelect
             id="create-bot-effort"
             data-testid="create-bot-effort-select"
@@ -873,13 +879,14 @@ function CreateBotModelFields({
               value: level,
               label: thinkingLevelLabel(level),
             }))}
+            className="h-8 w-auto min-w-16 border-0 bg-transparent px-1 dark:bg-transparent"
             onValueChange={(level) => {
               const nextThinking = savedThinkingLevel(level as ThinkingLevel) ?? "";
               setThinkingLevel(nextThinking);
               emit(modelKey, nextThinking);
             }}
           />
-        </Field>
+        </div>
       ) : null}
     </div>
   );

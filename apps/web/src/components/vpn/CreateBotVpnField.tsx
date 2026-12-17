@@ -91,15 +91,18 @@ export function CreateBotVpnField({
     value.profile && profiles.some((p) => p.id === value.profile) ? value.profile : null;
 
   return (
-    <div className="space-y-3">
-      <Field>
-        <FieldLabel htmlFor={selectId}>VPN</FieldLabel>
+    <div className="space-y-2.5">
+      <div className="space-y-2">
         <div className="flex items-center gap-2">
+          <FieldLabel htmlFor={selectId} className="w-9 shrink-0">
+            VPN
+          </FieldLabel>
           <OptionSelect
             id={selectId}
             value={selected ?? NO_VPN}
             options={options}
             showSelectedIcon
+            className="min-w-0 flex-1"
             onValueChange={(next) =>
               onChange(
                 next === NO_VPN
@@ -123,7 +126,7 @@ export function CreateBotVpnField({
             onTested={() => void vpn.refreshVpn()}
           />
         ) : null}
-      </Field>
+      </div>
       {selected && overview.killSwitchAvailable ? (
         <Field orientation="horizontal">
           <Checkbox

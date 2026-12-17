@@ -270,10 +270,13 @@ describe("CreateBotDialog", () => {
     expect(button("Create").disabled).toBe(false);
   });
 
-  it("picks style via the compact Style dropdown instead of a sprawling style grid", async () => {
+  it("picks style via the look popover's compact Style dropdown", async () => {
     const onCreate = vi.fn(async (_inputs: CreateBotDialogInput[]) => undefined);
     await render(onCreate);
     expect(document.querySelector('[data-testid="bot-style-picker"]')).toBeNull();
+    expect(document.querySelector('[data-testid="create-bot-look-popover"]')).toBeNull();
+    await click(document.querySelector<HTMLElement>('[data-testid="create-bot-look-toggle"]')!);
+    expect(document.querySelector('[data-testid="create-bot-look-popover"]')).not.toBeNull();
     const styleTrigger = document.querySelector<HTMLElement>(
       '[data-testid="create-bot-style-select"]',
     )!;
@@ -331,6 +334,7 @@ describe("CreateBotDialog", () => {
       .fn(async (_inputs: CreateBotDialogInput[]) => undefined)
       .mockRejectedValueOnce(new Error("Try again"));
     await render(onCreate, "rakazo");
+    await click(document.querySelector<HTMLElement>('[data-testid="create-bot-look-toggle"]')!);
     await click(button("Color #00C972"));
     await typeName("Scout");
     await click(button("Create"));
@@ -571,7 +575,7 @@ describe("CreateBotDialog", () => {
     expect(document.querySelector('[data-testid="create-bot-dialog"]')).not.toBeNull();
   });
 
-  it("shows the 1-15 GB storage slider, pie chart, and blocks creation when exceeding free drive space", async () => {
+  it("shows the 1-15 GB storage slider, storage bar, and blocks creation when exceeding free drive space", async () => {
     const GiB = 1024 ** 3;
     rpcMocks.storageOverview = {
       driveTotalBytes: 100 * GiB,
@@ -593,7 +597,7 @@ describe("CreateBotDialog", () => {
     );
 
     expect(document.querySelector('[data-testid="create-bot-storage-slider"]')).not.toBeNull();
-    expect(document.querySelector('[data-testid="storage-pie-chart"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="create-bot-storage-bar"]')).not.toBeNull();
     // Default 5 GB exceeds the 4 GB free on the drive, so Create is blocked with an explanation.
     await typeName("Scout");
     expect(button("Create")?.hasAttribute("disabled")).toBe(true);

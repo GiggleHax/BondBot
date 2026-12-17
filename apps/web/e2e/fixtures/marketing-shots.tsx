@@ -116,7 +116,7 @@ function CreateShot() {
         return;
       }
       fill(name, "Inbox");
-      document.querySelector<HTMLButtonElement>('button[aria-label="Shape 1"]')?.click();
+      document.querySelector<HTMLButtonElement>('[data-testid="create-bot-look-toggle"]')?.click();
       document.querySelector<HTMLButtonElement>('button[aria-label="Color #A97EFE"]')?.click();
       setReady(true);
     };

@@ -3,6 +3,11 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.40.4 / 1.42.4 (2026-12-17)  Compact New Bot Dialog
+
+- **Compact Popover Studio**: streamlined the **New bot** modal by combining the clickable mascot badge (with a `Style` + `Color` popover), name input, and quantity selector into a single top row, pairing `Model` and `Effort` side-by-side, replacing the storage donut chart with a slim horizontal `StorageBar`, and aligning the `VPN` control onto one row.
+- **Bot header storage stats**: added a storage space chip and mini usage bars to the bot header.
+
 ## v0.40.3 / 1.42.3 (2026-12-17)  Single Merged Thought Bubble
 
 - **No more stacked Thought/Thinking rows**: merged repeated `thinking` blocks within a message into a single collapsible `Thinking…` / `Thought` pill (`N thoughts` badge when multiple), expanding into one scrollable panel with all thoughts in order.

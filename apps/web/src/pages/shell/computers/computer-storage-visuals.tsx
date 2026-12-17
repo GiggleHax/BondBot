@@ -29,7 +29,8 @@ interface StorageSlice {
   muted?: boolean;
 }
 
-export function StoragePieChart({
+function computeStorageSlices({
+  t,
   driveTotalBytes,
   driveFreeBytes,
   driveUsedBytes,
@@ -40,19 +41,17 @@ export function StoragePieChart({
   selectedColor,
   overBudget,
 }: {
+  t: ReturnType<typeof useLingui>["t"];
   driveTotalBytes: number | null;
   driveFreeBytes: number | null;
   driveUsedBytes: number | null;
   otherBotsBytes: number;
   selectedBytes: number;
-  /** Portion of `selectedBytes` already occupying disk (subtracted from `driveUsedBytes`, not `driveFreeBytes`). */
   selectedExistingBytes?: number;
   selectedLabel: string;
   selectedColor?: string;
   overBudget: boolean;
 }) {
-  const { t } = useLingui();
-
   // If the deployment doesn't report host drive stats (e.g. remote cloud-only), show a simple
   // proportional view of existing bots + this bot so the user still sees real numbers.
   const hasDrive = driveTotalBytes !== null && driveTotalBytes > 0 && driveFreeBytes !== null;
@@ -105,6 +104,123 @@ export function StoragePieChart({
         ]
       : []),
   ];
+
+  return { slices, chartTotal };
+}
+
+export function StorageBar({
+  driveTotalBytes,
+  driveFreeBytes,
+  driveUsedBytes,
+  otherBotsBytes,
+  selectedBytes,
+  selectedExistingBytes = 0,
+  selectedLabel,
+  selectedColor,
+  overBudget,
+}: {
+  driveTotalBytes: number | null;
+  driveFreeBytes: number | null;
+  driveUsedBytes: number | null;
+  otherBotsBytes: number;
+  selectedBytes: number;
+  /** Portion of `selectedBytes` already occupying disk (subtracted from `driveUsedBytes`, not `driveFreeBytes`). */
+  selectedExistingBytes?: number;
+  selectedLabel: string;
+  selectedColor?: string;
+  overBudget: boolean;
+}) {
+  const { t } = useLingui();
+  const { slices, chartTotal } = computeStorageSlices({
+    t,
+    driveTotalBytes,
+    driveFreeBytes,
+    driveUsedBytes,
+    otherBotsBytes,
+    selectedBytes,
+    selectedExistingBytes,
+    selectedLabel,
+    selectedColor,
+    overBudget,
+  });
+
+  return (
+    <div data-testid="create-bot-storage-bar" className="space-y-1.5">
+      <div
+        role="img"
+        aria-label={t`Storage breakdown`}
+        className="flex h-2 w-full overflow-hidden rounded-full bg-muted/60"
+      >
+        {slices.map((slice) => {
+          if (slice.bytes <= 0) return null;
+          const widthPct = (slice.bytes / chartTotal) * 100;
+          return (
+            <div
+              key={slice.key}
+              title={`${slice.label}: ${formatStorageBytes(slice.bytes)}`}
+              className="h-full transition-[width] duration-150"
+              style={{ width: `${widthPct}%`, backgroundColor: slice.color }}
+            />
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-caption tabular-nums text-muted-foreground">
+        {slices.map((slice) => (
+          <span
+            key={slice.key}
+            className="inline-flex min-w-0 items-center gap-1"
+          >
+            <span
+              aria-hidden="true"
+              className="size-1.5 shrink-0 rounded-full"
+              style={{ backgroundColor: slice.color }}
+            />
+            <span className="truncate">{slice.label}</span>
+            <span className={slice.muted ? "text-muted-foreground" : "font-medium text-foreground"}>
+              {formatStorageBytes(slice.bytes)}
+            </span>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function StoragePieChart({
+  driveTotalBytes,
+  driveFreeBytes,
+  driveUsedBytes,
+  otherBotsBytes,
+  selectedBytes,
+  selectedExistingBytes = 0,
+  selectedLabel,
+  selectedColor,
+  overBudget,
+}: {
+  driveTotalBytes: number | null;
+  driveFreeBytes: number | null;
+  driveUsedBytes: number | null;
+  otherBotsBytes: number;
+  selectedBytes: number;
+  /** Portion of `selectedBytes` already occupying disk (subtracted from `driveUsedBytes`, not `driveFreeBytes`). */
+  selectedExistingBytes?: number;
+  selectedLabel: string;
+  selectedColor?: string;
+  overBudget: boolean;
+}) {
+  const { t } = useLingui();
+  const { slices, chartTotal } = computeStorageSlices({
+    t,
+    driveTotalBytes,
+    driveFreeBytes,
+    driveUsedBytes,
+    otherBotsBytes,
+    selectedBytes,
+    selectedExistingBytes,
+    selectedLabel,
+    selectedColor,
+    overBudget,
+  });
 
   const radius = 24;
   const circumference = 2 * Math.PI * radius;
