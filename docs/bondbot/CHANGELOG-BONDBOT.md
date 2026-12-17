@@ -3,6 +3,11 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.40.2 / 1.42.2 (2026-12-17)  Simplified Typing Toggle & Retro Computer Sound Defaults
+
+- **You typing simplified**: removed **Hacker deck** and **Nailgun**; **Pulsar key** is now the sole keystroke sound with a simple on/off toggle.
+- **Thinking & tool defaults**: removed **Mainframe blips**, moved **Pin drop** and **Velvet** into **Bot thinking**, and made **Data from nowhere** the default **Retro computer** tool-activity sound instead of **Computing**.
+
 ## v0.40.1 / 1.42.1 (2026-12-17)  Dedupe @lingui/core Singleton in Web Bundle
 
 - **Fix missing sidebar bots on login**: added Vite `resolve.dedupe` for `@lingui/core`, `@lingui/react`, `react`, `react-dom`, and `@tanstack/react-query` so `@rakazo/i18n` shares the active Lingui instance instead of throwing an unactivated-locale error inside `bootstrap` and `spaces/list` RPC identity formatting.

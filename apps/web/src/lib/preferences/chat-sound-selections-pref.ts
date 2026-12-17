@@ -39,6 +39,7 @@ function parseDisabledChatSounds(raw: string | null): DisabledChatSounds {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     const out: DisabledChatSounds = {};
     for (const kind of CHAT_SOUND_KINDS) {
+      if (soundOptionsFor(kind).length <= 1) continue;
       const ids = validKindIds(kind, (parsed as Record<string, unknown>)[kind]);
       if (ids && ids.length > 0) out[kind] = ids;
     }
@@ -123,6 +124,7 @@ export function activeSoundIds(
   disabled: DisabledChatSounds = disabledChatSoundsPreference.get(),
 ): readonly string[] {
   const inStyle = soundIdsInStyle(kind, style);
+  if (soundOptionsFor(kind).length <= 1) return inStyle;
   const off = new Set(disabled[kind] ?? []);
   return inStyle.filter((id) => !off.has(id));
 }
@@ -180,6 +182,7 @@ export function applyCustomSoundMix(mixId: string): boolean {
   if (!mix) return false;
   const nextDisabled: DisabledChatSounds = {};
   for (const kind of CHAT_SOUND_KINDS) {
+    if (soundOptionsFor(kind).length <= 1) continue;
     const desired = new Set(mix.sounds[kind] ?? []);
     const off = soundOptionsFor(kind)
       .map((option) => option.id)

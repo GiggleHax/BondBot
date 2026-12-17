@@ -25,8 +25,19 @@ import { DEFAULT_SOUND_STYLE } from "./sound-styles";
 
 const started: number[] = [];
 const speeds: { value: number }[] = [];
+const zeroCrossings: number[] = [];
 const clock = { now: 0 };
 const node = () => ({ connect: (next: unknown) => next });
+
+function countZeroCrossings(samples: Float32Array): number {
+  let crossings = 0;
+  for (let i = 1; i < samples.length; i += 1) {
+    if ((samples[i - 1]! < 0 && samples[i]! >= 0) || (samples[i - 1]! >= 0 && samples[i]! < 0)) {
+      crossings += 1;
+    }
+  }
+  return crossings;
+}
 
 class FakeAudioContext {
   state = "running";
@@ -38,16 +49,30 @@ class FakeAudioContext {
   suspend = async () => {};
   createBiquadFilter = () => ({ ...node(), type: "", frequency: { value: 0 } });
   createGain = () => ({ ...node(), gain: { value: 0 } });
-  createBuffer = () => ({ copyToChannel() {} });
+  createBuffer = () => {
+    const entry = {
+      crossings: 0,
+      copyToChannel(data: Float32Array) {
+        entry.crossings = countZeroCrossings(data);
+      },
+    };
+    return entry;
+  };
   createBufferSource = () => {
     const playbackRate = { value: 1 };
-    const start = (at: number) => {
-      started.push(at);
-      speeds.push(playbackRate);
+    const source = {
+      ...node(),
+      buffer: null as { crossings?: number } | null,
+      playbackRate,
+      start(at: number) {
+        started.push(at);
+        speeds.push(playbackRate);
+        zeroCrossings.push(source.buffer?.crossings ?? 0);
+      },
     };
-    return { ...node(), buffer: null, playbackRate, start };
+    return source;
   };
-  /** Four takes of Hacker deck. */
+  /** Recorded voice takes buffer. */
   decodeAudioData = async () => ({
     sampleRate: 8_000,
     getChannelData: () => new Float32Array(4 * 720),
@@ -103,33 +128,38 @@ it("keeps keys silent while they are muted or sounds are off", () => {
   expect(sounds("insertText", "a")).toBe(false);
 });
 
-it("plays space and delete lower than letters", async () => {
-  applySoundStylePreset("retroquake");
-  chatSounds.unlock();
-  await flush();
-  sounds("insertText", "a");
-  const letter = speeds.at(-1)!.value;
-  sounds("insertText", " ");
-  expect(speeds.at(-1)!.value).toBeLessThan(letter);
-
-  applySoundStylePreset("retro");
-  expect(sounds("insertText", "a")).toBe(true);
-  expect(sounds("insertText", " ")).toBe(true);
-  expect(sounds("deleteContentBackward")).toBe(true);
+it("plays space and delete lower than letters using Pulsar key across styles", () => {
+  for (const style of ["retro", "retroquake", "earlier", "all"] as const) {
+    applySoundStylePreset(style);
+    expect(activeSoundIds("keys")).toEqual(["pulsar-key"]);
+    expect(sounds("insertText", "a")).toBe(true);
+    const letterCrossings = zeroCrossings.at(-1)!;
+    expect(sounds("insertText", " ")).toBe(true);
+    expect(zeroCrossings.at(-1)!).toBeLessThan(letterCrossings);
+    expect(sounds("deleteContentBackward")).toBe(true);
+    expect(zeroCrossings.at(-1)!).toBeLessThan(letterCrossings);
+  }
 });
 
-it("defaults to Retro computer with Pulsar key, expected thinking/typing pools, and Dungeon message", () => {
+it("defaults to Retro computer with Pulsar key, Data from nowhere, expected thinking/typing pools, and Dungeon message", () => {
   expect(DEFAULT_SOUND_STYLE).toBe("retro");
   expect(soundStylePreference.get()).toBe("retro");
   expect(activeSoundIds("keys")).toEqual(["pulsar-key"]);
+  expect(activeSoundIds("tools")).toEqual(["data-from-nowhere"]);
   expect(activeSoundIds("thinking")).toEqual([
-    "mainframe-blips",
     "tritone",
     "cluster",
     "dead-channel",
+    "pin-drop",
+    "velvet",
   ]);
-  expect(activeSoundIds("typing")).toEqual(["pin-drop", "soft-blip", "deep-soft"]);
+  expect(activeSoundIds("typing")).toEqual(["soft-blip", "deep-soft"]);
   expect(activeSoundIds("attention")).toEqual(["dungeon-message"]);
+});
+
+it("keeps Pulsar key active even if legacy disabledChatSounds disabled keys", () => {
+  expect(activeSoundIds("keys", "retro", { keys: ["pulsar-key"] })).toEqual(["pulsar-key"]);
+  expect(sounds("insertText", "a")).toBe(true);
 });
 
 it("keeps each bot on one fixed sound per action without alternating mid-session", async () => {
@@ -140,7 +170,7 @@ it("keeps each bot on one fixed sound per action without alternating mid-session
     return new Response(new ArrayBuffer(8));
   });
 
-  // Bot 1 gets Mainframe blips (recorded wav); across pauses and long runs it never switches.
+  // Bot 1 gets Tritone; across pauses and long runs it never switches to another voice.
   for (const offset of [0, 3, 15, 30]) {
     clock.now += offset;
     chatSounds.threadEvent(
@@ -155,39 +185,40 @@ it("keeps each bot on one fixed sound per action without alternating mid-session
     );
     await flush();
   }
-  expect(botSoundAssignmentsPreference.get()["bot-1"]?.thinking).toBe("mainframe-blips");
-  expect(fetched.filter((url) => url.includes("mainframe-blips"))).toHaveLength(1);
+  expect(botSoundAssignmentsPreference.get()["bot-1"]?.thinking).toBe("tritone");
   expect(fetched.some((url) => url.includes("tape-data"))).toBe(false);
 });
 
-it("distributes all 9 thinking sounds uniquely across 9 newly provisioned bots", () => {
+it("distributes all 10 thinking sounds uniquely across 10 newly provisioned bots", () => {
   applySoundStylePreset("all");
-  const botIds = Array.from({ length: 9 }, (_, index) => `bot-${index + 1}`);
+  const botIds = Array.from({ length: 10 }, (_, index) => `bot-${index + 1}`);
   provisionBotSounds(botIds);
 
   const assignments = botSoundAssignmentsPreference.get();
   const thinkingChoices = botIds.map((id) => assignments[id]?.thinking);
-  expect(new Set(thinkingChoices).size).toBe(9);
+  expect(new Set(thinkingChoices).size).toBe(10);
   expect(thinkingChoices).toEqual(activeSoundIds("thinking"));
 });
 
 it("distributes Retro computer thinking and typing sounds uniquely across new bots", () => {
   applySoundStylePreset("retro");
-  const botIds = ["r-1", "r-2", "r-3", "r-4"];
+  const botIds = ["r-1", "r-2", "r-3", "r-4", "r-5"];
   provisionBotSounds(botIds);
 
   const assignments = botSoundAssignmentsPreference.get();
   expect(botIds.map((id) => assignments[id]?.thinking)).toEqual([
-    "mainframe-blips",
     "tritone",
     "cluster",
     "dead-channel",
+    "pin-drop",
+    "velvet",
   ]);
   expect(botIds.map((id) => assignments[id]?.typing)).toEqual([
-    "pin-drop",
     "soft-blip",
     "deep-soft",
-    "pin-drop",
+    "soft-blip",
+    "deep-soft",
+    "soft-blip",
   ]);
 });
 

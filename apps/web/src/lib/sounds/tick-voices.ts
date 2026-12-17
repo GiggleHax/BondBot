@@ -1,8 +1,5 @@
 import adventureTextUrl from "./assets/adventure-text.wav";
 import dataDripUrl from "./assets/data-drip.wav";
-import hackerDeckUrl from "./assets/hacker-deck.wav";
-import mainframeBlipsUrl from "./assets/mainframe-blips.wav";
-import nailgunUrl from "./assets/nailgun.wav";
 import pcSpeakerUrl from "./assets/pc-speaker.wav";
 import superNailgunUrl from "./assets/super-nailgun.wav";
 import tapeDataUrl from "./assets/tape-data.wav";
@@ -194,18 +191,7 @@ const DEEP_SOFT: ToneVoice = {
 };
 
 const PLAIN = { ticks: [1], tocks: [0.88] };
-/** Blips that jump between notes, like a machine working something out. */
-const BLIP_NOTES = [0.67, 0.75, 0.84, 1, 1.12];
 
-const MAINFRAME_BLIPS: TickVoice = {
-  id: "mainframe-blips",
-  name: "Mainframe blips",
-  url: mainframeBlipsUrl,
-  length: 0.07,
-  level: 1.26,
-  ticks: BLIP_NOTES,
-  tocks: BLIP_NOTES,
-};
 const TAPE_DATA: TickVoice = {
   ...PLAIN,
   id: "tape-data",
@@ -216,14 +202,16 @@ const TAPE_DATA: TickVoice = {
 };
 
 export const THINKING_VOICES: StyledSounds<TickVoice> = {
-  retro: [MAINFRAME_BLIPS, TRITONE, CLUSTER, DEAD_CHANNEL],
-  retroquake: [MAINFRAME_BLIPS, TAPE_DATA],
+  retro: [TRITONE, CLUSTER, DEAD_CHANNEL, PIN_DROP, VELVET],
+  retroquake: [TAPE_DATA],
   earlier: [
     RADAR_BLIP,
     NUMBERS_STATION,
     TRITONE,
     CLUSTER,
     DEAD_CHANNEL,
+    PIN_DROP,
+    VELVET,
     { ...MURMUR, ticks: [84], tocks: [78], level: 0.6 },
     { ...THEY_ARE_COUNTING, ticks: [430], tocks: [340], level: 0.5 },
   ],
@@ -255,7 +243,7 @@ const DATA_DRIP: TickVoice = {
 };
 
 export const TYPING_VOICES: StyledSounds<TickVoice> = {
-  retro: [PIN_DROP, SOFT_BLIP, DEEP_SOFT],
+  retro: [SOFT_BLIP, DEEP_SOFT],
   retroquake: [
     {
       ...PLAIN,
@@ -267,10 +255,8 @@ export const TYPING_VOICES: StyledSounds<TickVoice> = {
     },
   ],
   earlier: [
-    PIN_DROP,
     SOFT_BLIP,
     SOFT_RADAR,
-    VELVET,
     DEEP_SOFT,
     { ...PULSAR, ticks: [330], tocks: [300], level: 0.7 },
     { ...TINY_WHISTLER, ticks: [900], tocks: [800], level: 0.35 },
@@ -281,21 +267,11 @@ export const TYPING_VOICES: StyledSounds<TickVoice> = {
 };
 
 const PULSAR_KEY_VOICE: TickVoice = { ...PULSAR_KEY, ticks: [170], tocks: [135], level: 2.25 };
-const HACKER_DECK: TickVoice = {
-  ...PLAIN,
-  id: "hacker-deck",
-  name: "Hacker deck",
-  url: hackerDeckUrl,
-  length: 0.09,
-  level: 0.9,
-};
 /** Your own keys: letters are ticks; space, new line and delete are tocks. */
 export const KEY_VOICES: StyledSounds<TickVoice> = {
   retro: [PULSAR_KEY_VOICE],
-  retroquake: [
-    { ...PLAIN, id: "nailgun", name: "Nailgun", url: nailgunUrl, length: 0.045, level: 0.89 },
-  ],
-  earlier: [PULSAR_KEY_VOICE, HACKER_DECK],
+  retroquake: [PULSAR_KEY_VOICE],
+  earlier: [PULSAR_KEY_VOICE],
 };
 
 const TAU = 2 * Math.PI;

@@ -56,7 +56,7 @@ const CATEGORY_ROWS: readonly CategoryRow[] = [
   {
     kind: "keys",
     label: "You typing",
-    description: "Soft click on each key you press in the message box.",
+    description: "Pulsar key click on each key you press in the message box.",
   },
   {
     kind: "thinking",
@@ -483,6 +483,7 @@ export function ChatSoundSettings() {
       {CATEGORY_ROWS.map((row) => {
         const enabled = !muted.includes(row.kind);
         const activeIds = activeSoundIds(row.kind, soundStyle, disabledSounds);
+        const hasMultipleOptions = soundOptionsFor(row.kind).length > 1;
         return (
           <SettingsRow
             key={row.kind}
@@ -497,15 +498,17 @@ export function ChatSoundSettings() {
             description={row.description}
             control={
               <div className="flex items-center gap-2.5">
-                <SoundCategoryDropdown
-                  row={row}
-                  enabled={enabled}
-                  activeIds={activeIds}
-                  playingId={playingId}
-                  onStartPreview={startPreview}
-                  onScheduleHover={scheduleHover}
-                  onCancelHover={cancelHover}
-                />
+                {hasMultipleOptions ? (
+                  <SoundCategoryDropdown
+                    row={row}
+                    enabled={enabled}
+                    activeIds={activeIds}
+                    playingId={playingId}
+                    onStartPreview={startPreview}
+                    onScheduleHover={scheduleHover}
+                    onCancelHover={cancelHover}
+                  />
+                ) : null}
                 <Switch
                   id={`${rowId}-${row.kind}`}
                   data-testid={`chat-sound-${row.kind}`}
