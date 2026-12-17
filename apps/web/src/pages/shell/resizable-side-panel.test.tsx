@@ -122,6 +122,68 @@ describe("ResizableSidePanel", () => {
     expect(show(true, 1500).hasAttribute("inert")).toBe(false);
     expect(document.activeElement).toBe(message);
   });
+
+  it("coalesces drag pointermove via rAF without re-rendering children until pointerup", () => {
+    const frames: Array<FrameRequestCallback> = [];
+    let nextId = 1;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.push(cb);
+      return nextId++;
+    });
+    const cancelSpy = vi.fn();
+    vi.stubGlobal("cancelAnimationFrame", cancelSpy);
+
+    try {
+      localStorage.clear();
+      sidebarWidth = 72;
+      window.innerWidth = 1500;
+      let childRenders = 0;
+      function CountedChild() {
+        childRenders += 1;
+        return <div>Panel body</div>;
+      }
+      act(() => {
+        root.render(
+          <ResizableSidePanel open panel="settings">
+            <CountedChild />
+          </ResizableSidePanel>,
+        );
+      });
+      const panel = host.querySelector<HTMLElement>('[data-testid="side-panel"]')!;
+      const handle = host.querySelector<HTMLHRElement>("hr")!;
+      handle.setPointerCapture = vi.fn();
+      handle.hasPointerCapture = vi.fn(() => true);
+      handle.releasePointerCapture = vi.fn();
+
+      const firePointer = (type: string, clientX: number) => {
+        const event = new MouseEvent(type, { bubbles: true, clientX, button: 0 });
+        Object.defineProperty(event, "pointerId", { value: 1 });
+        act(() => {
+          handle.dispatchEvent(event);
+        });
+      };
+
+      firePointer("pointerdown", 1000);
+      const rendersAfterDown = childRenders;
+      firePointer("pointermove", 950);
+      firePointer("pointermove", 900);
+      expect(frames).toHaveLength(1);
+      expect(childRenders).toBe(rendersAfterDown);
+
+      frames.shift()!(16);
+      expect(panel.style.getPropertyValue("--panel-width")).toBe("484px");
+      expect(handle.getAttribute("aria-valuenow")).toBe("484");
+      expect(childRenders).toBe(rendersAfterDown);
+
+      firePointer("pointermove", 880);
+      firePointer("pointerup", 880);
+      expect(cancelSpy).toHaveBeenCalled();
+      expect(panel.style.getPropertyValue("--panel-width")).toBe("504px");
+      expect(localStorage.getItem("rakazo:right-panel-width")).toBe("504");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("ResizableSidePanel keyboard", () => {

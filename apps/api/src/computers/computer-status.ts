@@ -1,10 +1,12 @@
 import {
   DISK_WARNING_PERCENT,
   diskUsedPercent,
+  effectiveDiskLimitBytes,
   holdsUserControl,
+  homeUsedPercent,
   sandboxKindCapabilities,
 } from "@rakazo/adapters";
-import type { ComputerStatus } from "@rakazo/contracts";
+import type { ComputerStatus, ComputerStorage } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runsOnComputer } from "@rakazo/db";
@@ -69,6 +71,8 @@ export function toComputerStatus(
     maintenanceId?: string | null;
     diskUsedBytes?: bigint | null;
     diskFreeBytes?: bigint | null;
+    homeUsedBytes?: bigint | null;
+    diskLimitBytes?: bigint | null;
     diskDismissedPercent?: number | null;
     lastRestartAt?: Date | null;
     lastRestartReason?: string | null;
@@ -110,11 +114,32 @@ export function toComputerStatus(
               computer?.state === "error"
             ? computer.state
             : "stopped";
-  const diskPercent = computer ? diskUsedPercent(computer) : null;
-  const diskFull =
-    diskPercent !== null &&
-    diskPercent >= DISK_WARNING_PERCENT &&
-    diskPercent > (computer?.diskDismissedPercent ?? 0);
+  const botPercent = computer ? homeUsedPercent(computer) : null;
+  const hostPercent = computer ? diskUsedPercent(computer) : null;
+  const dismissed = computer?.diskDismissedPercent ?? 0;
+  const botWarning =
+    botPercent !== null && botPercent >= DISK_WARNING_PERCENT && botPercent > dismissed;
+  const hostLow =
+    hostPercent !== null && hostPercent >= DISK_WARNING_PERCENT && hostPercent > dismissed;
+  const diskPercent = botWarning ? botPercent : hostLow ? hostPercent : null;
+  const diskFull = diskPercent !== null;
+  const storage: ComputerStorage | undefined =
+    computer && !capabilities.unavailable && !capabilities.runsOnUserMachine
+      ? {
+          usedBytes: computer.homeUsedBytes != null ? Number(computer.homeUsedBytes) : null,
+          limitBytes: Number(effectiveDiskLimitBytes(computer)),
+          usedPercent: botPercent,
+          hostFreeBytes: computer.diskFreeBytes != null ? Number(computer.diskFreeBytes) : null,
+          hostTotalBytes:
+            computer.diskUsedBytes != null &&
+            computer.diskFreeBytes != null &&
+            computer.diskUsedBytes + computer.diskFreeBytes > 0n
+              ? Number(computer.diskUsedBytes + computer.diskFreeBytes)
+              : null,
+          warning: botWarning,
+          hostLow,
+        }
+      : undefined;
   const showRestartNotice = Boolean(
     computer?.lastRestartAt &&
       computer.lastRestartReason &&
@@ -151,7 +176,8 @@ export function toComputerStatus(
       : {}),
     terminalAvailable: capabilities.terminal,
     ...(capabilities.runsOnUserMachine ? { runsOnUserMachine: true } : {}),
-    ...(diskFull ? { diskFullPercent: diskPercent } : {}),
+    ...(diskFull ? { diskFullPercent: Math.min(100, diskPercent) } : {}),
+    ...(storage ? { storage } : {}),
     ...(showRestartNotice
       ? {
           lastRestartAt: computer!.lastRestartAt!.toISOString(),

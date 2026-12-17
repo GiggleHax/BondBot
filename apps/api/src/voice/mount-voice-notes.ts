@@ -8,20 +8,28 @@ import { sttFallbackFromEnv } from "./stt-fallback.js";
 export function mountVoiceNotes(
   app: Hono,
   deps: Omit<VoiceNoteDeps, "env">,
-  { dataDir, mcpAllowPrivateEndpoint, maxAttachmentsPerMessage, sttFallback }: AppEnv,
+  env: AppEnv,
   authenticate: Parameters<typeof mountVoiceNoteRoutes>[3],
 ) {
+  const {
+    dataDir,
+    mcpAllowPrivateEndpoint,
+    maxAttachmentsPerMessage,
+    deploymentVoice,
+    sttFallback,
+  } = env;
   const voiceNoteDeps: VoiceNoteDeps = {
     ...deps,
     env: {
       dataDir,
       mcpAllowPrivateEndpoint,
       maxAttachmentsPerMessage,
+      deploymentVoice,
       sttFallback: sttFallback ?? sttFallbackFromEnv(),
     },
   };
   const voiceNotes = createVoiceNotes(voiceNoteDeps);
-  mountVoiceNoteRoutes(app, voiceNoteDeps, voiceNotes, authenticate);
+  mountVoiceNoteRoutes(app, voiceNoteDeps, voiceNotes, authenticate, env);
   voiceNotes.start();
   return voiceNotes;
 }

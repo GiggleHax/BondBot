@@ -1,4 +1,5 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { meetingSummaryInstruction, recordedSpeech } from "@rakazo/contracts";
 import {
   expandSkillReferencesInPrompt,
   formatSkillRunPrompt,
@@ -30,6 +31,7 @@ import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { buildApprovalContinuation } from "../lifecycle/run-effects.js";
 import { createReplyState } from "../lifecycle/run-progress.js";
 import { liveCommentaryEnabled } from "../lifecycle/user-progress.js";
+import { approvalRuleCallArgs, SUGGEST_APPROVAL_RULE } from "../tools/run-tools-approval-rules.js";
 import { offlineUserComputerCalls } from "../tools/run-tools-user-computer.js";
 import { withLatestStepScreenshot, withRecentTurnImages } from "../turn/run-turn-images.js";
 import { missingTurnImagesInstruction } from "../turn/run-turn-images.prompt.js";
@@ -53,6 +55,7 @@ import {
 } from "./run-context.js";
 import {
   connectedPluginsInstruction,
+  conversationReplyPrompt,
   taughtSkillsInstruction,
   userComputerTurnInstruction,
   voiceCallInstruction,
@@ -107,7 +110,6 @@ export async function createRunContext(
     task,
     thread,
     conversationThread,
-    savedSkills,
   } = parts.records;
   const { connectedPlugins, context, memoryScope, runAbortController, semanticMemory } =
     parts.connected;
@@ -215,7 +217,12 @@ export async function createRunContext(
     bot,
     thread,
     privateMemberUserId,
-    task,
+    // Ordinary call review sees the same permitted expansion as the model.
+    // Trust loaders continue to use the owner's original words.
+    task:
+      parts.turnContext.routinePrompt === undefined
+        ? task
+        : { ...task, prompt: parts.turnContext.routinePrompt },
     context,
     abortController: runAbortController,
     runtimeAbortController: new AbortController(),
@@ -343,7 +350,7 @@ export async function buildTurnPrompt(
   } = parts.capabilities;
   const { approvedEffects, tools } = parts.tools;
   const { ctx } = parts;
-  // A routine with its owner's computer runs the exact text they approved, skills already expanded,
+  // A routine with its owner's computer runs the exact text they approved
   // and reads no app or skill names, which others can change after the owner approved it.
   const pluginLine = ownerComputerRoutine
     ? undefined
@@ -363,17 +370,31 @@ export async function buildTurnPrompt(
   );
   const agentSkillsLine = formatSkillsCatalogInstruction(runAgentSkills);
   const missingImagesInstruction = missingTurnImagesInstruction(turnBlocks, currentTurnImages);
-  const taskPrompt = expandSkillReferencesInPrompt(
-    [task.prompt, attachedFilesPrompt, missingImagesInstruction].filter(Boolean).join("\n\n"),
-    runAgentSkills,
-  );
-  const invokedSkill = runSavedSkills.find(
-    (skill) =>
-      // Taught skills are the space's. Only a person's own message may pull in one someone
-      // else taught; any other run, a routine included, follows only those its own person taught.
-      ((ownerStartedRun && run.trigger !== "routine") || skill.userId === run.userId) &&
-      promptInvokesSkill(taskPrompt, skill.name || skill.goal),
-  );
+  const { routinePrompt } = parts.turnContext;
+  const input = [
+    routinePrompt === undefined && recordedSpeech(task.prompt) !== undefined
+      ? meetingSummaryInstruction
+      : undefined,
+    routinePrompt ?? task.prompt,
+    attachedFilesPrompt,
+    missingImagesInstruction,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const taskPrompt =
+    routinePrompt === undefined ? expandSkillReferencesInPrompt(input, runAgentSkills) : input;
+  const invokedSkill =
+    !task.routinePromptSnapshot &&
+    runSavedSkills.find(
+      (skill) =>
+        // Taught skills are the space's. Only a person's own message may pull in one someone
+        // else taught; any other run, a routine included, follows only those its own person taught.
+        ((ownerStartedRun && run.trigger !== "routine") || skill.userId === run.userId) &&
+        promptInvokesSkill(
+          parts.records.routineInstructions ?? taskPrompt,
+          skill.name || skill.goal,
+        ),
+    );
   const basePrompt = invokedSkill
     ? `${formatSkillRunPrompt(
         invokedSkill.name || invokedSkill.goal.slice(0, 80),
@@ -401,20 +422,29 @@ export async function buildTurnPrompt(
     if (checkpointModelResolver && !turnCheckpoint)
       throw new Error("Pinned computer mode checkpoint cannot be restored");
   }
+  const listedTools = partitionTools(tools).listed;
   const approvalContinuation = turnCheckpoint
     ? undefined
     : buildApprovalContinuation(
-        approvedEffects,
+        approvedEffects.map((effect) =>
+          effect.kind === SUGGEST_APPROVAL_RULE
+            ? { ...effect, request: approvalRuleCallArgs(effect.request) }
+            : effect,
+        ),
         (request) => redactSecrets(JSON.stringify(request), runSecrets),
-        { exposedToolNames: new Set(partitionTools(tools).listed.map((tool) => tool.name)) },
+        {
+          exposedToolNames: new Set(listedTools.map((tool) => tool.name)),
+          exposedTools: listedTools,
+        },
       );
   const lateSince = current.lateSince ?? firstLateSince;
-  const [replyCtxRow, userRow, routineRow, sharedSpaceNote, groupDirectory] = await Promise.all([
+  const [replyContextRow, userRow, routine, sharedSpaceNote, groupDirectory] = await Promise.all([
     loadReplyContext(deps.prisma, thread.id, run.sourceMessageId),
     bestEffort(
       "load the user's timezone for its run's prompt",
       deps.prisma.user.findUnique({ where: { id: run.userId }, select: { timezone: true } }),
     ),
+    // Daily check-ins share the routine trigger but belong to no routine.
     run.trigger === "routine" && run.routineId
       ? bestEffort(
           "load the routine for its run's prompt",
@@ -446,29 +476,33 @@ export async function buildTurnPrompt(
       ? Promise.resolve(undefined)
       : loadBotGroupDirectory(deps.prisma, run),
   ]);
-  const replyContext = replyCtxRow?.note;
+  const replyContext = replyContextRow?.note;
   const userTimeZone = userRow?.timezone;
   let routineNote: string | undefined;
   let lateRoutineNote: string | undefined;
   if (run.trigger === "routine" && run.routineId) {
     // The name is not part of what the owner approved, and any of their runs can rename it.
     routineNote = routineRunInstruction(
-      ownerComputerRoutine ? undefined : routineRow?.name,
+      ownerComputerRoutine ? undefined : routine?.name,
       parts.records.historyReach === "recent",
-      routineRow ? routineEnded(routineRow) : false,
+      routine ? routineEnded(routine) : false,
     );
-    if (routineRow && lateSince)
-      lateRoutineNote = lateRoutineRunInstruction(
-        lateSince,
-        executionStartedAt,
-        routineRow.timezone,
-      );
+    if (routine && lateSince)
+      lateRoutineNote = lateRoutineRunInstruction(lateSince, executionStartedAt, routine.timezone);
   }
+  const previous =
+    (run.trigger === "user" || run.trigger === "messaging") && !speakers
+      ? history.findLast((m) => m.role === "user" && m.id !== currentTurnMessage?.id)
+      : undefined;
   const prompt = [
     replyContext,
     parts.meetingContext,
     routineNote,
-    run.trigger === "reaction" && replyContext ? undefined : basePrompt,
+    run.trigger === "reaction" && replyContext
+      ? undefined
+      : previous
+        ? conversationReplyPrompt(previous.content, basePrompt)
+        : basePrompt,
     takeoverResume?.promptNote,
     approvalContinuation,
     // A hang-up turn is read, not heard: no spoken-reply constraint.
@@ -566,6 +600,7 @@ export async function buildTurnPrompt(
     taughtSkillsLine,
     agentSkillsLine,
     taskPrompt,
+    basePrompt,
     prompt,
     hasHistoricalContext: historicalContext.length + recalledContext.length > 0,
     runtimeHistory,

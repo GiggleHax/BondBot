@@ -66,6 +66,46 @@ describe("toComputerStatus", () => {
     expect(status({ diskDismissedPercent: 90 }).diskFullPercent).toBe(91);
     expect(status({ diskUsedBytes: null }).diskFullPercent).toBeUndefined();
   });
+
+  it("reports actual bot storage separately from host disk usage", () => {
+    const GiB = 1024n ** 3n;
+    const status = toComputerStatus("bot", {
+      kind: "docker",
+      state: "running",
+      scope: "dedicated",
+      controlHolder: "none",
+      homeRevision: "saved",
+      diskUsedBytes: 95n * GiB,
+      diskFreeBytes: 5n * GiB,
+      homeUsedBytes: 1n * GiB,
+      diskLimitBytes: 10n * GiB,
+    });
+    expect(ComputerStatusSchema.parse(status).storage).toEqual({
+      usedBytes: Number(1n * GiB),
+      limitBytes: Number(10n * GiB),
+      usedPercent: 10,
+      hostFreeBytes: Number(5n * GiB),
+      hostTotalBytes: Number(100n * GiB),
+      warning: false,
+      hostLow: true,
+    });
+
+    const nearLimit = toComputerStatus("bot", {
+      kind: "docker",
+      state: "running",
+      scope: "dedicated",
+      controlHolder: "none",
+      homeRevision: "saved",
+      diskUsedBytes: 20n * GiB,
+      diskFreeBytes: 480n * GiB,
+      homeUsedBytes: 9n * GiB,
+      diskLimitBytes: 10n * GiB,
+    });
+    expect(nearLimit.storage?.warning).toBe(true);
+    expect(nearLimit.storage?.hostLow).toBe(false);
+    expect(nearLimit.storage?.usedPercent).toBe(90);
+    expect(nearLimit.diskFullPercent).toBe(90);
+  });
   it("passes through what the bot is doing with its computer", () => {
     const computer = {
       kind: "fake",

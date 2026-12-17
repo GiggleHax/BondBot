@@ -39,10 +39,10 @@ export interface ObjectStorage {
   /** Writes the whole stream as one object, replacing any object with that key. */
   put(key: string, body: AsyncIterable<Uint8Array>): Promise<void>;
   /** Throws when the object does not exist. */
-  get(key: string): AsyncIterable<Uint8Array>;
-  list(prefix: string): AsyncIterable<{ key: string; lastModified: Date }>;
+  get(key: string, signal?: AbortSignal): AsyncIterable<Uint8Array>;
+  list(prefix: string, signal?: AbortSignal): AsyncIterable<{ key: string; lastModified: Date }>;
   /** Missing keys are not an error. */
-  delete(keys: readonly string[]): Promise<void>;
+  delete(keys: readonly string[], signal?: AbortSignal): Promise<void>;
 }
 
 /** Identifies the data key being wrapped; implementations bind it into the wrap. */
@@ -65,6 +65,7 @@ export interface KeyProvider {
   describe(): AdapterDescriptor<{ rotate: boolean }>;
   /** Master key that new wraps use. Older ids stay valid for unwrap. */
   activeKeyId(): string;
+  readonly wrapTimeoutMs?: number;
   wrap(dataKey: Uint8Array, context: KeyWrapContext): Promise<WrappedDataKey>;
   unwrap(wrapped: WrappedDataKey, context: KeyWrapContext): Promise<Uint8Array>;
 }

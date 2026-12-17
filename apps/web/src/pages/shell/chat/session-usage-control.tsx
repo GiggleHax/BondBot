@@ -19,6 +19,48 @@ export function formatCompactTokens(tokens: number): string {
   return `${String(m).replace(/\.0$/, "")}M`;
 }
 
+const numberFormatCache = new Map<string, Intl.NumberFormat>();
+const dateFormatCache = new Map<string, Intl.DateTimeFormat>();
+
+function getNumberFormatter(locale: string, options?: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const key = options
+    ? `${locale}|${options.style ?? ""}|${options.currency ?? ""}|${options.minimumFractionDigits ?? ""}|${options.maximumFractionDigits ?? ""}`
+    : locale;
+  let fmt = numberFormatCache.get(key);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(locale, options);
+    numberFormatCache.set(key, fmt);
+  }
+  return fmt;
+}
+
+function getUsdFormatter(
+  locale: string,
+  minimumFractionDigits: number,
+  maximumFractionDigits = minimumFractionDigits,
+): Intl.NumberFormat {
+  return getNumberFormatter(locale, {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits,
+    maximumFractionDigits,
+  });
+}
+
+function getSessionDateFormatter(locale: string): Intl.DateTimeFormat {
+  let fmt = dateFormatCache.get(locale);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    dateFormatCache.set(locale, fmt);
+  }
+  return fmt;
+}
+
 /** Formats a USD cost for compact pills (3 decimals below 1 cent) or detailed rows (4 decimals below 1 cent). */
 export function formatSessionCost(
   costUsd: number | null | undefined,
@@ -27,56 +69,26 @@ export function formatSessionCost(
   if (costUsd == null || !Number.isFinite(costUsd)) return "—";
   const locale = options.locale ?? "en-US";
   if (costUsd === 0) {
-    return new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency: "USD",
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(0);
+    return getUsdFormatter(locale, 2).format(0);
   }
   const threshold = options.compact ? 0.001 : 0.0001;
   if (costUsd > 0 && costUsd < threshold) {
-    const formattedFloor = new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency: "USD",
-      minimumFractionDigits: options.compact ? 3 : 4,
-      maximumFractionDigits: options.compact ? 3 : 4,
-    }).format(threshold);
+    const formattedFloor = getUsdFormatter(locale, options.compact ? 3 : 4).format(threshold);
     return `<${formattedFloor}`;
   }
   if (costUsd < 0.01) {
     const digits = options.compact ? 3 : 4;
-    return new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency: "USD",
-      minimumFractionDigits: digits,
-      maximumFractionDigits: digits,
-    }).format(costUsd);
+    return getUsdFormatter(locale, digits).format(costUsd);
   }
-  return new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(costUsd);
+  return getUsdFormatter(locale, 2).format(costUsd);
 }
 
 function formatRatePerMillion(rate: number, locale: string): string {
   if (rate === 0) return "$0";
   if (rate < 0.01) {
-    return new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency: "USD",
-      minimumFractionDigits: 3,
-      maximumFractionDigits: 4,
-    }).format(rate);
+    return getUsdFormatter(locale, 3, 4).format(rate);
   }
-  return new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 3,
-  }).format(rate);
+  return getUsdFormatter(locale, 2, 3).format(rate);
 }
 
 function contextTone(percent: number | null): { text: string; fill: string } {
@@ -179,13 +191,8 @@ export function SessionUsagePopover({
   if (!enabled || isError || !data) return null;
 
   const locale = i18n.locale;
-  const countFmt = new Intl.NumberFormat(locale);
-  const dateFmt = new Intl.DateTimeFormat(locale, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  const countFmt = getNumberFormatter(locale);
+  const dateFmt = getSessionDateFormatter(locale);
   const count = (value: number) => countFmt.format(value);
 
   const tokensText = `${formatCompactTokens(data.totalTokens)}${data.tokensPartial ? "+" : ""}`;

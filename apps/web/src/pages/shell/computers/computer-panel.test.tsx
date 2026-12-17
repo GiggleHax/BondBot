@@ -164,26 +164,174 @@ it("shows a computer of a kind this build does not know like any other", async (
 });
 
 it.each([computer("running"), computer("suspended")])(
-  "warns that the disk is nearly full and offers a clean up",
+  "warns with real storage data, explains Clean up, and offers Give bot more space",
   async (status) => {
-    const disk = { onCleanUpDisk: vi.fn(), onDismissDiskWarning: vi.fn() };
-    await render({ ...status, diskFullPercent: 93 }, vi.fn(), disk);
-    const warning = container.querySelector('[data-testid="computer-disk-warning"]');
-    expect(warning?.textContent).toContain("Clean up");
-    const [cleanUp, dismiss] = warning?.querySelectorAll("button") ?? [];
+    const GiB = 1024 ** 3;
+    const disk = {
+      onCleanUpDisk: vi.fn(),
+      onDismissDiskWarning: vi.fn(),
+      onExpandDisk: vi.fn(),
+    };
+    await act(async () => {
+      root.render(
+        <ComputerPanel
+          bot={bot}
+          computer={{
+            ...status,
+            diskFullPercent: 92,
+            storage: {
+              usedBytes: 4.6 * GiB,
+              limitBytes: 5 * GiB,
+              usedPercent: 92,
+              hostFreeBytes: 40 * GiB,
+              hostTotalBytes: 250 * GiB,
+              warning: true,
+              hostLow: false,
+            },
+          }}
+          computerOpen={false}
+          embeddedScreenUrl={null}
+          screenFrameRef={() => undefined}
+          computerScreenError={null}
+          computerBooting={null}
+          booting={false}
+          showingRecoveryHint={false}
+          showComputerRecoveryHint={false}
+          onRecovered={() => undefined}
+          onRecoveryDismissed={() => undefined}
+          onWake={vi.fn()}
+          onOpen={vi.fn()}
+          {...disk}
+        />,
+      );
+    });
+    const warning = container.querySelector('[data-testid="computer-disk-warning"]')!;
+    expect(warning.textContent).toContain("4.6 GB of 5 GB");
+    expect(warning.textContent).toContain("92%");
+    expect(warning.textContent).toContain("40 GB free of 250 GB on host drive");
+    expect(warning.textContent).toContain("Clean up asks Ada in chat");
+    const buttons = [...warning.querySelectorAll("button")];
+    const expand = buttons.find((b) => b.textContent?.includes("Give bot more space"));
+    const cleanUp = buttons.find((b) => b.textContent?.includes("Clean up"));
+    const dismiss = warning.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]');
+    await act(async () => expand?.click());
     await act(async () => cleanUp?.click());
     await act(async () => dismiss?.click());
+    expect(disk.onExpandDisk).toHaveBeenCalledOnce();
     expect(disk.onCleanUpDisk).toHaveBeenCalledOnce();
     expect(disk.onDismissDiskWarning).toHaveBeenCalledOnce();
   },
 );
 
+it("separates host drive low warning with total capacity from the bot's own usage", async () => {
+  const GiB = 1024 ** 3;
+  const disk = { onCleanUpDisk: vi.fn(), onDismissDiskWarning: vi.fn() };
+  await render(
+    {
+      ...computer("running"),
+      diskFullPercent: 95,
+      storage: {
+        usedBytes: 0.5 * GiB,
+        limitBytes: 5 * GiB,
+        usedPercent: 10,
+        hostFreeBytes: 8 * GiB,
+        hostTotalBytes: 200 * GiB,
+        warning: false,
+        hostLow: true,
+      },
+    },
+    vi.fn(),
+    disk,
+  );
+  const warning = container.querySelector('[data-testid="computer-disk-warning"]')!;
+  expect(warning.textContent).toContain("Host drive low (8 GB free of 200 GB)");
+  expect(warning.textContent).toContain("512 MB of 5 GB");
+  expect(warning.textContent).not.toContain("95% full");
+});
+
+it("shows animated waking and connecting feedback until the screen finishes connecting", async () => {
+  await act(async () => {
+    root.render(
+      <ComputerPanel
+        bot={bot}
+        computer={null}
+        computerOpen={false}
+        embeddedScreenUrl={null}
+        screenFrameRef={() => undefined}
+        computerScreenError={null}
+        computerBooting={null}
+        booting
+        showingRecoveryHint={false}
+        showComputerRecoveryHint={false}
+        onRecovered={() => undefined}
+        onRecoveryDismissed={() => undefined}
+        onWake={vi.fn()}
+        onOpen={vi.fn()}
+      />,
+    );
+  });
+  expect(container.querySelector('[data-testid="computer-wake-booting"]')?.textContent).toContain(
+    "Booting live desktop…",
+  );
+  expect(container.querySelector('[data-state="idle"]')).toBeNull();
+
+  await act(async () => {
+    root.render(
+      <ComputerPanel
+        bot={bot}
+        computer={computer("running")}
+        computerOpen={false}
+        embeddedScreenUrl="https://screen.example.test/"
+        screenConnecting
+        screenFrameRef={() => undefined}
+        computerScreenError={null}
+        computerBooting={null}
+        booting={false}
+        showingRecoveryHint={false}
+        showComputerRecoveryHint={false}
+        onRecovered={() => undefined}
+        onRecoveryDismissed={() => undefined}
+        onWake={vi.fn()}
+        onOpen={vi.fn()}
+      />,
+    );
+  });
+  expect(
+    container.querySelector('[data-testid="computer-preview-connecting"]')?.textContent,
+  ).toContain("Connecting to the screen…");
+
+  await act(async () => {
+    root.render(
+      <ComputerPanel
+        bot={bot}
+        computer={computer("running")}
+        computerOpen={false}
+        embeddedScreenUrl="https://screen.example.test/"
+        screenConnecting={false}
+        screenFrameRef={() => undefined}
+        computerScreenError={null}
+        computerBooting={null}
+        booting={false}
+        showingRecoveryHint={false}
+        showComputerRecoveryHint={false}
+        onRecovered={() => undefined}
+        onRecoveryDismissed={() => undefined}
+        onWake={vi.fn()}
+        onOpen={vi.fn()}
+      />,
+    );
+  });
+  expect(container.querySelector('[data-testid="computer-preview-connecting"]')).toBeNull();
+});
+
 it("holds Clean up while a clean up is being sent", async () => {
   const disk = { cleaningUpDisk: true, onCleanUpDisk: vi.fn(), onDismissDiskWarning: vi.fn() };
   await render({ ...computer("running"), diskFullPercent: 93 }, vi.fn(), disk);
-  const [cleanUp] =
-    container.querySelector('[data-testid="computer-disk-warning"]')?.querySelectorAll("button") ??
-    [];
+  const cleanUp = [
+    ...(container
+      .querySelector('[data-testid="computer-disk-warning"]')
+      ?.querySelectorAll("button") ?? []),
+  ].find((b) => b.textContent?.includes("Sending") || b.textContent?.includes("Clean up"));
   expect(cleanUp?.hasAttribute("disabled")).toBe(true);
 });
 

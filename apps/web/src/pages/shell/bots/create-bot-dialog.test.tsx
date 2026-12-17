@@ -2,11 +2,14 @@
 
 import type {
   BotAvatarSet,
+  ComputerStorageOverview,
   ModelCatalogEntry,
   ModelCredential,
   Space,
   VpnProfileInfo,
 } from "@rakazo/contracts";
+import { BOT_COLORS } from "@rakazo/contracts";
+import type { ExistingBotLook } from "@rakazo/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -20,6 +23,7 @@ const rpcMocks = vi.hoisted(() => ({
   credentials: [] as ModelCredential[],
   catalog: [] as ModelCatalogEntry[],
   me: null as { defaultProvider: string | null; defaultModel: string | null } | null,
+  storageOverview: null as ComputerStorageOverview | null,
 }));
 
 vi.mock("../../../lib/query/rpc", () => {
@@ -27,6 +31,9 @@ vi.mock("../../../lib/query/rpc", () => {
     models: {
       credentials: vi.fn(async () => rpcMocks.credentials),
       list: vi.fn(async () => rpcMocks.catalog),
+    },
+    computer: {
+      storageOverview: vi.fn(async () => rpcMocks.storageOverview),
     },
     me: vi.fn(async () => rpcMocks.me),
     spacePolicy: {
@@ -50,6 +57,7 @@ beforeEach(() => {
   rpcMocks.credentials = [];
   rpcMocks.catalog = [];
   rpcMocks.me = null;
+  rpcMocks.storageOverview = null;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.ResizeObserver ??= class {
     observe() {}
@@ -83,12 +91,14 @@ async function render(
   vpn?: ComputerVpnController,
   spaces: Space[] = [],
   currentSpaceId: string | null = spaces[0]?.id ?? null,
+  bots: readonly ExistingBotLook[] = [],
 ) {
   await act(async () => {
     root.render(
       <CreateBotDialog
         avatarSet={avatarSet}
         vpn={vpn}
+        bots={bots}
         spaces={spaces}
         currentSpaceId={currentSpaceId}
         onCancel={() => undefined}
@@ -507,6 +517,48 @@ describe("CreateBotDialog", () => {
     expect(onCreate.mock.lastCall?.[0][0]).not.toHaveProperty("spaceId");
   });
 
+  it("starts with a least-used color from the existing bots", async () => {
+    const onCreate = vi.fn(async (_inputs: CreateBotDialogInput[]) => undefined);
+    const unused = BOT_COLORS.at(-1)!;
+    const existing = BOT_COLORS.slice(0, -1).map((color, index) => ({
+      id: `bot-${index}`,
+      color,
+    }));
+    await render(onCreate, "organic", undefined, [], null, existing);
+    await typeName("Scout");
+    await click(button("Create"));
+    expect(onCreate.mock.lastCall?.[0][0]).toMatchObject({ color: unused });
+  });
+
+  it("uses the selected space's bots when switching spaces before picking a look", async () => {
+    const onCreate = vi.fn(async (_inputs: CreateBotDialogInput[]) => undefined);
+    const unusedInBeta = BOT_COLORS[0]!;
+    const spacesWithBots = [
+      {
+        id: "space-a",
+        name: "Alpha",
+        bots: [{ id: "a-1", color: unusedInBeta }],
+      },
+      {
+        id: "space-b",
+        name: "Beta",
+        bots: BOT_COLORS.slice(1).map((color, index) => ({ id: `b-${index}`, color })),
+      },
+    ] as Space[];
+    await render(onCreate, "organic", undefined, spacesWithBots, "space-a");
+    await click(document.querySelector<HTMLElement>('[data-testid="create-bot-space"]')!);
+    const betaOption = [...document.querySelectorAll('[role="option"]')].find(
+      (element) => element.textContent === "Beta",
+    ) as HTMLElement;
+    await click(betaOption);
+    await typeName("Scout");
+    await click(button("Create"));
+    expect(onCreate.mock.lastCall?.[0][0]).toMatchObject({
+      spaceId: "space-b",
+      color: unusedInBeta,
+    });
+  });
+
   it("shows the error and stays open when creating fails", async () => {
     await render(async () => {
       throw new Error("Bot limit reached");
@@ -517,6 +569,50 @@ describe("CreateBotDialog", () => {
       "Bot limit reached",
     );
     expect(document.querySelector('[data-testid="create-bot-dialog"]')).not.toBeNull();
+  });
+
+  it("shows the 1-15 GB storage slider, pie chart, and blocks creation when exceeding free drive space", async () => {
+    const GiB = 1024 ** 3;
+    rpcMocks.storageOverview = {
+      driveTotalBytes: 100 * GiB,
+      driveFreeBytes: 4 * GiB,
+      driveUsedBytes: 96 * GiB,
+      allocatedBytes: 5 * GiB,
+      botsUsedBytes: 2 * GiB,
+      computerCount: 1,
+      teamComputerLimitBytes: null,
+      teamComputerUsedBytes: null,
+      defaultGb: 5,
+      minGb: 1,
+      maxGb: 15,
+    };
+    const onCreate = vi.fn(async (_inputs: CreateBotDialogInput[]) => undefined);
+    await render(onCreate);
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain("Not enough free drive space"),
+    );
+
+    expect(document.querySelector('[data-testid="create-bot-storage-slider"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="storage-pie-chart"]')).not.toBeNull();
+    // Default 5 GB exceeds the 4 GB free on the drive, so Create is blocked with an explanation.
+    await typeName("Scout");
+    expect(button("Create")?.hasAttribute("disabled")).toBe(true);
+    expect(onCreate).not.toHaveBeenCalled();
+
+    // When enough space is free, diskLimitGb is passed through on create.
+    rpcMocks.storageOverview = {
+      ...rpcMocks.storageOverview,
+      driveFreeBytes: 40 * GiB,
+      driveUsedBytes: 60 * GiB,
+    };
+    queryClient.clear();
+    await render(onCreate);
+    await vi.waitFor(() =>
+      expect(document.body.textContent).not.toContain("Not enough free drive space"),
+    );
+    await typeName("Scout");
+    await click(button("Create"));
+    expect(onCreate.mock.lastCall?.[0][0]).toMatchObject({ diskLimitGb: 5 });
   });
 });
 

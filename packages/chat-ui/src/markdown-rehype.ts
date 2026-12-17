@@ -68,26 +68,4 @@ function markNumbers() {
   };
 }
 
-function setMarkdownDirection() {
-  return (tree: HastNode) => {
-    const walk = (node: HastNode, parentTag?: string) => {
-      const tag = node.tagName ?? "";
-      if (tag === "code" && parentTag !== "pre") {
-        node.properties ??= {};
-        node.properties.dir = "ltr";
-      } else if (/^(?:p|li|h[1-6])$/.test(tag)) {
-        node.properties ??= {};
-        node.properties.dir = "auto";
-      }
-      for (const child of node.children ?? []) walk(child, tag);
-    };
-    walk(tree);
-  };
-}
-
-export const markdownRehypePlugins = [
-  preserveSkippedTableText,
-  rehypeDisplayMath,
-  setMarkdownDirection,
-  markNumbers,
-];
+export const markdownRehypePlugins = [preserveSkippedTableText, rehypeDisplayMath, markNumbers];

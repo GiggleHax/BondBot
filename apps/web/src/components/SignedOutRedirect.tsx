@@ -41,12 +41,12 @@ export function SignedOutRedirect({ to, children }: { to: string; children?: Rea
   useEffect(() => {
     let live = true;
     // On failure the normal destination stands.
-    fetchAuthCapabilities().then(
-      (loaded) => live && setCapabilities(loaded),
+    Promise.resolve(fetchAuthCapabilities()).then(
+      (loaded) => live && setCapabilities(loaded ?? {}),
       () => live && setCapabilities({}),
     );
     if (desktopAuth?.getSavedLogin) {
-      desktopAuth.getSavedLogin().then(
+      Promise.resolve(desktopAuth.getSavedLogin()).then(
         (saved) => {
           if (!live) return;
           if (saved?.email) {

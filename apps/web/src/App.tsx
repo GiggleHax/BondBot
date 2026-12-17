@@ -27,6 +27,7 @@ import { playServerSwitchFx } from "./components/ServerSwitchFx";
 import { SignedOutRedirect } from "./components/SignedOutRedirect";
 import { isAddingAccount } from "./lib/auth/account-switching";
 import { authClient } from "./lib/auth/auth";
+import { fetchAuthCapabilities } from "./lib/auth/auth-capabilities";
 import { readRememberMePreference, writeLastLoginEmail } from "./lib/auth/remember-login";
 import { hasSignedInBefore, rememberSignedIn } from "./lib/auth/returning-user";
 import {
@@ -58,13 +59,28 @@ import { QueryUserProvider, setQueryUser } from "./lib/query/query";
 import { rpc } from "./lib/query/rpc";
 import { useWorkspaceApps } from "./lib/use-lab";
 import { IntegrationCallbackPage } from "./pages/integrations/IntegrationCallback";
-import { IntegrationSetupPage } from "./pages/integrations/IntegrationSetup";
-import { McpOAuthCallbackPage } from "./pages/integrations/McpOAuthCallback";
-import { SlackInstallCallbackPage } from "./pages/integrations/SlackInstallCallback";
-import { SharedPagePage } from "./pages/SharedPage";
 import { ShellPage } from "./pages/Shell";
-import { ComputerSignInCallbackPage } from "./pages/settings/ComputerSignInCallback";
 import { AppRailLayout } from "./pages/shell/app-rail";
+
+const IntegrationSetupPage = lazyComponent(() =>
+  import("./pages/integrations/IntegrationSetup").then((module) => module.IntegrationSetupPage),
+);
+const McpOAuthCallbackPage = lazyComponent(() =>
+  import("./pages/integrations/McpOAuthCallback").then((module) => module.McpOAuthCallbackPage),
+);
+const SlackInstallCallbackPage = lazyComponent(() =>
+  import("./pages/integrations/SlackInstallCallback").then(
+    (module) => module.SlackInstallCallbackPage,
+  ),
+);
+const SharedPagePage = lazyComponent(() =>
+  import("./pages/SharedPage").then((module) => module.SharedPagePage),
+);
+const ComputerSignInCallbackPage = lazyComponent(() =>
+  import("./pages/settings/ComputerSignInCallback").then(
+    (module) => module.ComputerSignInCallbackPage,
+  ),
+);
 
 const AccountApiKeysPage = lazyComponent(() =>
   import("./pages/settings/AccountApiKeysPage").then((module) => module.default),
@@ -117,6 +133,11 @@ const AdminPage = lazyComponent(() =>
 );
 const AdminPluginsPage = lazyComponent(() =>
   import("./pages/plugins/AdminPluginsPage").then((module) => module.AdminPluginsPage),
+);
+const AdminBotTemplatesPage = lazyComponent(() =>
+  import("./pages/bot-templates/AdminBotTemplatesPage").then(
+    (module) => module.AdminBotTemplatesPage,
+  ),
 );
 const AdminSignedOutAccessPage = lazyComponent(() =>
   import("./pages/auth/AdminSignedOutAccessPage").then((module) => module.AdminSignedOutAccessPage),
@@ -284,11 +305,7 @@ function SessionApp() {
                 <Route
                   path="/"
                   element={
-                    user ? (
-                      <Navigate to="/app" replace />
-                    ) : (
-                      <SignedOutRedirect to={hasSignedInBefore() ? "/sign-in" : "/sign-up"} />
-                    )
+                    user ? <Navigate to="/app" replace /> : <DefaultAuthRedirect next={next} />
                   }
                 />
                 {["/sign-in", "/sign-in/email"].map((path) => (
@@ -474,6 +491,16 @@ function SessionApp() {
                   }
                 />
                 <Route
+                  path="/admin/templates"
+                  element={
+                    user ? (
+                      <AdminBotTemplatesPage />
+                    ) : (
+                      <SignedOutRedirect to="/sign-in?next=/admin/templates" />
+                    )
+                  }
+                />
+                <Route
                   path="/join/:invitationId"
                   element={
                     user ? (
@@ -499,9 +526,7 @@ function SessionApp() {
                     user ? (
                       <RedeemPage key={pathname} />
                     ) : (
-                      <SignedOutRedirect
-                        to={`${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname)}`}
-                      />
+                      <DefaultAuthRedirect next={pathname} keepNextWhenOpen />
                     )
                   }
                 />
@@ -602,6 +627,39 @@ function SessionApp() {
       </MarkdownLinkPrompt>
     </QueryUserProvider>
   );
+}
+
+function DefaultAuthRedirect({
+  next,
+  keepNextWhenOpen = false,
+}: {
+  next: string | null;
+  keepNextWhenOpen?: boolean;
+}) {
+  const returning = hasSignedInBefore();
+  const [registrationClosed, setRegistrationClosed] = useState<boolean>();
+  useEffect(() => {
+    if (returning) return;
+    let active = true;
+    void fetchAuthCapabilities().then(
+      (capabilities) => {
+        if (active) setRegistrationClosed(capabilities.registrationOpen === false);
+      },
+      () => {
+        // Keep the usual destination so the auth page can retry its capabilities lookup.
+        if (active) setRegistrationClosed(false);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [returning]);
+
+  if (!returning && registrationClosed === undefined) return <PageLoading />;
+  const path = returning || registrationClosed ? "/sign-in" : "/sign-up";
+  const query =
+    next && (keepNextWhenOpen || registrationClosed) ? `?next=${encodeURIComponent(next)}` : "";
+  return <SignedOutRedirect to={path + query} />;
 }
 
 /**

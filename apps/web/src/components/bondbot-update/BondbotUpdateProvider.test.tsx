@@ -5,16 +5,35 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConnectionMonitor, connectionMonitor } from "../../lib/connection-status";
+import type { BondbotUpdateContextValue } from "./BondbotUpdateProvider";
 import { BondbotUpdateProvider, useBondbotUpdate } from "./BondbotUpdateProvider";
 
-const { apply, progress, status } = vi.hoisted(() => ({
+const { apply, progress, resetApply, status } = vi.hoisted(() => ({
   apply: vi.fn(),
   progress: vi.fn<() => Promise<BondbotUpdateJob>>(),
+  resetApply: vi.fn(),
   status: vi.fn<() => Promise<Partial<BondbotUpdateAvailability>>>(),
 }));
 vi.mock("../../lib/query/query", () => ({
   useQueryUserId: () => "user-1",
-  useSave: () => ({ run: apply, reset: vi.fn(), pending: false, error: null }),
+  useSave: (options?: {
+    onSaved?: (saved: BondbotUpdateJob, input: string | undefined) => void;
+    onFailed?: (error: Error, input: string | undefined) => void;
+  }) => ({
+    run: async (input: string | undefined) => {
+      try {
+        const result = (await apply(input)) as BondbotUpdateJob | undefined;
+        if (result) options?.onSaved?.(result, input);
+        return result;
+      } catch (error) {
+        options?.onFailed?.(error as Error, input);
+        return undefined;
+      }
+    },
+    reset: resetApply,
+    pending: false,
+    error: null,
+  }),
   useSpaceQueries: () => ({
     bondbotUpdate: {
       status: {
@@ -34,6 +53,7 @@ const job = (patch: Partial<BondbotUpdateJob>) =>
 
 beforeEach(() => {
   apply.mockReset();
+  resetApply.mockReset();
   progress.mockReset();
   status.mockReset().mockResolvedValue({ canManage: true, canApply: true, updateAvailable: true });
   vi.useFakeTimers();
@@ -187,5 +207,206 @@ it("signals recovery after the browser comes online without any active streams",
   } finally {
     stop();
     unsubscribe();
+  }
+});
+
+it("picks up an update started in another window on focus and skips duplicate apply", async () => {
+  progress
+    .mockResolvedValueOnce(job({ running: false, phase: "idle", progress: 0 }))
+    .mockResolvedValueOnce(
+      job({ running: true, phase: "building", progress: 45, targetUiVersion: "0.40.0" }),
+    )
+    .mockResolvedValue(job({ running: true, phase: "building", progress: 50 }));
+  status.mockResolvedValue({
+    canManage: true,
+    canApply: true,
+    updateAvailable: true,
+    currentUiVersion: "0.39.0",
+    serverUiVersion: "0.39.0",
+    currentApiVersion: "1.30.2",
+    latestUiVersion: "0.40.0",
+    latestApiVersion: "1.30.2",
+  });
+  const view: { current: BondbotUpdateContextValue | null } = { current: null };
+  function Probe() {
+    view.current = useBondbotUpdate();
+    return null;
+  }
+  const client = new QueryClient();
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <BondbotUpdateProvider>
+            <Probe />
+          </BondbotUpdateProvider>
+        </QueryClientProvider>,
+      ),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(10));
+    expect(view.current?.isUpdating).toBe(false);
+
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(10));
+    expect(view.current?.isUpdating).toBe(true);
+    expect(view.current?.job?.phase).toBe("building");
+
+    await act(async () => view.current?.startUpdate());
+    expect(apply).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
+
+it("attaches to an in-flight update during startUpdate and on BONDBOT_UPDATE_BUSY", async () => {
+  progress
+    .mockResolvedValueOnce(job({ running: false, phase: "idle", progress: 0 }))
+    .mockResolvedValueOnce(job({ running: false, phase: "idle", progress: 0 }))
+    .mockResolvedValueOnce(job({ running: true, phase: "downloading", progress: 15 }))
+    .mockResolvedValue(job({ running: true, phase: "downloading", progress: 20 }));
+  apply.mockRejectedValueOnce(Object.assign(new Error("busy"), { code: "BONDBOT_UPDATE_BUSY" }));
+  status.mockResolvedValue({
+    canManage: true,
+    canApply: true,
+    updateAvailable: true,
+    currentUiVersion: "0.39.0",
+    serverUiVersion: "0.39.0",
+    currentApiVersion: "1.30.2",
+    latestUiVersion: "0.40.0",
+    latestApiVersion: "1.30.2",
+  });
+  const view: { current: BondbotUpdateContextValue | null } = { current: null };
+  function Probe() {
+    view.current = useBondbotUpdate();
+    return null;
+  }
+  const client = new QueryClient();
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <BondbotUpdateProvider>
+            <Probe />
+          </BondbotUpdateProvider>
+        </QueryClientProvider>,
+      ),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(10));
+    await act(async () => view.current?.startUpdate());
+    await act(async () => vi.advanceTimersByTimeAsync(10));
+    expect(apply).toHaveBeenCalledOnce();
+    expect(view.current?.isUpdating).toBe(true);
+    expect(view.current?.job?.phase).toBe("downloading");
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
+
+it("marks clientNeedsReload instead of offering update when serverUiVersion is already current", async () => {
+  progress.mockResolvedValue(job({ running: false, phase: "idle", progress: 0 }));
+  status.mockResolvedValue({
+    canManage: true,
+    canApply: true,
+    updateAvailable: true,
+    currentUiVersion: "0.38.0",
+    serverUiVersion: "0.40.0",
+    currentApiVersion: "1.30.2",
+    latestUiVersion: "0.40.0",
+    latestApiVersion: "1.30.2",
+  });
+  const view: { current: BondbotUpdateContextValue | null } = { current: null };
+  function Probe() {
+    view.current = useBondbotUpdate();
+    return null;
+  }
+  const client = new QueryClient();
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <BondbotUpdateProvider>
+            <Probe />
+          </BondbotUpdateProvider>
+        </QueryClientProvider>,
+      ),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(10));
+    expect(view.current?.availability?.updateAvailable).toBe(false);
+    expect(view.current?.showUpdate).toBe(false);
+    expect(view.current?.clientNeedsReload).toBe(true);
+    await act(async () => view.current?.startUpdate());
+    expect(apply).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
+
+it("does not loop polling when updater retains a previous succeeded job and still applies newer releases", async () => {
+  progress.mockResolvedValue(
+    job({
+      jobId: "job-prev-039",
+      running: false,
+      phase: "succeeded",
+      progress: 100,
+      restartRequired: false,
+      targetUiVersion: "0.39.0",
+    }),
+  );
+  status.mockResolvedValue({
+    canManage: true,
+    canApply: true,
+    updateAvailable: true,
+    currentUiVersion: "0.39.0",
+    serverUiVersion: "0.39.0",
+    currentApiVersion: "1.41.0",
+    latestUiVersion: "0.40.0",
+    latestApiVersion: "1.42.0",
+  });
+  apply.mockResolvedValueOnce(
+    job({
+      jobId: "job-next-040",
+      running: true,
+      phase: "downloading",
+      progress: 10,
+      targetUiVersion: "0.40.0",
+    }),
+  );
+  const view: { current: BondbotUpdateContextValue | null } = { current: null };
+  function Probe() {
+    view.current = useBondbotUpdate();
+    return null;
+  }
+  const client = new QueryClient();
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <BondbotUpdateProvider>
+            <Probe />
+          </BondbotUpdateProvider>
+        </QueryClientProvider>,
+      ),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    // Initial status + single sync refresh for the succeeded job; must not loop infinitely.
+    expect(status.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(progress.mock.calls.length).toBeLessThanOrEqual(2);
+
+    // Clicking "Update now" for a newer release (0.40.0 vs prior succeeded 0.39.0) must invoke apply.
+    await act(async () => view.current?.startUpdate());
+    await act(async () => vi.advanceTimersByTimeAsync(20));
+    expect(apply).toHaveBeenCalledWith("0.40.0");
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
   }
 });

@@ -3,6 +3,7 @@
   "AutofillAddressEnabled": false,
   "AutofillCreditCardEnabled": false,
   "DefaultPopupsSetting": 1,
+  "CommandLineFlagSecurityWarningsEnabled": false,
   "WebRtcIpHandlingPolicy": "disable_non_proxied_udp",
   "ExtensionSettings": {
     "edibdbjcniadpccecjdfdjjppcpchdlm": {

@@ -38,7 +38,7 @@ import {
   vaultImportOrigin,
 } from "@rakazo/contracts";
 import { retry } from "@rakazo/core";
-import { recordSecurityEvent, runAsSystem, settingsTarget } from "@rakazo/db";
+import { assertCanChangeBot, recordSecurityEvent, runAsSystem, settingsTarget } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import type { RouterDeps } from "../router.js";
@@ -325,11 +325,13 @@ export function vaultRoutes(ctx: RouterContext) {
         return rows.map(botSecretMetadataDto);
       }),
       put: authed.botSecrets.put.handler(async ({ context, input }) => {
-        await repos.getBot(context.actor, input.botId);
+        const bot = await repos.getBot(context.actor, input.botId);
+        await assertCanChangeBot(deps.prisma, context.actor, bot);
         return saveVaultCredential(deps, vaultScope(context.actor), input);
       }),
       remove: authed.botSecrets.remove.handler(async ({ context, input }) => {
-        await repos.getBot(context.actor, input.botId);
+        const bot = await repos.getBot(context.actor, input.botId);
+        await assertCanChangeBot(deps.prisma, context.actor, bot);
         const { removed } = await forgetBotSecret(
           deps.prisma,
           vaultScope(context.actor),

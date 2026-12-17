@@ -1,4 +1,4 @@
-import { globSync, readFileSync } from "node:fs";
+import { globSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,12 +40,67 @@ const processes: string[] = JSON.parse(
 // stay isolated too. Database runs give every file its own database, so they never share.
 const mutatesSharedState =
   /vi\.(mock|doMock|resetModules)\(|globalThis\.\w+ *=[^=]|(globalThis|global|window)\[[^\]]+\] *=[^=]|process\.env(\.\w+|\[[^\]]+\]) *=[^=]|delete process\.env|defineProperty\((globalThis|global|window|document|navigator|process)|process\.chdir|@vitest-environment|\.prototype\.\w+ *=[^=]|stubEnv\(\s*["'`](RAKAZO_LOCAL_|RAKAZO_OPENAI_COMPATIBLE|PI_)|@hono\/node-server/;
-const isolated = isolatedTestFiles(
-  include.flatMap((pattern) => globSync(pattern, { cwd: root })),
-  processes,
-  (file) =>
-    Boolean(process.env.COPY_TEST_DATABASE) ||
-    mutatesSharedState.test(readFileSync(path.join(root, file), "utf8")),
+// Opt-in database, canary, live-E2E, and backup suites skip every test unless their env flag is
+// set. Excluding them up front avoids transforming and importing 250+ heavy suites during offline
+// unit runs.
+const skippedSuites = [
+  ...(process.env.VERIFY_DATABASE === "1" || process.env.COPY_TEST_DATABASE === "1"
+    ? []
+    : [
+        "**/*.postgres.test.*",
+        "packages/testkit/src/product/{journeys,authorization,attachments,voice,search,executor-lifecycle,connections,bot-secrets}.test.ts",
+      ]),
+  ...(process.env.VERIFY_PROVIDERS ? [] : ["**/*.canary.test.*"]),
+  ...(process.env.RUN_COMPUTER_E2E === "1" ? [] : ["**/*.e2e.test.*"]),
+  ...(process.env.VERIFY_COMPOSE_BACKUP === "1" ? [] : ["**/*.backup.test.*"]),
+];
+
+type IsolationCacheEntry = { mtimeMs: number; size: number; isolated: boolean };
+type IsolationCache = { pattern: string; entries: Record<string, IsolationCacheEntry> };
+
+function classifyIsolatedFiles(files: string[]): string[] {
+  if (process.env.COPY_TEST_DATABASE) {
+    return isolatedTestFiles(files, processes, () => true);
+  }
+  const cachePath = path.join(root, "node_modules", ".cache", "vitest-isolated.json");
+  let previous: Record<string, IsolationCacheEntry> = {};
+  try {
+    const parsed = JSON.parse(readFileSync(cachePath, "utf8")) as Partial<IsolationCache>;
+    if (parsed.pattern === mutatesSharedState.source && parsed.entries) {
+      previous = parsed.entries;
+    }
+  } catch {
+    // Cache is optional; cold runs fall through to scanning files.
+  }
+  const next: Record<string, IsolationCacheEntry> = {};
+  let dirty = false;
+  const result = isolatedTestFiles(files, processes, (file) => {
+    const fullPath = path.join(root, file);
+    const stat = statSync(fullPath);
+    const cached = previous[file];
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      next[file] = cached;
+      return cached.isolated;
+    }
+    const isIsolated = mutatesSharedState.test(readFileSync(fullPath, "utf8"));
+    next[file] = { mtimeMs: stat.mtimeMs, size: stat.size, isolated: isIsolated };
+    dirty = true;
+    return isIsolated;
+  });
+  if (dirty || Object.keys(next).length !== Object.keys(previous).length) {
+    try {
+      mkdirSync(path.dirname(cachePath), { recursive: true });
+      const payload: IsolationCache = { pattern: mutatesSharedState.source, entries: next };
+      writeFileSync(cachePath, JSON.stringify(payload), "utf8");
+    } catch {
+      // Read-only filesystems or concurrent runs can safely ignore cache writes.
+    }
+  }
+  return result;
+}
+
+const isolated = classifyIsolatedFiles(
+  include.flatMap((pattern) => globSync(pattern, { cwd: root, exclude: skippedSuites })),
 );
 
 export default defineConfig({
@@ -60,6 +115,12 @@ export default defineConfig({
         replacement: createRequire(import.meta.url).resolve("@lingui/core", {
           paths: [path.join(root, "packages/testkit")],
         }),
+      },
+      {
+        // Importing Electron under Node can download its binary in every worker.
+        // Tests that exercise native APIs supply their own vi.mock("electron").
+        find: /^electron$/,
+        replacement: path.join(root, "apps/desktop/src/electron-test-stub.ts"),
       },
       {
         // The published dist keeps JSX inside .js files, which vite cannot parse;
@@ -133,7 +194,12 @@ export default defineConfig({
       { extends: true, test: { name: "isolated", include: isolated } },
       {
         extends: true,
-        test: { name: "shared", include, exclude: [...processes, ...isolated], isolate: false },
+        test: {
+          name: "shared",
+          include,
+          exclude: [...processes, ...isolated, ...skippedSuites],
+          isolate: false,
+        },
       },
     ],
   },

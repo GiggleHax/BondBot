@@ -421,6 +421,21 @@ describe("computer restart detection and recovery", () => {
     const acted = await reconcileRunningComputers(harness.deps);
     expect(acted).toBe(2);
     expect(harness.alerts).toHaveLength(2);
+    expect(harness.deps.prisma.computer.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ state: "running", maintenanceId: null }),
+      }),
+    );
+    expect(harness.computerUpdates[0]?.where).toMatchObject({
+      id: "comp-stopped",
+      state: "running",
+      maintenanceId: null,
+    });
+    expect(harness.computerUpdates[2]?.where).toMatchObject({
+      id: "comp-restarted",
+      state: "running",
+      maintenanceId: null,
+    });
   });
 
   it("treats sandbox unavailability outages during reconcile as transient without stopping computers", async () => {

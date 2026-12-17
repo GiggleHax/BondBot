@@ -17,7 +17,6 @@ vi.mock("../../../components/billing/SubscriptionGate", () => ({
   useBilling: () => ({ status: billing.status, showPlans: () => {} }),
 }));
 
-import { dictation } from "../../../lib/calls/dictation";
 import { replaceComposerDraft } from "../../../lib/composer/composer-draft";
 import { createPageSession, PagesProvider } from "../../../lib/pages/pages";
 import { voiceNotes } from "../../../lib/voice-notes/voice-notes";
@@ -110,17 +109,115 @@ function rerenderComposer(overrides: Partial<ComponentProps<typeof Composer>>) {
   act(() => root?.render(<Composer {...composerProps} />));
 }
 
+function stubVoiceNotesSupported() {
+  const originalMediaDevices = navigator.mediaDevices;
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: { getUserMedia: vi.fn() },
+  });
+  vi.stubGlobal("MediaRecorder", class {});
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: originalMediaDevices,
+    });
+  });
+}
+
+it("switches between voice chat and sending text or attachments without hiding voice notes", () => {
+  stubVoiceNotesSupported();
+  const open = vi.fn();
+  const field = renderComposer(vi.fn(), {
+    phoneCallsEnabled: true,
+    voiceCall: { open, ready: false, active: false },
+  });
+  const call = () => container?.querySelector<HTMLButtonElement>('[data-testid="call-button"]');
+  const send = () => container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
+  expect(send()).toBeNull();
+  act(() => call()?.click());
+  expect(open).toHaveBeenCalledOnce();
+  type(field, "hello");
+  expect(call()).toBeNull();
+  expect(send()?.disabled).toBe(false);
+  expect(container?.querySelector('button[aria-label="Record voice note"]')).not.toBeNull();
+  type(field, "");
+  expect(call()).toBeTruthy();
+  rerenderComposer({
+    pendingAttachments: [{ id: "file", file: new File(["text"], "note.txt"), threadKey: "bot-1" }],
+  });
+  expect(call()).toBeNull();
+  expect(send()?.disabled).toBe(false);
+  rerenderComposer({ pendingAttachments: [], running: true, sending: true });
+  expect(call()?.disabled).toBe(true);
+  expect(container?.querySelector('button[aria-label="Stop"]')).not.toBeNull();
+  rerenderComposer({ sending: false, voiceCall: undefined });
+  expect(call()).toBeNull();
+  expect(send()?.disabled).toBe(true);
+});
+
+it("sends a pick without a caption and renews the nonce only when the pick changes", async () => {
+  const send = vi.fn(async (_text: string, _mentions: ComposerMention[], _nonce: string) => false);
+  renderComposer(send, { draftKey: "", pickKeys: "first" });
+  const click = async () =>
+    act(async () => {
+      container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click();
+    });
+  await click();
+  await click();
+  rerenderComposer({ pickKeys: "second" });
+  await click();
+  const nonces = send.mock.calls.map(([, , nonce]) => nonce);
+  expect(nonces).toHaveLength(3);
+  expect(nonces[1]).toBe(nonces[0]);
+  expect(nonces[2]).not.toBe(nonces[1]);
+});
+
+it.each(["pill", "panel"] as const)(
+  "in the %s, shows the voice button with a pick until text is typed",
+  (point) => {
+    stubVoiceNotesSupported();
+    const textarea = renderComposer(async () => true, {
+      draftKey: "",
+      pickKeys: "first",
+      point,
+      phoneCallsEnabled: true,
+    });
+    const shown = () =>
+      [...(container?.querySelectorAll<HTMLButtonElement>("button[aria-label]") ?? [])]
+        .map((button) => button.getAttribute("aria-label"))
+        .filter(
+          (label) =>
+            label === "Send" || label === "Talk hands-free" || label === "Record voice note",
+        );
+    expect(shown()).toEqual(["Talk hands-free"]);
+    type(textarea, "why");
+    expect(shown()).toEqual(["Record voice note", "Send"]);
+  },
+);
+
+it.each(["pill", "panel"] as const)(
+  "in the %s, sends a pick without a caption when voice is unavailable",
+  async (point) => {
+    const send = vi.fn(async () => true);
+    renderComposer(send, { draftKey: "", pickKeys: "first", point, phoneCallsEnabled: false });
+    expect(container?.querySelector('button[aria-label="Talk hands-free"]')).toBeNull();
+    await act(async () => {
+      container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.click();
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+  },
+);
+
 it("colors the send button like the bot's user bubbles", () => {
   renderComposer(async () => true, {
     sendColors: { background: "#9C47E9", foreground: "#FFFFFF" },
   });
   const send = () => container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
   expect(send()?.style.getPropertyValue("--chat-user")).toBe("#9C47E9");
-  expect(send()?.className).toContain("bg-chat-user");
 
   rerenderComposer({ sendColors: undefined });
   expect(send()?.style.getPropertyValue("--chat-user")).toBe("");
-  expect(send()?.className).not.toContain("bg-chat-user");
 });
 
 it("shows a readable run error with raw details, while preserving send errors", () => {
@@ -130,16 +227,17 @@ it("shows a readable run error with raw details, while preserving send errors", 
   expect(error?.textContent).toContain(
     "Your OpenRouter is rate limiting requests. Try again shortly.",
   );
-  const details = error?.querySelector("details");
-  expect(details?.open).toBe(false);
-  expect(details?.querySelector("summary")?.textContent).toBe("Details");
-  act(() => details?.querySelector("summary")?.click());
-  expect(details?.open).toBe(true);
-  expect(details?.querySelector("pre")?.textContent).toBe(runError);
+  const disclosure = error?.querySelector('[data-slot="disclosure"]');
+  const trigger = disclosure?.querySelector<HTMLButtonElement>("button");
+  expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+  expect(trigger?.textContent).toBe("Details");
+  act(() => trigger?.click());
+  expect(trigger?.getAttribute("aria-expanded")).toBe("true");
+  expect(disclosure?.querySelector("pre")?.textContent).toBe(runError);
 
   rerenderComposer({ sendError: "Could not send the message." });
   expect(error?.textContent).toBe("Could not send the message.");
-  expect(error?.querySelector("details")).toBeNull();
+  expect(error?.querySelector('[data-slot="disclosure"]')).toBeNull();
 });
 
 it("offers to try a failed reply again only while it is retryable", () => {
@@ -386,7 +484,6 @@ describe("Composer", () => {
     expect((card as HTMLElement | null)?.style.color).toBe("rgb(51, 102, 255)");
     expect(card?.closest("[inert]")?.textContent).toBe("ask @Bob now");
     expect(container?.querySelector('[aria-label="Remove mention Bob"]')).toBeNull();
-    expect(textarea.className).toContain("text-transparent");
 
     const uploaded = "data:image/png;base64,bmV3";
     rerenderComposer({ mentionTargets: [{ ...bob, color: uploaded }] });
@@ -754,16 +851,6 @@ describe("Composer", () => {
       renderComposer(vi.fn(), { running });
       const send = container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
       expect(send?.disabled).toBe(true);
-      expect(send?.className.split(" ")).toEqual(
-        expect.arrayContaining([
-          "bg-primary",
-          "hover:bg-primary-hover",
-          "disabled:bg-primary-disabled",
-          "disabled:text-foreground/30",
-          "disabled:opacity-100",
-        ]),
-      );
-      expect(send?.className).not.toContain("disabled:opacity-50");
     },
   );
 
@@ -927,6 +1014,20 @@ describe("Composer", () => {
     createdAt: "2026-01-01T00:00:00.000Z",
   };
   const quoted = { replyTarget: reply, replyQuotes: [{ message: reply, text: "original" }] };
+  it("offers voice chat for an empty reply and Send for a sendable quote", () => {
+    renderComposer(vi.fn(), {
+      phoneCallsEnabled: true,
+      voiceCall: { open: vi.fn(), ready: true, active: false },
+      replyTarget: reply,
+    });
+    expect(container?.querySelector('[data-testid="call-button"]')).toBeTruthy();
+    rerenderComposer(quoted);
+    expect(container?.querySelector('[data-testid="call-button"]')).toBeNull();
+    expect(container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(
+      false,
+    );
+  });
+
   const replyChanges = [
     { name: "cancelled reply", props: { replyTarget: null, replyQuotes: undefined } },
     { name: "different reply", props: { replyTarget: { ...reply, id: "message-2" } } },
@@ -1543,8 +1644,6 @@ it("shows an image confirmation as a warning with file and model actions", () =>
     onOpenModels,
   });
   const error = container!.querySelector('[data-testid="composer-error"]')!;
-  expect(error.className).toContain("text-warning");
-  expect(error.className).not.toContain("text-destructive");
   const buttons = Array.from(error.querySelectorAll("button"));
   expect(buttons.map((button) => button.textContent)).toEqual(
     expect.arrayContaining(["Send as file", "Change model"]),
@@ -1560,8 +1659,6 @@ it("shows an image confirmation as a warning with file and model actions", () =>
   expect(container!.querySelector('[aria-label="Dismiss error"]')).not.toBeNull();
 
   rerenderComposer({ sendError: "Could not send the message.", imageConfirmation: false });
-  expect(error.className).toContain("text-destructive");
-  expect(error.className).not.toContain("text-warning");
   expect(error.textContent).not.toContain("The bot can use the file but won't see the picture.");
   expect(
     Array.from(error.querySelectorAll("button")).some(

@@ -29,7 +29,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { AccountAccess, LinkSsoRow } from "../../components/account/AccountAccess";
 import { AccountPhoto } from "../../components/account/AccountPhoto";
 import { PasskeySettings } from "../../components/account/PasskeySettings";
@@ -69,11 +69,16 @@ import { setUiAppearance, uiAppearancePreference } from "../../lib/preferences/u
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
+import { useOrganizations } from "../../lib/spaces/organizations";
 import { BotStyleGallery } from "../shell/bots/bot-style-picker";
+import { CustomAvatarsOption } from "../shell/bots/custom-avatars-option";
 import { AppIconPicker } from "./AppIconPicker";
 import { AppearancePicker } from "./appearance-pickers";
+import { PointAskSettings } from "./PointAskSettings";
+import { ServerAdminRow } from "./ServerAdminRow";
 
 export type SettingsGeneralProps = {
+  onSectionChange?: (section: "voice" | "computer") => void;
   email?: string | null;
   name: string;
   image?: string | null;
@@ -91,6 +96,7 @@ export type SettingsGeneralProps = {
 };
 
 export function GeneralSettingsPanels({
+  onSectionChange,
   email,
   name,
   image,
@@ -101,6 +107,7 @@ export function GeneralSettingsPanels({
   onBotAvatarSetChange,
   onAccountImported,
   onImportAgent,
+  onOpenBot,
 }: SettingsGeneralProps) {
   const { t } = useLingui();
   const account = accountDisplay({ name, email }, t`You`);
@@ -147,7 +154,6 @@ export function GeneralSettingsPanels({
   const sidebarDensity = botsSidebarDensityPreference.use();
   const sidebarDensityLabelId = useId();
   const botStyleLabelId = useId();
-  const [botStyleError, setBotStyleError] = useState<string | null>(null);
   const showToolActivity = toolActivityPreference.use();
   const enterToSend = composerEnterToSendPreference.use();
   const enterToSendId = useId();
@@ -180,6 +186,7 @@ export function GeneralSettingsPanels({
   const queries = useSpaceQueries();
   const queryUserId = useQueryUserId();
   const queryClient = useQueryClient();
+  const { organizations } = useOrganizations();
   const meRead = chatPreferencesQuery(queries, queryUserId);
   const { data: me, isLoading: loadingAccount } = useQuery(meRead);
   const chat = useChatPreferences(me?.chatPreferences);
@@ -202,6 +209,10 @@ export function GeneralSettingsPanels({
   }
 
   const deviceTimezone = localTimezone();
+  const botStyle = useSave({
+    save: async (next: BotAvatarSet) => onBotAvatarSetChange?.(next),
+    failed: t`Couldn't update bot style`,
+  });
   const timezoneSave = useSave({
     save: async (next: string, client) => {
       await onTimezoneChange?.(next, client);
@@ -314,7 +325,12 @@ export function GeneralSettingsPanels({
             }
           />
         )}
+        {me?.serverAdminSetup ? (
+          <ServerAdminRow setup={me.serverAdminSetup} email={me.email} />
+        ) : null}
       </SettingsGroup>
+
+      <PointAskSettings onSectionChange={onSectionChange} callsEnabled={me?.phoneCallsEnabled} />
 
       <SettingsGroup title={<Trans>Preferences</Trans>}>
         <SettingsRow
@@ -339,22 +355,19 @@ export function GeneralSettingsPanels({
               <div className="space-y-1">
                 <BotStyleGallery
                   labelledBy={botStyleLabelId}
-                  value={botAvatarSet ?? "organic"}
-                  onChange={(next) => {
-                    setBotStyleError(null);
-                    onBotAvatarSetChange(next).catch(() =>
-                      setBotStyleError(t`Couldn't update bot style`),
-                    );
-                  }}
+                  value={(botStyle.pending ? botStyle.input : botAvatarSet) ?? "organic"}
+                  onChange={(next) => botStyle.run(next)}
                 />
-                {botStyleError ? (
+                {botStyle.error ? (
                   <p role="alert" className="text-body-sm text-destructive">
-                    {botStyleError}
+                    {t`Couldn't update bot style`}
                   </p>
                 ) : null}
               </div>
             }
-          />
+          >
+            {onOpenBot ? <CustomAvatarsOption onOpenBot={onOpenBot} /> : null}
+          </SettingsRow>
         ) : null}
         <AppIconPicker />
         <SettingsRow
@@ -432,6 +445,16 @@ export function GeneralSettingsPanels({
         ) : null}
       </SettingsGroup>
 
+      {organizations.length > 1 && me?.chatPreferences?.unifiedInbox !== undefined ? (
+        <SettingsGroup title={<Trans>Inbox</Trans>}>
+          <SettingsSwitchRow
+            label={<Trans>Unified inbox</Trans>}
+            checked={me.chatPreferences.unifiedInbox}
+            disabled={chatSaveDisabled}
+            onCheckedChange={(unifiedInbox) => chatSave.run({ unifiedInbox })}
+          />
+        </SettingsGroup>
+      ) : null}
       <SettingsGroup title={<Trans>Chat</Trans>}>
         <SettingsSwitchRow
           label={<Trans>Send with Enter</Trans>}
@@ -454,7 +477,7 @@ export function GeneralSettingsPanels({
           onCheckedChange={(checked) => changeChatPreference("streamReplies", checked)}
         />
         <SettingsSwitchRow
-          label={<Trans>Show tool activity</Trans>}
+          label={<Trans>Show tool activity and thinking</Trans>}
           data-testid="tool-activity-toggle"
           checked={showToolActivity}
           onCheckedChange={(checked) => toolActivityPreference.set(checked)}
@@ -496,6 +519,7 @@ export function GeneralSettingsPanels({
 
       <SettingsGroup title={<Trans>Data</Trans>} data-testid="account-data">
         <AccountDataSettings onImported={onAccountImported} onImportAgent={onImportAgent} />
+        <RecordingSettings />
         <AccountAccess onSecurity={setAccountSecurity} />
       </SettingsGroup>
     </div>
@@ -725,5 +749,29 @@ function UiLocalePicker({
       value={value}
       onValueChange={onChange}
     />
+  );
+}
+
+const Recordings = lazy(async () => ({
+  default: (await import("../shell/meetings/in-person-meeting")).InPersonMeeting,
+}));
+function RecordingSettings() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <SettingsRow
+        label={<Trans>Meeting recordings</Trans>}
+        control={
+          <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+            <Trans>Manage</Trans>
+          </Button>
+        }
+      />
+      {open ? (
+        <Suspense>
+          <Recordings onClose={() => setOpen(false)} />
+        </Suspense>
+      ) : null}
+    </>
   );
 }

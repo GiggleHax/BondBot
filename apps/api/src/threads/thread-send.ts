@@ -8,14 +8,10 @@ import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import type { RouterDeps } from "../router.js";
 import { botsRunOwnModels, modelSetup } from "../routes/shared.js";
 import { assertShownThread } from "./chat-moved.js";
+import { sendThreadMessage } from "./thread-dispatch.js";
 import { isStopMessage } from "./thread-stop.js";
 import { takeoverReleaser } from "./thread-takeover.js";
-import {
-  replyParentBotId,
-  resolveThreadTarget,
-  sendTargetBotIds,
-  sendThreadMessage,
-} from "./thread-target.js";
+import { replyParentBotId, resolveThreadTarget, sendTargetBotIds } from "./thread-target.js";
 
 export type UserSendInput = Parameters<typeof sendThreadMessage>[3] & {
   botId?: string;
@@ -35,8 +31,10 @@ export async function sendAsUser(
   startRoutines?: Parameters<typeof sendThreadMessage>[5],
   nativeSessionId?: string,
 ) {
-  const setup = await modelSetup(deps, actor);
-  const target = await resolveThreadTarget(deps.prisma, actor, input);
+  const [setup, target] = await Promise.all([
+    modelSetup(deps, actor),
+    resolveThreadTarget(deps.prisma, actor, input),
+  ]);
   assertShownThread(target, input.expectedThreadId);
   // A bot with its own runnable model needs no main model, and stopping work needs none.
   const replied =

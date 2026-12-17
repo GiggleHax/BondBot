@@ -15,7 +15,7 @@ import {
   updateComposerMentionBindings,
 } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
-import { Box, Plus } from "lucide-react";
+import { Box } from "lucide-react";
 import type { ClipboardEvent, ComponentProps, ReactNode, RefObject } from "react";
 import {
   memo,
@@ -30,13 +30,12 @@ import { createPortal } from "react-dom";
 import { useCallSession } from "../../../lib/calls/call-session";
 import { attachmentPickerAccept } from "../../../lib/composer/attachment-picker-accept";
 import {
-  appendComposerDraftText,
   beginComposerDraftSubmission,
+  chatWasDeleted,
   keepComposerRetryNonce,
   readComposerDraft,
   readComposerDraftBindings,
   readComposerRetryNonce,
-  replaceComposerDraft,
   settleComposerDraftSubmission,
   subscribeComposerDraftAccepted,
   subscribeComposerDraftReplaced,
@@ -49,7 +48,6 @@ import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { usePageSession } from "../../../lib/pages/pages";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import { chatSounds } from "../../../lib/sounds/chat-sounds";
-import { useEventListener } from "../../../lib/use-event-listener";
 import { voiceNotes, voiceNotesSupported } from "../../../lib/voice-notes/voice-notes";
 import { ComposerReplyPreview } from "../chat/chat-context";
 import type { PendingAttachment } from "../chat/chat-shared";
@@ -58,6 +56,7 @@ import { ComposerError } from "./composer-error";
 import { ComposerChip, ComposerMentionHighlights } from "./composer-mentions";
 import {
   ComposerActions,
+  ComposerAttach,
   composerGrid,
   MentionPicker,
   PendingAttachmentChips,
@@ -100,8 +99,7 @@ const ComposerBody = memo(function Composer({
   onRemoveAttachment,
   onSend,
   onStop,
-  phoneCallsEnabled,
-  dictationTranscribe,
+  voiceCall,
   replyTarget,
   replyQuotes,
   quoteActions,
@@ -112,6 +110,9 @@ const ComposerBody = memo(function Composer({
   onSlashOpen,
   onSlashAction,
   draftKey,
+  pickKeys,
+  point,
+  leading,
   enterToSend,
   sendColors,
   modelPicker,
@@ -146,6 +147,7 @@ const ComposerBody = memo(function Composer({
   ) => Promise<boolean>;
   onStop: () => Promise<void>;
   phoneCallsEnabled?: boolean;
+  voiceCall?: ComponentProps<typeof ComposerActions>["voiceCall"];
   /** Hold-to-talk falls back to the voice provider's transcription; undefined while unknown. */
   dictationTranscribe?: boolean;
   artifactTarget: ArtifactTarget;
@@ -159,6 +161,9 @@ const ComposerBody = memo(function Composer({
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
   draftKey: string;
+  pickKeys?: string;
+  point?: "pill" | "panel";
+  leading?: ReactNode;
   enterToSend: boolean;
   /** The bot's color, as your messages to it wear it; the send button matches them. */
   sendColors?: { background: string; foreground: string };
@@ -196,22 +201,11 @@ const ComposerBody = memo(function Composer({
   }
   function commitComposition(next: typeof composition, persist = true) {
     setLargePaste(null);
+    const previous = compositionRef.current;
     compositionRef.current = next;
     setComposition(next);
     editSelections.current = [];
-    if (persist) writeComposerDraft(draftKey, next.text, undefined, next.bindings);
-  }
-  /** False when the words went to this chat's saved draft because it is no longer shown. */
-  function appendDictation(text: string): boolean {
-    if (!mountedRef.current || draftKeyRef.current !== draftKey) {
-      // The chat changed while the words were transcribed; they wait in its draft for review.
-      appendComposerDraftText(draftKey, text);
-      return false;
-    }
-    const current = compositionRef.current.text;
-    editSelections.current = [{ start: current.length, end: current.length }];
-    updateDraft(current ? `${current} ${text}` : text);
-    return true;
+    if (persist) writeComposerDraft(draftKey, next.text, undefined, next.bindings, previous);
   }
   const pendingCaret = useRef<ComposerMentionRange | null>(null);
   const completedSelection = useRef<number | null>(null);
@@ -255,6 +249,8 @@ const ComposerBody = memo(function Composer({
     onSlashAction,
   });
   const onCall = useCallSession() !== null;
+  const hasExtras = selectedSkill !== null || Boolean(pickKeys || pendingAttachments.length);
+  const hasDraft = draft.trim().length > 0 || hasExtras;
   const attachmentsRef = useRef(pendingAttachments);
   attachmentsRef.current = pendingAttachments;
   const removeAttachmentRef = useRef(onRemoveAttachment);
@@ -338,18 +334,19 @@ const ComposerBody = memo(function Composer({
   // came; its nonce is stored beside it. Anything that would change the next
   // payload (attachments, an armed reply, an open page) disqualifies the stored nonce.
   const [storedRetryNonce] = useState(() =>
-    pendingAttachments.length === 0 && !replyTarget && openPageId === null
+    !pickKeys && pendingAttachments.length === 0 && !replyTarget && openPageId === null
       ? readComposerRetryNonce(draftKey)
       : null,
   );
   const retryNonce = useRef(storedRetryNonce);
   // Opening or closing a page counts as an edit, like a reply change.
-  const previousPageId = useRef(openPageId);
+  const payloadKey = JSON.stringify([pickKeys, openPageId]);
+  const previousPayload = useRef(payloadKey);
   useEffect(() => {
-    if (previousPageId.current === openPageId) return;
-    previousPageId.current = openPageId;
+    if (previousPayload.current === payloadKey) return;
+    previousPayload.current = payloadKey;
     markEdited();
-  }, [openPageId]);
+  }, [payloadKey]);
   const replyId = replyTarget?.id ?? null;
   const quote = replyTarget ? (replyQuotes ?? null) : null;
   const previousReply = useRef({ id: replyId, quote });
@@ -359,21 +356,6 @@ const ComposerBody = memo(function Composer({
       previousReply.current = { id: replyId, quote };
     }
   }, [replyId, quote, onDraftEdited]);
-  // The words must reach the committed draft before send() reads it, so the
-  // send waits one render for the state appendDictation just queued.
-  // The due send holds the edit revision the dictation left.
-  const [dictationSendDue, setDictationSendDue] = useState<number | null>(null);
-  // The same due revision for send(), which reads it after its own await.
-  const queuedDictation = useRef<number | null>(null);
-  // A dictation that finishes while an earlier send is in flight waits for it;
-  // any edit in the meantime cancels the automatic send. It runs after the
-  // reply effect above, so a reply armed in the same commit counts as an edit.
-  useEffect(() => {
-    if (dictationSendDue === null || sending) return;
-    setDictationSendDue(null);
-    queuedDictation.current = null;
-    if (editRevision.current === dictationSendDue) void send();
-  }, [dictationSendDue, sending]);
   const {
     textareaRef,
     onTextareaScroll,
@@ -433,8 +415,7 @@ const ComposerBody = memo(function Composer({
     onDropFiles: pickAttachments,
   });
   const quoted = Boolean(replyTarget && replyQuotes?.length);
-  const canSend =
-    draft.trim().length > 0 || selectedSkill !== null || pendingAttachments.length > 0 || quoted;
+  const canSend = hasDraft || quoted;
 
   function markEdited() {
     setLargePaste(null);
@@ -492,17 +473,11 @@ const ComposerBody = memo(function Composer({
   }
 
   async function send(imageHandling?: "file") {
-    if (!canSend || sending || disabled) return;
+    if (!canSend || sending || disabled || chatWasDeleted(draftKey)) return;
     setLargePaste(null);
     const revision = editRevision.current;
-    // Recovery rebuilds the draft from text alone, so only a plain-text send —
-    // no reply target, no attachments, no skill, no open page — can share its
-    // nonce with a retry. Anything else keeps the words without a nonce.
-    const nonceRecoverable =
-      !replyTarget &&
-      pendingAttachments.length === 0 &&
-      selectedSkill === null &&
-      openPageId === null;
+    // Recovery rebuilds only plain text. Reusing a nonce for a different payload would lose edits.
+    const nonceRecoverable = !replyTarget && !hasExtras && openPageId === null;
     const clientNonce =
       retryNonce.current ??
       // A chat reopened before its unsettled send failed has not edited since
@@ -537,30 +512,7 @@ const ComposerBody = memo(function Composer({
       if (nonceRecoverable) keepComposerRetryNonce(draftKey, submission, clientNonce);
       return;
     }
-    // A dictation queued behind this send, and no other edit since, joins the failed
-    // words instead of going out alone; the send's error stays.
-    if (queuedDictation.current === revision + 1 && editRevision.current === revision + 1) {
-      queuedDictation.current = null;
-      setDictationSendDue(null);
-      retryNonce.current = null;
-      const queued = compositionRef.current;
-      const words = queued.text;
-      const restored = { text: `${submitted.text} ${words}`, bindings: submitted.bindings };
-      if (mountedRef.current && draftKeyRef.current === draftKey) {
-        commitComposition(restored);
-        setSelectedSkill(selectedSkill);
-        return;
-      }
-      // Once the chat was left, a composer reopened for it owns the saved draft; only a draft
-      // still holding just these words, mentions included, is this send's to restore, and the
-      // reopened field follows it. The same spelling bound to a mention there is a newer edit.
-      if (
-        readComposerDraft(draftKey) === words &&
-        JSON.stringify(readComposerDraftBindings(draftKey)) === JSON.stringify(queued.bindings)
-      )
-        replaceComposerDraft(draftKey, restored.text, restored.bindings);
-      return;
-    }
+    if (chatWasDeleted(draftKey)) return;
     // Restore only an untouched draft, retaining its nonce for an unchanged retry.
     // This composer still carries the reply and attachments the send carried, so
     // the in-memory nonce is safe here; the stored one is only for plain text.
@@ -666,7 +618,7 @@ const ComposerBody = memo(function Composer({
       role="group"
       ref={setBox}
       aria-label={t`Message composer`}
-      className={`@container/composer relative z-30 min-w-0 ${docked ? "p-0" : "px-3 pb-4 pt-0 md:px-[max(1.5rem,calc((100%_-_var(--chat-column-width))/2))] md:pb-6"} [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"}`}
+      className={`@container/composer relative z-30 m-0 min-w-0 border-0 ${docked || point === "pill" ? "p-0" : point ? "px-2.5 pb-2.5 pt-0" : "px-3 pb-4 pt-0 md:px-[max(1.5rem,calc((100%_-_var(--chat-column-width))/2))] md:pb-6"} [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"}`}
     >
       {fileDropOverlay}
       <div role="status" data-testid="composer-announcement" className="sr-only">
@@ -767,8 +719,10 @@ const ComposerBody = memo(function Composer({
           event.preventDefault();
           textareaRef.current?.focus({ preventScroll: true });
         }}
-        className={`@container/composer grid content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 transition-colors data-[expanded=true]:rounded-[18px] focus-within:border-input [&_button:disabled]:pointer-events-auto ${
-          docked ? "bg-card" : "bg-background dark:bg-card"
+        className={`grid content-end items-center rounded-[26px] border pe-2.5 ps-3 transition-colors data-[expanded=true]:rounded-[18px] [&_button:disabled]:pointer-events-auto ${
+          point === "pill"
+            ? "point-pill border-transparent bg-transparent"
+            : `border-border focus-within:border-input ${docked ? "bg-card" : point ? "bg-popover" : "bg-background dark:bg-card"}`
         } ${grid.bar}`}
       >
         <input
@@ -779,19 +733,13 @@ const ComposerBody = memo(function Composer({
           className="hidden"
           onChange={(event) => pickAttachments(event.target.files)}
         />
-        <Button
-          ref={attachButtonRef}
-          variant="ghost"
-          size="icon"
-          aria-label={t`Attach file`}
+        <ComposerAttach
+          attachRef={attachButtonRef}
+          secondRow={grid.secondRow}
           disabled={disabled}
-          onClick={() => fileInputRef.current?.click()}
-          className={`col-start-1 shrink-0 rounded-full border border-border bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground ${
-            grid.secondRow
-          }`}
-        >
-          <Plus size={16} strokeWidth={2} />
-        </Button>
+          onAttach={() => fileInputRef.current?.click()}
+          leading={leading}
+        />
         <div
           ref={composerFieldRef}
           data-testid="composer-field"
@@ -922,7 +870,7 @@ const ComposerBody = memo(function Composer({
                   event.altKey
                 )
                   return;
-                if (running && !sending && !talk.recording) {
+                if (pickKeys === undefined && running && !sending && !talk.recording) {
                   event.preventDefault();
                   void onStop();
                 }
@@ -964,7 +912,7 @@ const ComposerBody = memo(function Composer({
           secondRow={grid.secondRow}
           talk={talk}
           running={running}
-          showTalk={canRecordVoiceNote}
+          showTalk={canRecordVoiceNote && (point && !draft.trim() ? "voice" : true)}
           talkUnavailableHint={
             voiceNotesEnabled &&
             !canRecordVoiceNote &&
@@ -973,9 +921,10 @@ const ComposerBody = memo(function Composer({
               ? "Voice notes require HTTPS or localhost."
               : undefined
           }
+          voiceCall={!disabled && !canSend && !imeComposing ? voiceCall : undefined}
           talkDisabled={disabled || onCall}
           sendDisabled={sending || !canSend || disabled}
-          stopDisabled={sending}
+          sending={sending}
           sendColors={sendColors}
           modelPicker={modelPicker}
           onSend={() => void send()}

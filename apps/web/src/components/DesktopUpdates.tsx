@@ -83,15 +83,17 @@ const DESKTOP_UPDATE_TOAST = "desktop-update";
 
 export function DesktopUpdatesProvider({ children }: { children: ReactNode }) {
   const updates = useDesktopUpdates();
-  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState<{ active: boolean; version: string | null }>({
+    active: false,
+    version: null,
+  });
   const { state, error } = updates;
   useEffect(() => {
-    if (error) setDismissed(null);
+    if (error) setDismissed({ active: false, version: null });
   }, [error]);
+  const isDismissed = dismissed.active && dismissed.version === (state?.availableVersion ?? null);
   const prompt = Boolean(
-    state &&
-      (state.phase === "ready" || (error && state.availableVersion)) &&
-      dismissed !== state.availableVersion,
+    state && (state.phase === "ready" || (error && state.availableVersion)) && !isDismissed,
   );
   // Keep the toast up while a retry runs, so a quick failure reuses it instead of racing
   // its dismissal.
@@ -103,11 +105,14 @@ export function DesktopUpdatesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!visible) return;
     // The app's Toaster renders inside this provider, so the toast reads live state from context.
-    toast.custom(() => <DesktopUpdatePrompt onLater={setDismissed} />, {
-      id: DESKTOP_UPDATE_TOAST,
-      duration: Number.POSITIVE_INFINITY,
-      dismissible: false,
-    });
+    toast.custom(
+      () => <DesktopUpdatePrompt onLater={(version) => setDismissed({ active: true, version })} />,
+      {
+        id: DESKTOP_UPDATE_TOAST,
+        duration: Number.POSITIVE_INFINITY,
+        dismissible: false,
+      },
+    );
     return () => {
       toast.dismiss(DESKTOP_UPDATE_TOAST);
     };
@@ -131,7 +136,11 @@ function DesktopUpdatePrompt({ onLater }: { onLater: (version: string | null) =>
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2 text-body-sm">
             <span className="font-medium">
-              Downloading BondBot {state.availableVersion ? `v${state.availableVersion}` : ""}…
+              {state.availableVersion ? (
+                <Trans>Downloading BondBot v{state.availableVersion}…</Trans>
+              ) : (
+                <Trans>Downloading BondBot…</Trans>
+              )}
             </span>
             <span className="tabular-nums text-muted-foreground">{pct}%</span>
           </div>
@@ -149,20 +158,33 @@ function DesktopUpdatePrompt({ onLater }: { onLater: (version: string | null) =>
           </div>
         </div>
       ) : (
-        <div className="flex items-center gap-2">
-          <Button
-            disabled={busy}
-            onClick={() => void act(state.phase === "ready" ? "install" : "check")}
-          >
+        <div className="space-y-2">
+          <p className="text-body-sm font-medium">
             {state.phase === "ready" ? (
-              <Trans>Restart to update</Trans>
+              state.availableVersion ? (
+                <Trans>Desktop app v{state.availableVersion} is ready</Trans>
+              ) : (
+                <Trans>Desktop app update is ready</Trans>
+              )
             ) : (
-              <Trans>Check for updates</Trans>
+              <Trans>Desktop app update</Trans>
             )}
-          </Button>
-          <Button variant="ghost" disabled={busy} onClick={() => onLater(state.availableVersion)}>
-            <Trans>Later</Trans>
-          </Button>
+          </p>
+          <div className="flex items-center gap-2">
+            <Button
+              disabled={busy}
+              onClick={() => void act(state.phase === "ready" ? "install" : "check")}
+            >
+              {state.phase === "ready" ? (
+                <Trans>Restart to update</Trans>
+              ) : (
+                <Trans>Check for updates</Trans>
+              )}
+            </Button>
+            <Button variant="ghost" disabled={busy} onClick={() => onLater(state.availableVersion)}>
+              <Trans>Later</Trans>
+            </Button>
+          </div>
         </div>
       )}
       {error || state.message ? (

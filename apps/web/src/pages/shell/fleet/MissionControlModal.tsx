@@ -36,7 +36,7 @@ const FILTERS: ReadonlyArray<{ id: StatusFilter; label: string }> = [
 ];
 
 function countryFlag(code: string | null | undefined): string {
-  if (!code || code.length !== 2) return "";
+  if (code?.length !== 2) return "";
   const upper = code.toUpperCase();
   const points = [...upper].map((ch) => 127397 + ch.charCodeAt(0));
   return String.fromCodePoint(...points);
@@ -156,7 +156,7 @@ export function MissionControlModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="mission-control-modal"
-        className="flex max-h-[88vh] flex-col overflow-hidden sm:max-w-5xl"
+        className="flex max-h-[88dvh] flex-col overflow-hidden sm:max-w-5xl"
       >
         <DialogHeader>
           <div className="flex items-center justify-between gap-3 pe-6">

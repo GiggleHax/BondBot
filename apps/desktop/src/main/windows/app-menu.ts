@@ -1,5 +1,6 @@
 import type { DesktopMenuCommand, DesktopSetup, DesktopUpdateState } from "@rakazo/contracts";
-import { app, BrowserWindow, dialog, Menu, powerMonitor } from "electron";
+import type { BrowserWindow } from "electron";
+import { app, dialog, Menu, powerMonitor } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
 import {
@@ -102,11 +103,17 @@ export function installUpdateWhenAway() {
   let tried: string | null = null;
   setInterval(() => {
     const state = desktop.desktopUpdater.state();
-    if (state.phase !== "ready" || desktop.quitting || tried === state.availableVersion) return;
-    const onScreen = BrowserWindow.getAllWindows().some(
-      (win) => !win.isDestroyed() && win.isVisible() && !win.isMinimized(),
-    );
-    if (onScreen && powerMonitor.getSystemIdleTime() < AWAY_SECONDS) return;
+    if (
+      state.phase !== "ready" ||
+      desktop.quitting ||
+      isSetupSaveInProgress() ||
+      tried === state.availableVersion
+    ) {
+      return;
+    }
+    // Require actual system idle even when windows are minimized/hidden so we never steal focus
+    // and pop BondBot over another app while the person is actively working.
+    if (powerMonitor.getSystemIdleTime() < AWAY_SECONDS) return;
     tried = state.availableVersion;
     void installUpdate({ silent: true });
   }, 60_000).unref();
@@ -114,8 +121,13 @@ export function installUpdateWhenAway() {
 /** Keeps the menu item's label and the Dock or taskbar progress bar in step with the updater. */
 export function followUpdateState(rebuildMenu: () => void) {
   let phase = desktop.desktopUpdater.state().phase;
+  let progressWindow: BrowserWindow | null = null;
   return desktop.desktopUpdater.subscribe((state) => {
     const window = desktop.mainWindow;
+    // On Windows and Linux each window shows its own bar; one left behind would stay stuck.
+    if (progressWindow !== window && progressWindow && !progressWindow.isDestroyed())
+      progressWindow.setProgressBar(-1);
+    progressWindow = window;
     if (window && !window.isDestroyed()) {
       window.setProgressBar(state.phase === "downloading" ? (state.percent ?? 0) / 100 : -1);
     }
@@ -146,6 +158,7 @@ function sendToAppWindow(channel: "desktop.settings.open" | "desktop.computer.co
   win.webContents.send(channel);
 }
 type MenuActions = {
+  activatePointAsk: () => void;
   revokeLocalComputerAccess: ReturnType<typeof createLocalComputerChoice>["revoke"];
   updaterEnvironment: Parameters<typeof updaterSupport>[0];
 };
@@ -186,6 +199,13 @@ function changeServerMenuItem(
         click: () => void switchServer(server, rebuildMenu),
       })),
       { type: "separator" },
+      {
+        label: t("Open Server in New Window"),
+        submenu: saved.map((server) => ({
+          label: new URL(server.serverUrl).host,
+          click: () => void switchServer(server, rebuildMenu, true),
+        })),
+      },
       { label: t("Add Server…"), ...openSetup },
     ],
   };
@@ -208,10 +228,16 @@ export function stopBotsActions(rebuildMenu: () => void) {
 
 /** The app menu's installer. It runs again whenever what the menu shows changes. */
 export function applicationMenuInstaller({
+  activatePointAsk,
   revokeLocalComputerAccess,
   updaterEnvironment,
 }: MenuActions) {
   return function installApplicationMenu() {
+    const pointAsk: Electron.MenuItemConstructorOptions = {
+      label: t("Point and Ask"),
+      enabled: Boolean(desktop.currentTargetUrl && !desktop.setupWindow),
+      click: activatePointAsk,
+    };
     const computerAccess: Electron.MenuItemConstructorOptions = {
       label: t("Computer Access…"),
       visible: desktop.currentSetup?.mode === "new",
@@ -345,6 +371,7 @@ export function applicationMenuInstaller({
                 openSettings,
                 checkForUpdates,
                 { type: "separator" },
+                pointAsk,
                 computerAccess,
                 revokeComputerAccess,
                 changeServer,
@@ -384,6 +411,7 @@ export function applicationMenuInstaller({
                 newItem,
                 newGroupItem,
                 { type: "separator" },
+                pointAsk,
                 connectAppsItem,
                 { type: "separator" },
                 // This menu bar stays hidden, so the page offers computer access (Settings) and

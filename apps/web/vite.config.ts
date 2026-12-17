@@ -41,6 +41,10 @@ export default defineConfig(({ command, mode }) => {
   let proxyHosts: readonly string[] | true = [];
   const proxy = apiProxy(api, () => proxyHosts);
   return {
+    resolve: {
+      // Shared workspace packages (notably @rakazo/i18n) must share the app's singletons.
+      dedupe: ["@lingui/core", "@lingui/react", "react", "react-dom", "@tanstack/react-query"],
+    },
     build: {
       sourcemap: true,
       // Sounds are fetched, and the page's content security policy refuses to fetch a data: URL,
@@ -54,6 +58,11 @@ export default defineConfig(({ command, mode }) => {
             // config only lands in time when it ships inside Zod's own chunk.
             groups: [
               { name: "zod", test: /[\\/]node_modules[\\/]zod[\\/]|[\\/]src[\\/]zod-config\.ts$/ },
+              // Group the startup thread schema with its dependencies. Leave search and history independent.
+              {
+                name: "thread-contracts",
+                test: /[\\/]packages[\\/]contracts[\\/]src[\\/]threads[\\/]thread\.ts$/,
+              },
             ],
           },
         },

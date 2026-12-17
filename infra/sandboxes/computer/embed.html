@@ -21,9 +21,9 @@
       */
       #mobile-chrome {
         --chrome-clearance: clamp(
-          12px,
+          max(12px, env(safe-area-inset-bottom)),
           var(--pill-bottom, calc(16px + env(safe-area-inset-bottom))),
-          max(16px, calc(100dvh - 56px))
+          max(16px, calc(100dvh - 64px - env(safe-area-inset-top)))
         );
         position: fixed;
         z-index: 2;
@@ -99,9 +99,9 @@
         background: rgba(255, 255, 255, 0.14);
       }
       #mobile-extras-toggle {
-        width: 34px;
-        height: 34px;
-        padding: 7px;
+        width: 42px;
+        height: 42px;
+        padding: 9px;
         touch-action: none;
         transition: opacity 180ms ease, transform 120ms ease;
       }
@@ -114,15 +114,15 @@
       #mobile-trackpad,
       #mobile-drag-lock,
       #mobile-zoom-reset {
-        width: 32px;
-        height: 32px;
-        padding: 6px;
+        width: 40px;
+        height: 40px;
+        padding: 8px;
       }
       #mobile-zoom-reset {
         width: auto;
-        min-width: 32px;
-        padding: 0 8px;
-        font: 600 11px/1 system-ui, sans-serif;
+        min-width: 40px;
+        padding: 0 10px;
+        font: 600 12px/1 system-ui, sans-serif;
       }
       #mobile-keyboard.active,
       #mobile-trackpad.active,
@@ -187,7 +187,7 @@
       #mobile-key-bar button {
         flex: 1;
         min-width: 0;
-        height: 30px;
+        height: 38px;
         padding: 0 2px;
         border-radius: 8px;
         font: 600 12px/1 system-ui, sans-serif;
@@ -270,10 +270,12 @@
       if (!rfb.viewOnly) attachHostClipboardPaste(rfb);
       if (!rfb.viewOnly && (isTouchBrowser() || window.__rakazoNativeKeys)) {
         const keyboardInput = document.getElementById("mobile-keyboard-input");
-        attachMobilePaste(rfb, {
-          button: document.getElementById("mobile-paste"),
-          fallbackFocus: keyboardInput,
-        });
+        if (!window.__rakazoNativeKeys) {
+          attachMobilePaste(rfb, {
+            button: document.getElementById("mobile-paste"),
+            fallbackFocus: keyboardInput,
+          });
+        }
         attachMobileKeyboard(rfb, {
           button: document.getElementById("mobile-keyboard"),
           input: keyboardInput,
@@ -284,10 +286,16 @@
           pasteText: (text) => pasteHostText(rfb, text),
         });
         const mobileChrome = document.getElementById("mobile-chrome");
+        const mobileControls = document.getElementById("mobile-controls");
         const extrasToggle = document.getElementById("mobile-extras-toggle");
         let idleTimer = null;
-        const wakeChrome = () => {
-          root.classList.remove("mobile-chrome-idle");
+        let lastWakeAt = 0;
+        const wakeChrome = (force = false) => {
+          const now = Date.now();
+          const wasIdle = root.classList.contains("mobile-chrome-idle");
+          if (!force && !wasIdle && idleTimer !== null && now - lastWakeAt < 400) return;
+          lastWakeAt = now;
+          if (wasIdle) root.classList.remove("mobile-chrome-idle");
           if (idleTimer !== null) clearTimeout(idleTimer);
           idleTimer = setTimeout(() => {
             idleTimer = null;
@@ -296,6 +304,15 @@
             }
           }, 2200);
         };
+        mobileControls?.addEventListener("pointerdown", (event) => {
+          if (
+            document.activeElement === keyboardInput &&
+            !event.target?.closest?.("#mobile-paste")
+          ) {
+            event.preventDefault();
+          }
+          wakeChrome(true);
+        });
         attachMobileTrackpad(rfb, {
           button: document.getElementById("mobile-trackpad"),
           surface: document.getElementById("screen"),
@@ -348,7 +365,7 @@
             if (!pillDrag.moved && Math.hypot(dx, dy) > 8) pillDrag.moved = true;
             if (!pillDrag.moved) return;
             if (event.cancelable) event.preventDefault();
-            const maxBottom = Math.max(16, window.innerHeight - 56);
+            const maxBottom = Math.max(16, window.innerHeight - 64);
             const nextBottom = Math.max(12, Math.min(maxBottom, pillDrag.startBottom - dy));
             mobileChrome.style.setProperty("--pill-bottom", `${nextBottom}px`);
             mobileChrome.classList.toggle("pill-left", touch.clientX < window.innerWidth / 2);

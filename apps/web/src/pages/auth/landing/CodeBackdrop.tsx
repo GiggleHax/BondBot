@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { onBackdropTick } from "../../../components/screen-backdrop/backdrop-ticker";
 import { codeLine } from "./code-lines";
 
 // Local addition (BondBot): a very faint wall of scrolling code behind the landing. Each column
@@ -39,7 +40,6 @@ export function CodeBackdrop() {
     let columns: Column[] = [];
     let width = 0;
     let height = 0;
-    let frame = 0;
     let last = 0;
 
     function paintStrip(column: Column) {
@@ -77,15 +77,12 @@ export function CodeBackdrop() {
       });
     }
 
+    let stopTick: (() => void) | null = null;
     function draw(now: number) {
-      frame = 0;
       if (!ctx) return;
       // The columns drift a few pixels a second, so 20 frames a second looks the same as 60 and
-      // repaints the canvas (and the blurred card over it) a third as often.
-      if (last && now - last < FRAME_MS) {
-        if (!reduced) frame = requestAnimationFrame(draw);
-        return;
-      }
+      // repaints the canvas a third as often.
+      if (last && now - last < FRAME_MS) return;
       const dt = last ? Math.min(100, now - last) : 16;
       last = now;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -100,11 +97,11 @@ export function CodeBackdrop() {
         }
         ctx.drawImage(column.strip, column.x * dpr, -column.offset * dpr);
       }
-      if (!reduced) frame = requestAnimationFrame(draw);
     }
 
     build();
     draw(performance.now());
+    if (!reduced) stopTick = onBackdropTick(draw);
     const observer = new ResizeObserver(() => {
       if (host.clientWidth === width && host.clientHeight === height) return;
       build();
@@ -112,7 +109,7 @@ export function CodeBackdrop() {
     });
     observer.observe(host);
     return () => {
-      if (frame) cancelAnimationFrame(frame);
+      stopTick?.();
       observer.disconnect();
     };
   }, []);

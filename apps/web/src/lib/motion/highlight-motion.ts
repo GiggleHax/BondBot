@@ -1,4 +1,4 @@
-import { afterwards, play } from "./quiet-motion";
+import { afterwards, canPlay, play } from "./quiet-motion";
 
 const GLIDE_MS = 240;
 
@@ -10,6 +10,10 @@ const rowOf = (key: string) =>
 
 /** The open chat's highlight glides from one row of the list to another, behind their text. */
 export function glideHighlight(fromKey: string, toKey: string): void {
+  if (!canPlay()) {
+    arrive?.();
+    return;
+  }
   const to = rowOf(toKey);
   const list = to?.closest<HTMLElement>("[data-roster-list]");
   if (!to || !list) return;

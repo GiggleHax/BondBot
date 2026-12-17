@@ -3,6 +3,7 @@ import { Button } from "@rakazo/ui-web";
 import { Plus } from "lucide-react";
 import type { ComponentProps, PointerEvent } from "react";
 import { lazy, Suspense } from "react";
+import { CallReturnBar } from "../../../components/call/CallCard";
 import { toolActivityPreference } from "../../../lib/chat/tool-activity-preference";
 import { composerEnterToSendPreference } from "../../../lib/composer/composer-enter-to-send-pref";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
@@ -113,8 +114,11 @@ export function ShellChatArea({
   setFindOpen,
   findInputRef,
   focusComposer,
-  call,
-  openCall,
+  onCallBack,
+  voiceCall,
+  voiceReady,
+  phoneCallsEnabled,
+  dictationTranscribe,
   toggleMultiview,
   screenDockActive,
   showNewBotPrompt,
@@ -179,8 +183,11 @@ export function ShellChatArea({
   setFindOpen: (open: boolean) => void;
   findInputRef: ComponentProps<typeof ChatColumn>["findInputRef"];
   focusComposer: () => void;
-  call: ReturnType<typeof useBotCall>["call"];
-  openCall: ReturnType<typeof useBotCall>["openCall"];
+  onCallBack: ReturnType<typeof useBotCall>["onCallBack"];
+  voiceCall: ReturnType<typeof useBotCall>["voiceCall"];
+  voiceReady: boolean;
+  phoneCallsEnabled: boolean;
+  dictationTranscribe: boolean;
   toggleMultiview: () => void;
   multiview: MultiviewTiles;
   screenDockActive: boolean;
@@ -201,58 +208,62 @@ export function ShellChatArea({
   return (
     <>
       {multiviewOpen ? (
-        <Suspense fallback={null}>
-          <MultiviewWorkspace
-            spaceId={bootstrapMe?.spaceId ?? shellSpaceId ?? "default"}
-            isMobile={isMobileSidebar}
-            drawerOpen={mobileSidebarOpen}
-            covered={panelCoversChat}
-            bots={bots}
-            botsRef={botsRef}
-            archivedBots={archivedBots}
-            activeBotId={active?.id}
-            rpc={rpc}
-            queries={queries}
-            meId={userId}
-            streamReplies={chatPreferences.streamReplies}
-            showToolActivity={showToolActivity}
-            sandboxProvider={bootstrapMe?.sandboxProvider}
-            vpn={vpn}
-            maximizedBotId={computerOpen ? (computerBot?.id ?? null) : null}
-            onOpenNavigation={() => setMobileSidebarOpen(true)}
-            onMaximize={(targetBotId) => void openComputer(targetBotId)}
-            onOpenFullChat={openBot}
-            onOpenBot={openBot}
-            onCreateBot={() => dialogs.setCreateBotOpen(true)}
-            onExit={() => multiviewOpenPreference.set(false)}
-            refreshBots={refreshBots}
-            onBotUpdated={(updated) =>
-              setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot)))
-            }
-            onUpgrade={() => openSettings("billing")}
-            onSeen={read.markWatchedBotRead}
-            tiles={multiview}
-            modelPicker={
-              chatPreferences.composerModelPicker
-                ? { onConnect: () => openSettings("models") }
-                : null
-            }
-            onDropFiles={(bot, files) => {
-              void composer.sendFilesToTarget(
-                {
-                  kind: "bot",
-                  id: bot.id,
-                  spaceId: bot.spaceId,
-                  name: bot.name,
-                  notifyOnFinish: bot.notifyOnFinish,
-                },
-                files,
-              );
-            }}
-          />
-        </Suspense>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <CallReturnBar />
+          <Suspense fallback={null}>
+            <MultiviewWorkspace
+              spaceId={bootstrapMe?.spaceId ?? shellSpaceId ?? "default"}
+              isMobile={isMobileSidebar}
+              drawerOpen={mobileSidebarOpen}
+              covered={panelCoversChat}
+              bots={bots}
+              botsRef={botsRef}
+              archivedBots={archivedBots}
+              activeBotId={active?.id}
+              rpc={rpc}
+              queries={queries}
+              meId={userId}
+              streamReplies={chatPreferences.streamReplies}
+              showToolActivity={showToolActivity}
+              sandboxProvider={bootstrapMe?.sandboxProvider}
+              vpn={vpn}
+              maximizedBotId={computerOpen ? (computerBot?.id ?? null) : null}
+              onOpenNavigation={() => setMobileSidebarOpen(true)}
+              onMaximize={(targetBotId) => void openComputer(targetBotId)}
+              onOpenFullChat={openBot}
+              onOpenBot={openBot}
+              onCreateBot={() => dialogs.setCreateBotOpen(true)}
+              onExit={() => multiviewOpenPreference.set(false)}
+              refreshBots={refreshBots}
+              onBotUpdated={(updated) =>
+                setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot)))
+              }
+              onUpgrade={() => openSettings("billing")}
+              onSeen={read.markWatchedBotRead}
+              tiles={multiview}
+              modelPicker={
+                chatPreferences.composerModelPicker
+                  ? { onConnect: () => openSettings("models") }
+                  : null
+              }
+              onDropFiles={(bot, files) => {
+                void composer.sendFilesToTarget(
+                  {
+                    kind: "bot",
+                    id: bot.id,
+                    spaceId: bot.spaceId,
+                    name: bot.name,
+                    notifyOnFinish: bot.notifyOnFinish,
+                  },
+                  files,
+                );
+              }}
+            />
+          </Suspense>
+        </div>
       ) : (
         <ChatColumn
+          pointAsk={composer.pointAsk}
           pinTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
           onJumpToMessage={jumpToReplyMessage}
           chatBackground={chatBackground}
@@ -272,14 +283,9 @@ export function ShellChatArea({
                 active={active}
                 activeGroup={activeGroup}
                 activeSnapshot={activeSnapshot}
-                phoneCallsEnabled={false}
-                meetingsEnabled={Boolean(bootstrapMe?.meetingsEnabled)}
-                voiceReady={false}
-                inCall={Boolean(active) && call?.botId === active?.id}
                 panelOpen={chatPanelOpen}
                 onOpenNavigation={() => setMobileSidebarOpen(true)}
                 onTogglePanel={toggleChatPanel}
-                onCall={openCall}
                 vpn={vpn}
                 screenDocked={screenDockActive}
                 onToggleScreenDock={
@@ -332,8 +338,9 @@ export function ShellChatArea({
               onBotSaved={(updated) =>
                 setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot)))
               }
-              phoneCallsEnabled={false}
-              dictationTranscribe={false}
+              phoneCallsEnabled={phoneCallsEnabled}
+              voiceCall={voiceCall}
+              dictationTranscribe={dictationTranscribe}
               artifactTarget={view.artifactTarget}
               mentionTargets={composerMentionTargets}
               agentSkills={agentSkills}
@@ -371,7 +378,7 @@ export function ShellChatArea({
                 loadingOlder={loadingOlder}
                 userBubble={userBubble}
                 botBubble={botBubble}
-                onCallBack={undefined}
+                onCallBack={onCallBack}
                 onLoadOlder={loadOlder}
                 onOpenBot={openBot}
                 onAnswer={composer.answerMessage}
@@ -385,7 +392,7 @@ export function ShellChatArea({
                 onRefresh={refreshActiveThread}
                 onBotChanged={refreshBots}
                 onAddRoutine={addSkillRoutine}
-                voiceReady={false}
+                voiceReady={voiceReady}
                 speakingMessageId={speakingMessageId}
                 callHoldsSpeaker={callHoldsSpeaker}
                 onSpeak={speakMessage}

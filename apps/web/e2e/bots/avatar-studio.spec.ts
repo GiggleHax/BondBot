@@ -20,13 +20,8 @@ test("bot settings open Avatar Studio on the Bot tab", async ({ page }, testInfo
   await expect(studio.getByRole("tab", { name: "Upload", exact: true })).toBeVisible();
   await expect(studio.getByTestId("avatar-studio-bot-tab")).toBeVisible();
 
-  const preview = studio.getByTestId("avatar-studio-preview");
-  const organicAvatar = preview.locator(".rakazo-organic-avatar");
-  const styles = studio.getByTestId("bot-style-picker");
-  await expect(styles.getByRole("button", { name: "Original", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  const pack = studio.getByTestId("bot-style-select");
+  await expect(pack).toHaveText("Original");
   const ownShape = studio.getByRole("button", { name: "Own shape", exact: true });
   const wedge = studio.getByRole("button", { name: "wedge", exact: true });
   await expect(ownShape).toHaveAttribute("aria-pressed", "true");
@@ -35,12 +30,13 @@ test("bot settings open Avatar Studio on the Bot tab", async ({ page }, testInfo
   await wedge.click();
   await expect(wedge).toHaveAttribute("aria-pressed", "true");
   await expect(ownShape).toHaveAttribute("aria-pressed", "false");
-  await expect(preview.locator(".rakazo-shape-avatar")).toBeVisible();
+  await expect(studio.locator(".rakazo-organic-avatar")).toHaveCount(2);
 
   await ownShape.click();
   await expect(ownShape).toHaveAttribute("aria-pressed", "true");
   await expect(wedge).toHaveAttribute("aria-pressed", "false");
-  await expect(organicAvatar).toBeVisible();
+  await expect(studio.locator(".rakazo-organic-avatar")).toHaveCount(3);
+  await expect(studio.locator(".rakazo-mascot-avatar-eyes").first()).toBeVisible();
 
   await studio.getByRole("button", { name: "Color #FFAF38" }).click();
   await expect(ownShape).toHaveAttribute("aria-pressed", "true");
@@ -50,24 +46,39 @@ test("bot settings open Avatar Studio on the Bot tab", async ({ page }, testInfo
   await studio.getByRole("button", { name: "Reset", exact: true }).click();
   await expect(ownShape).toHaveAttribute("aria-pressed", "true");
   await expect(wedge).toHaveAttribute("aria-pressed", "false");
-  await expect(organicAvatar).toBeVisible();
+  await expect(studio.locator(".rakazo-organic-avatar")).toHaveCount(3);
 
   await captureScreenshot(page, testInfo, "avatar-studio-bot-tab");
-  const styleSaved = page.waitForResponse(
-    (response) =>
-      response.url().includes("/rpc/bots/update") &&
-      response.ok() &&
-      response.request().postDataJSON()?.json?.avatarSet === "rakazo",
-  );
-  await styles.getByRole("button", { name: "BondBot", exact: true }).click();
-  await expect(preview.locator(".rakazo-logo-avatar")).toBeVisible();
-  await styleSaved;
+  await pack.click();
+  await page.getByTestId("avatar-packs").getByRole("button", { name: "Minimal" }).click();
+  await expect(studio.locator(".rakazo-logo-avatar").first()).toBeVisible();
   await studio.getByRole("button", { name: "Done", exact: true }).click();
   await page.reload();
   await openBotPanel(page);
   await page.getByTestId("bot-settings").getByTestId("avatar-studio-trigger").click();
-  await expect(
-    page.getByTestId("avatar-studio").getByRole("button", { name: "BondBot", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
+  await expect(pack).toHaveText("Minimal");
   await captureScreenshot(page, testInfo, "avatar-studio-rakazo-set");
+  await pack.click();
+  await page.getByTestId("avatar-packs").getByRole("button", { name: "Graphic" }).click();
+  const sprout = studio.getByRole("button", { name: "Sprout", exact: true });
+  const envelope = studio.getByRole("button", { name: "Envelope", exact: true });
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().includes("/rpc/bots/update") &&
+      response.ok() &&
+      !!response.request().postData()?.includes("::wear_mail.sprout."),
+  );
+  await sprout.click();
+  await envelope.click();
+  await saved;
+  await captureScreenshot(page, testInfo, "avatar-studio-graphic");
+  await studio.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(
+    page.getByTestId("bot-settings").getByTestId("avatar-studio-trigger").locator("img"),
+  ).toBeVisible();
+  await page.reload();
+  await openBotPanel(page);
+  await page.getByTestId("bot-settings").getByTestId("avatar-studio-trigger").click();
+  await expect(sprout).toHaveAttribute("aria-pressed", "true");
+  await expect(envelope).toHaveAttribute("aria-pressed", "true");
 });

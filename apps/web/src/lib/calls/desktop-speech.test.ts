@@ -25,7 +25,10 @@ function fakeSpeech(started: () => Promise<boolean> = async () => true) {
 }
 
 function useDesktop(speech: ReturnType<typeof fakeSpeech>["speech"]) {
-  vi.stubGlobal("window", { rakazoDesktop: { platform: "darwin", speech } });
+  vi.stubGlobal("window", {
+    location: { href: "http://127.0.0.1:5173" },
+    rakazoDesktop: { platform: "darwin", speech },
+  });
   vi.stubGlobal("navigator", { language: "es-CL", userAgent: "Mozilla/5.0 Electron/45.0.0" });
 }
 
@@ -148,6 +151,7 @@ describe("Dictation on the desktop app", () => {
     const dictation = new Dictation();
     await dictation.listen({ mode: "hold", transcribe: false, onFinal: () => undefined });
     desktop.emit({ session: desktop.session(), type: "error", error: "not-allowed" });
+    expect(dictation.state.permissionDenied).toBe(true);
     // The product name reads BondBot once the renamed catalog is loaded, which depends on what
     // else ran in this worker first.
     expect(rebrand(dictation.state.error ?? "")).toBe(

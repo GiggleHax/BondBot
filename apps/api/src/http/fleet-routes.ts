@@ -204,6 +204,9 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
           by: ["botId", "userId"],
           where: {
             spaceId: { in: spaceIds },
+            userId: actor.userId,
+            fundingSource: "customer",
+            OR: [{ billing: null }, { billing: { not: "subscription" } }],
             createdAt: { gte: dayStart },
             botId: { not: null },
           },

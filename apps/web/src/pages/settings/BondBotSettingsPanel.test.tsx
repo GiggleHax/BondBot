@@ -229,29 +229,34 @@ it("auditions sounds automatically on dropdown hover and click even while sounds
     '[data-testid="sound-picker-thinking"]',
   );
   await act(async () => thinkingTrigger?.click());
-  const blipsOption = await vi.waitFor(() => {
+  const tritoneOption = await vi.waitFor(() => {
     const found = document.querySelector<HTMLButtonElement>(
-      '[data-testid="sound-option-thinking-mainframe-blips"]',
+      '[data-testid="sound-option-thinking-tritone"]',
     );
     expect(found).not.toBeNull();
     return found!;
   });
-  await act(async () => blipsOption.click());
+  // Turning a sound off does not preview; turning it back on previews immediately.
+  await act(async () => tritoneOption.click());
+  expect(previewVoiceMock).not.toHaveBeenCalled();
+  await act(async () => tritoneOption.click());
   expect(previewVoiceMock).toHaveBeenCalledWith(
     "thinking",
-    expect.objectContaining({ id: "mainframe-blips" }),
+    expect.objectContaining({ id: "tritone" }),
   );
+  // Turn one off so "Select all" re-enables all 10 below.
+  await act(async () => tritoneOption.click());
 
   const selectAllBtn = document.querySelector<HTMLButtonElement>(
     '[data-testid="sound-picker-all-thinking"]',
   );
   await act(async () => selectAllBtn?.click());
-  expect(thinkingTrigger?.textContent).toContain("All (9)");
+  expect(thinkingTrigger?.textContent).toContain("All (10)");
   const onlyFirstBtn = document.querySelector<HTMLButtonElement>(
     '[data-testid="sound-picker-all-thinking"]',
   );
   await act(async () => onlyFirstBtn?.click());
-  expect(thinkingTrigger?.textContent).toContain("Mainframe blips");
+  expect(thinkingTrigger?.textContent).toContain("Tritone");
 
   await view.cleanup();
   expect(stopPreviewMock).toHaveBeenCalled();
@@ -274,15 +279,24 @@ it("defaults to Retro computer and supports preset switching, mix and match, and
   const stylePicker = () =>
     view.container.querySelector<HTMLButtonElement>('[data-testid="sound-style-picker"]');
   expect(stylePicker()?.textContent).toContain("Retro computer");
-  expect(view.container.querySelector('[data-testid="sound-picker-keys"]')?.textContent).toContain(
-    "Pulsar key",
+  expect(view.container.querySelector('[data-testid="sound-picker-keys"]')).toBeNull();
+  const keysToggle = view.container.querySelector<HTMLButtonElement>(
+    '[data-testid="chat-sound-keys"]',
   );
+  expect(keysToggle?.getAttribute("aria-checked")).toBe("true");
+  await act(async () => keysToggle?.click());
+  expect(keysToggle?.getAttribute("aria-checked")).toBe("false");
+  await act(async () => keysToggle?.click());
+  expect(keysToggle?.getAttribute("aria-checked")).toBe("true");
   expect(
     view.container.querySelector('[data-testid="sound-picker-thinking"]')?.textContent,
-  ).toContain("4 of 9 active");
+  ).toContain("5 of 10 active");
   expect(
     view.container.querySelector('[data-testid="sound-picker-typing"]')?.textContent,
-  ).toContain("3 of 11 active");
+  ).toContain("2 of 9 active");
+  expect(view.container.querySelector('[data-testid="sound-picker-tools"]')?.textContent).toContain(
+    "Data from nowhere",
+  );
   expect(
     view.container.querySelector('[data-testid="sound-picker-attention"]')?.textContent,
   ).toContain("Dungeon message");
@@ -291,7 +305,7 @@ it("defaults to Retro computer and supports preset switching, mix and match, and
   expect(localStorage.getItem("bondbot.soundStyle")).toBe("all");
   expect(
     view.container.querySelector('[data-testid="sound-picker-thinking"]')?.textContent,
-  ).toContain("All (9)");
+  ).toContain("All (10)");
 
   await choose(stylePicker(), "Retro computer");
   expect(localStorage.getItem("bondbot.soundStyle")).toBeNull();
@@ -318,7 +332,7 @@ it("defaults to Retro computer and supports preset switching, mix and match, and
   expect(sentTrigger?.textContent).toContain("2 of 3 active");
   expect(
     view.container.querySelector('[data-testid="sound-picker-thinking"]')?.textContent,
-  ).toContain("4 of 9 active");
+  ).toContain("5 of 10 active");
 
   // Save the custom mix as a named preset and verify it stays remembered across remounts.
   const saveOpen = view.container.querySelector<HTMLButtonElement>(

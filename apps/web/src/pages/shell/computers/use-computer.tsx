@@ -66,7 +66,6 @@ export function useComputerState({
   const computerCacheRef = useRef(new Map<string, CachedComputer>());
   // The bot whose boot shows progress, and every bot whose boot request is still out.
   const [bootingBotId, setBootingBotId] = useState<string | null>(null);
-  const booting = bootingBotId !== null && bootingBotId === computer?.botId;
   const bootsInFlight = useRef(new Map<string, symbol>());
   // A take or release of control this tab asked for. Its own call reads the new
   // screen, so the matching live event must not start a second read that discards the first.
@@ -104,6 +103,8 @@ export function useComputerState({
   // follows the chat only after that render. A frame that mounts on the previous bot's screen can
   // stay on it, so the panel draws only the chat's own bot and the full view only the bot it opened.
   const frameBotId = computerOpen ? (computerBotId ?? activeId) : activeId;
+  // Determine booting using the shown bot ID even before a ComputerStatus exists (computer === null).
+  const booting = bootingBotId !== null && bootingBotId === (computer?.botId ?? frameBotId);
   const screenUrl = screen.botId === frameBotId ? screen.url : null;
   const computerOpenRef = useRef(false);
   const computerBotIdRef = useRef<string | undefined>(undefined);
@@ -121,6 +122,7 @@ export function useComputerState({
   // and the page reports its own state; nothing past "loading" by the timeout means it stalled.
   const [screenFrame, setScreenFrame] = useState<HTMLIFrameElement | null>(null);
   const [screenLoadError, setScreenLoadError] = useState<string | null>(null);
+  const [frameConnected, setFrameConnected] = useState(false);
   // An error that replaced the screen waits for Retry rather than spending another sign-in.
   const screenErrorShown = useRef(false);
   // Synced before the frame's unmount cleanup runs, from committed renders only.
@@ -160,6 +162,7 @@ export function useComputerState({
       proxiedScreenCapability(after) !== null;
     // A frame that never connected shows nothing, so an earlier held frame stays instead.
     setHeldScreen(replaced ? (heldScreen ?? { url: before!, key: activeFrameKey }) : null);
+    if (!replaced) setFrameConnected(false);
     if (replaced) setScreenGeneration((generation) => generation + 1);
     setShownScreen({ botId: frameBotId, url: screenUrl });
   }
@@ -186,8 +189,12 @@ export function useComputerState({
   }, [screenUrl, computerOpen]);
   useEffect(() => {
     // Only a mounted frame resets the error: its own failure unmounts it, and Retry remounts it.
-    if (!screenFrame) return;
+    if (!screenFrame) {
+      setFrameConnected(false);
+      return;
+    }
     setScreenLoadError(null);
+    setFrameConnected(false);
     screenFrameReported.current = false;
     screenReconnect().loaded();
     const url = embeddableScreenUrl(screenUrl);
@@ -240,9 +247,13 @@ export function useComputerState({
         setHeldScreen(null);
       }
       if (screenFrameStarted(message)) screenFrameReported.current = true;
-      if (message.rakazoScreen === "connected") screenConnected = true;
-      else if (message.rakazoScreen === "failed" || message.rakazoScreen === "disconnected")
+      if (message.rakazoScreen === "connected") {
+        screenConnected = true;
+        setFrameConnected(true);
+      } else if (message.rakazoScreen === "failed" || message.rakazoScreen === "disconnected") {
         screenConnected = false;
+        setFrameConnected(false);
+      }
       const singleUse = Boolean(screen.singleUseSignIn);
       if (singleUse && message.rakazoScreen === "connected") {
         // The screen page can rejoin by itself, and a fresh read would end that session again.
@@ -589,6 +600,13 @@ export function useComputerState({
     return screen ?? refreshComputerScreen(botId);
   }
 
+  /** Marks non-proxied iframes (external screens or test doubles) connected once loaded. */
+  const markScreenFrameLoaded = useCallback(() => {
+    if (!isProxiedScreenUrl(embeddableScreenUrl(screenRef.current.url))) {
+      setFrameConnected(true);
+    }
+  }, []);
+
   /** A retry the user pressed starts the visible screen's reconnects over. */
   function resetScreenReconnect() {
     screenReconnects.current.for(computerBotIdRef.current ?? "").reset();
@@ -605,6 +623,8 @@ export function useComputerState({
     setBootingBotId,
     booting,
     bootsInFlight,
+    frameConnected,
+    markScreenFrameLoaded,
     screenUrl,
     screenBotId,
     setScreenUrl,

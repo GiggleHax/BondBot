@@ -2,16 +2,26 @@ import { useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
 import { BOT_NAME_MAX_LENGTH, memberLimits, resolveBotAvatarSet } from "@rakazo/contracts";
 import {
-  botLookState,
-  chooseSpaceId,
+  existingBotsForSpace,
   newBotLook,
   newBotLookInput,
   newBotPreviewIdentity,
   ORGANIC_PREVIEW_IDENTITIES,
+  reseedBotLook,
 } from "@rakazo/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, BackHandler, ScrollView, Text, TextInput, View } from "react-native";
+import { useContext, useEffect, useRef, useState } from "react";
+import {
+  AccessibilityInfo,
+  BackHandler,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
 import { NativeActionButton } from "../components/native/native-action-button";
@@ -19,20 +29,22 @@ import { cancelHeaderOptions } from "../components/native/sheet-header";
 import { MenuPicker } from "../components/ui/menu-picker";
 import { selectedSpaceId } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
+import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import type { InboxBotOutcome } from "../lib/inbox/create-inbox-bot";
 import { askForModelBeforeFirstBot, createInboxBot } from "../lib/inbox/create-inbox-bot";
 import { openChatFromInbox } from "../lib/inbox/inbox-changes";
+import { useCreationSpace } from "../lib/inbox/use-creation-space";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useMobileTokens } from "../lib/native/native";
-import { accountRpcQuery, rpcQuery, useSave } from "../lib/query/query";
+import { accountRpcQuery, queryClient, rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
 type NewBotInput = Parameters<typeof createInboxBot>[0]["input"];
 
-const NO_SPACES: never[] = [];
-
 /** Names a new bot and picks its look before creating it, as web's New bot dialog does. */
 export default function NewBot() {
+  const rootAvoidsKeyboard = useContext(CallKeyboardContext);
+  const insets = useSafeAreaInsets();
   const sideInsets = useSideInsets();
   const { t } = useLingui();
   const tokens = useMobileTokens();
@@ -43,20 +55,31 @@ export default function NewBot() {
   const meRead = useScreenQuery(accountRpcQuery("me"));
   const currentSet = meRead.data ? resolveBotAvatarSet(meRead.data.botAvatarSet) : undefined;
   const avatarSet = currentSet ?? resolveBotAvatarSet(params.avatarSet);
-  const spacesRead = useScreenQuery(rpcQuery("spaces/list"));
-  const spaces = spacesRead.data?.spaces ?? NO_SPACES;
-  const spacesReady = spacesRead.data !== undefined || spacesRead.isError;
-  const [spaceId, setSpaceId] = useState(() => params.spaceId ?? selectedSpaceId() ?? undefined);
-  useEffect(() => {
-    const available = spacesRead.data?.spaces ?? [];
-    if (available.length === 0) return;
-    setSpaceId((current) => chooseSpaceId(current, available, spacesRead.data?.current.id));
-  }, [spacesRead.data]);
+  const { spaces, spaceId, setSpaceId, spacesReady, targetMissing, loading } = useCreationSpace(
+    params.spaceId,
+  );
   const { botsLocked } = memberLimits(
     useScreenQuery(rpcQuery("spacePolicy/get", undefined, spaceId)).data,
   );
   const [name, setName] = useState("");
-  const [look, setLook] = useState(newBotLook);
+  const targetBots = existingBotsForSpace(
+    spaceId,
+    spaces,
+    queryClient.getQueryData(rpcQuery("bots/list", undefined, spaceId).queryKey),
+  );
+  const [look, setLook] = useState(() => newBotLook(targetBots));
+  const userPickedLook = useRef(false);
+  const lookSpace = useRef(spaceId);
+  const hadBots = useRef(targetBots.length > 0);
+  useEffect(() => {
+    if (userPickedLook.current) return;
+    const spaceChanged = spaceId !== lookSpace.current;
+    const botsArrived = !hadBots.current && targetBots.length > 0;
+    if (!spaceChanged && !botsArrived) return;
+    lookSpace.current = spaceId;
+    hadBots.current = targetBots.length > 0;
+    setLook((current) => reseedBotLook(current, targetBots));
+  }, [spaceId, targetBots]);
   // Once the screen is gone, a creation still in flight must not open the chat.
   const gone = useRef(false);
   // Set with the Create tap: the header's Cancel can still be the one rendered before it.
@@ -65,6 +88,7 @@ export default function NewBot() {
   const modelCheck = useRef<Promise<boolean>>(Promise.resolve(false));
   const trimmed = name.trim();
   const identity = newBotPreviewIdentity(avatarSet, look);
+  const appearance = newBotLookInput(avatarSet, look);
   // The Space the bot is created in, kept from the Create tap so a later switch leaves it shown.
   const tappedIn = useRef<string | undefined>(undefined);
   const createdIn = tappedIn.current ?? spaceId ?? selectedSpaceId() ?? undefined;
@@ -104,18 +128,17 @@ export default function NewBot() {
   });
   const pending = creation.pending;
   const failure = creation.error;
-  const error = failure ? errorText(failure, t`Could not create bot`) : null;
+  const error =
+    targetMissing && !loading
+      ? t`Could not switch spaces`
+      : failure
+        ? errorText(failure, t`Could not create bot`)
+        : null;
 
   // Create keeps focus after a failure, so speak it. A retry that fails again is a new Error.
   useEffect(() => {
     if (error) AccessibilityInfo.announceForAccessibility(error);
   }, [failure, error]);
-
-  // Only the Original set has studio shapes; drop one picked while it was shown.
-  useEffect(() => {
-    if (currentSet !== undefined && currentSet !== "organic")
-      setLook((current) => ({ ...current, color: botLookState(current.color).color }));
-  }, [currentSet]);
 
   useEffect(
     () => () => {
@@ -126,8 +149,8 @@ export default function NewBot() {
 
   useEffect(() => {
     // Wait for the space list to reconcile the selection, so the check targets the form's space.
-    if (spacesRead.isLoading) return;
-    if (spacesRead.data && spaces.length > 0 && !spaces.some((space) => space.id === spaceId)) {
+    if (loading || targetMissing) return;
+    if (spaces.length > 0 && !spaces.some((space) => space.id === spaceId)) {
       return;
     }
     let cancelled = false;
@@ -139,7 +162,7 @@ export default function NewBot() {
     return () => {
       cancelled = true;
     };
-  }, [spaceId, spaces, spacesRead.data, spacesRead.isLoading, router]);
+  }, [spaceId, spaces, loading, router, targetMissing]);
 
   // Android's Back would close the screen mid-create, like the Cancel it replaces.
   useEffect(() => {
@@ -152,7 +175,7 @@ export default function NewBot() {
     if (!trimmed || !spacesReady || botsLocked) return;
     started.current = true;
     tappedIn.current = createdIn;
-    creation.run({ name: trimmed, ...newBotLookInput(avatarSet, look) });
+    creation.run({ name: trimmed, ...appearance });
   }
 
   return (
@@ -165,75 +188,89 @@ export default function NewBot() {
           gestureEnabled: !pending,
         }}
       />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        style={[{ flex: 1, backgroundColor: tokens.background }, sideInsets]}
-        contentContainerStyle={{ padding: 24 }}
-        keyboardShouldPersistTaps="handled"
+      <KeyboardAvoidingView
+        enabled={!rootAvoidsKeyboard && Platform.OS === "android"}
+        behavior="height"
+        style={{ flex: 1, backgroundColor: tokens.background }}
       >
-        <View style={{ alignItems: "center", marginTop: 8, marginBottom: 24 }}>
-          <BotAvatar color={look.color} identity={identity} avatarSet={avatarSet} size={96} />
-        </View>
-        {spaces.length > 1 ? (
-          <View style={{ marginBottom: 20 }}>
-            <MenuPicker
-              label={t`Space`}
-              choices={spaces.map((space) => ({ key: space.id, label: space.name }))}
-              value={spaceId ?? ""}
-              onChange={setSpaceId}
-              disabled={pending}
+        <ScrollView
+          automaticallyAdjustKeyboardInsets={!rootAvoidsKeyboard}
+          contentInsetAdjustmentBehavior="automatic"
+          style={[{ flex: 1, backgroundColor: tokens.background }, sideInsets]}
+          contentContainerStyle={{ padding: 24, paddingBottom: 24 + insets.bottom }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
+          <View style={{ alignItems: "center", marginTop: 8, marginBottom: 24 }}>
+            <BotAvatar
+              color={appearance.color}
+              identity={identity}
+              avatarSet={avatarSet}
+              size={96}
             />
           </View>
-        ) : null}
-        <TextInput
-          autoFocus
-          accessibilityLabel={t`Name`}
-          value={name}
-          onChangeText={setName}
-          maxLength={BOT_NAME_MAX_LENGTH}
-          autoCapitalize="words"
-          autoCorrect={false}
-          editable={!pending}
-          placeholder={t`Name your Bot`}
-          placeholderTextColor={tokens.mutedForeground}
-          returnKeyType="done"
-          onSubmitEditing={create}
-          style={{
-            height: 56,
-            borderRadius: 11,
-            backgroundColor: native.fill,
-            color: tokens.foreground,
-            fontSize: 22,
-            fontWeight: "600",
-            textAlign: "center",
-            paddingHorizontal: 14,
-          }}
-        />
-        <View style={{ marginTop: 24 }}>
-          <BotLookPicker
-            value={look.color}
-            identity={identity}
-            organicIdentities={ORGANIC_PREVIEW_IDENTITIES}
-            avatarSet={avatarSet}
-            disabled={pending}
-            onChange={(color, picked) => {
-              setLook((current) => ({ ...current, color, identity: picked ?? current.identity }));
+          {spaces.length > 1 ? (
+            <View style={{ marginBottom: 20 }}>
+              <MenuPicker
+                label={t`Space`}
+                choices={spaces.map((space) => ({ key: space.id, label: space.name }))}
+                value={spaceId ?? ""}
+                onChange={setSpaceId}
+                disabled={pending}
+              />
+            </View>
+          ) : null}
+          <TextInput
+            autoFocus
+            accessibilityLabel={t`Name`}
+            value={name}
+            onChangeText={setName}
+            maxLength={BOT_NAME_MAX_LENGTH}
+            autoCapitalize="words"
+            autoCorrect={false}
+            editable={!pending}
+            placeholder={t`Name your Bot`}
+            placeholderTextColor={tokens.mutedForeground}
+            returnKeyType="done"
+            onSubmitEditing={create}
+            style={{
+              height: 56,
+              borderRadius: 11,
+              backgroundColor: native.fill,
+              color: tokens.foreground,
+              fontSize: 22,
+              fontWeight: "600",
+              textAlign: "center",
+              paddingHorizontal: 14,
             }}
           />
-        </View>
-        {error ? (
-          <Text accessibilityRole="alert" style={{ color: tokens.destructive, marginTop: 16 }}>
-            {error}
-          </Text>
-        ) : null}
-        <NativeActionButton
-          fill
-          label={pending ? t`Creating…` : t`Create`}
-          disabled={!trimmed || pending || !spacesReady || botsLocked}
-          onPress={create}
-          style={{ marginTop: 28, borderRadius: 28 }}
-        />
-      </ScrollView>
+          <View style={{ marginTop: 24 }}>
+            <BotLookPicker
+              value={appearance.color}
+              identity={identity}
+              organicIdentities={ORGANIC_PREVIEW_IDENTITIES}
+              avatarSet={avatarSet}
+              disabled={pending}
+              onChange={(color, picked) => {
+                userPickedLook.current = true;
+                setLook((current) => ({ ...current, color, identity: picked ?? current.identity }));
+              }}
+            />
+          </View>
+          {error ? (
+            <Text accessibilityRole="alert" style={{ color: tokens.destructive, marginTop: 16 }}>
+              {error}
+            </Text>
+          ) : null}
+          <NativeActionButton
+            fill
+            label={pending ? t`Creating…` : t`Create`}
+            disabled={!trimmed || pending || !spacesReady || botsLocked}
+            onPress={create}
+            style={{ marginTop: 28, borderRadius: 28 }}
+          />
+        </ScrollView>
+      </KeyboardAvoidingView>
     </>
   );
 }

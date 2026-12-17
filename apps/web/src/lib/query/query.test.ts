@@ -98,6 +98,15 @@ describe("the chat a space reopens with", () => {
     expect(lastChatOf(left, { groupId: "group-a" })).toEqual({ groupId: "group-a" });
   });
 
+  it("keeps the complete chat when leaving a space from a search result", () => {
+    const previous = seed({ botId: "bot-a" });
+    const search = { botId: "bot-a", threadId: "thread-a", messages: [], cursor: 42 } as never;
+    const chat = { botId: "bot-a" };
+    const left = seedOnLeave(previous, {} as never, chat, search, "thread-a");
+    expect(left.thread).toEqual({ botId: "bot-a" });
+    expect(lastChatOf(left, chat)).toEqual(chat);
+  });
+
   it("keeps the selected chat's own snapshot", () => {
     const groupSnapshot = { groupId: "group-a", botId: "bot-a", messages: [] } as never;
     expect(seedOnLeave(seed(null), {} as never, { groupId: "group-a" }, groupSnapshot).thread).toBe(
@@ -124,7 +133,7 @@ describe("the chat a space reopens with", () => {
 });
 
 describe("the shared query client", () => {
-  it("refreshes a screen every time it opens, even right after a read", async () => {
+  it("reuses fresh data on remount within staleTime and refetches after invalidation", async () => {
     const queryFn = vi.fn(async () => "value");
     const options = { queryKey: ["screen-open-test"], queryFn };
     for (const _open of [1, 2]) {
@@ -133,6 +142,13 @@ describe("the shared query client", () => {
       await vi.waitFor(() => expect(observer.getCurrentResult().isFetching).toBe(false));
       unsubscribe();
     }
+    expect(queryFn).toHaveBeenCalledTimes(1);
+
+    await queryClient.invalidateQueries({ queryKey: ["screen-open-test"] });
+    const observer = new QueryObserver(queryClient, options);
+    const unsubscribe = observer.subscribe(() => undefined);
+    await vi.waitFor(() => expect(observer.getCurrentResult().isFetching).toBe(false));
+    unsubscribe();
     expect(queryFn).toHaveBeenCalledTimes(2);
   });
 });

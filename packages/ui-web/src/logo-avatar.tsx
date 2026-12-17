@@ -81,7 +81,7 @@ export const LogoAvatar = memo(function LogoAvatar({
       data-activity={activity}
       data-working={activity !== "idle" && activity !== "error"}
       data-vector-body="true"
-      data-motion={canMove}
+      data-motion={canMove && !reducedMotion}
       data-small={size < 24}
       data-compact={size <= 38}
       data-paused={!visible}

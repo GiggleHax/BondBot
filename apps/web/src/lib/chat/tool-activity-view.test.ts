@@ -1,14 +1,36 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { messageHasVisibleBlocks, renderableMessageBlocks } from "./tool-activity-view";
+import {
+  isToolOnlyNarration,
+  messageHasVisibleBlocks,
+  renderableMessageBlocks,
+  shouldRenderToolCard,
+  toolStepCount,
+} from "./tool-activity-view";
 
 const stepsBlock: MessageBlock = { kind: "steps", steps: [{ label: "Shell", count: 2 }] };
 const stepsNoDuration: MessageBlock = { kind: "steps", steps: [{ label: "Shell", count: 2 }] };
+const thinkingBlock: MessageBlock = { kind: "thinking", text: "Comparing the two guides." };
 const textBlock: MessageBlock = { kind: "text", text: "Here you go." };
 const liveActivity: MessageBlock = { kind: "progress", text: "Using shell", activity: true };
 const narration: MessageBlock = { kind: "progress", text: "Let me check that." };
 
-describe("tool step render decisions", () => {
+describe("tool step count", () => {
+  it("sums each row's count", () => {
+    expect(toolStepCount([{ count: 1 }, { count: 3 }])).toBe(4);
+    expect(toolStepCount([])).toBe(0);
+  });
+});
+
+describe("tool card render decisions", () => {
+  it("renders only steps and thinking blocks, and only when the preference is on", () => {
+    expect(shouldRenderToolCard(stepsBlock, true)).toBe(true);
+    expect(shouldRenderToolCard(stepsBlock, false)).toBe(false);
+    expect(shouldRenderToolCard(thinkingBlock, true)).toBe(true);
+    expect(shouldRenderToolCard(thinkingBlock, false)).toBe(false);
+    expect(shouldRenderToolCard(textBlock, true)).toBe(false);
+    expect(shouldRenderToolCard(liveActivity, true)).toBe(false);
+  });
   it("keeps text order and drops hidden activity per preference", () => {
     const blocks = [textBlock, stepsBlock, liveActivity, narration];
     expect(renderableMessageBlocks(blocks, true)).toEqual([textBlock, stepsBlock, narration]);
@@ -27,6 +49,22 @@ describe("tool step render decisions", () => {
   });
 });
 
+describe("tool-only narration", () => {
+  it("is true for a live run that has only called tools or thought, and for a steps-only message", () => {
+    expect(isToolOnlyNarration([liveActivity, stepsBlock], true)).toBe(true);
+    expect(isToolOnlyNarration([thinkingBlock, stepsBlock], true)).toBe(true);
+    expect(isToolOnlyNarration([thinkingBlock], true)).toBe(true);
+    expect(isToolOnlyNarration([stepsBlock], true)).toBe(true);
+    expect(isToolOnlyNarration([stepsBlock, stepsNoDuration], true)).toBe(true);
+  });
+
+  it("is false once the bot has written something, or when tool cards are hidden", () => {
+    expect(isToolOnlyNarration([stepsBlock, textBlock], true)).toBe(false);
+    expect(isToolOnlyNarration([narration, liveActivity, stepsBlock], true)).toBe(false);
+    expect(isToolOnlyNarration([liveActivity, stepsBlock], false)).toBe(false);
+    expect(isToolOnlyNarration([liveActivity], true)).toBe(false);
+  });
+});
 describe("a retired import checklist", () => {
   const item = { kind: "routine" as const, routineId: "routine-1", name: "morning" };
   const retired: MessageBlock[] = [

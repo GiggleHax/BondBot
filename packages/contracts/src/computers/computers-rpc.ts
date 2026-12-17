@@ -1,6 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
-import { Id, IsoDate } from "../ids.js";
+import { Id } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import { SettingsScopeSchema } from "../settings-scope.js";
 import {
@@ -18,17 +18,19 @@ import {
   ComputerSizeSettingSchema,
   ComputerStatsSchema,
   ComputerStatusSchema,
+  ComputerStorageOverviewSchema,
   ComputerUpdateSchema,
   ComputerVpnOverviewSchema,
   ResolveVpnSwitchPromptInputSchema,
   RotateComputerVpnInputSchema,
   RotateComputerVpnResultSchema,
+  SetComputerDiskLimitInputSchema,
   SetComputerVpnInputSchema,
   VpnProfileIdInputSchema,
   VpnTestResultSchema,
 } from "./computer.js";
 import { ComputerCommandSchema } from "./computer-command.js";
-import { ComputerLogSchema } from "./computer-events.js";
+import { ComputerLogCursorSchema, ComputerLogSchema } from "./computer-events.js";
 
 const repairTarget = botId.extend({ expectedComputerId: Id.optional() });
 
@@ -100,7 +102,7 @@ export const computersRpc = {
     log: oc
       .input(
         z.object({
-          cursor: IsoDate.optional(),
+          cursor: ComputerLogCursorSchema.optional(),
           limit: z.number().int().min(1).max(100).optional(),
         }),
       )
@@ -110,6 +112,8 @@ export const computersRpc = {
       .output(z.object({ ok: z.literal(true) })),
     dismissUpdate: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
     dismissDiskWarning: oc.input(botId).output(z.object({ ok: z.literal(true) })),
+    storageOverview: oc.output(ComputerStorageOverviewSchema),
+    setDiskLimit: oc.input(SetComputerDiskLimitInputSchema).output(ComputerStatusSchema),
     dismissRestartNotice: oc.input(botId).output(z.object({ ok: z.literal(true) })),
     /** Earlier saved copies of the computer's home, newest first. */
     homeVersions: oc.input(botId).output(z.array(ComputerHomeVersionSchema)),

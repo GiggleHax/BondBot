@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import { MEETING_CALENDAR_RETURN_PARAM } from "@rakazo/contracts";
+import { meetingDestination, shownBotThreadId } from "@rakazo/core";
 import {
   BotAvatar,
   Button,
@@ -9,42 +10,43 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@rakazo/ui-web";
-import { ChevronLeft, Ellipsis, Gift, LayoutGrid, Monitor, Phone, Video } from "lucide-react";
-import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
+import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
+import { ChevronLeft, Ellipsis, Gift, LayoutGrid, Monitor, Video } from "lucide-react";
+import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
 import { ConnectionBars } from "../../../components/ConnectionBars";
 import { AsleepMoon } from "../../../components/computers/AsleepMoon";
+import { lazyOverlay } from "../../../components/ErrorBoundary";
 import { IconTooltip } from "../../../components/IconTooltip";
-import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { ASLEEP_AVATAR_CLASS, ASLEEP_LABEL, isBotAsleep } from "../../../lib/computers/bot-asleep";
 import { fadeIn } from "../../../lib/motion/quiet-motion";
 import { useOnChange } from "../../../lib/motion/use-motion";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
+import { usePreloadRecoveryState } from "../../../lib/platform/preload-recovery";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
+import { AvatarDownloadMenu } from "../bots/avatar-download-menu";
 import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
+import { InviteDialog } from "../organization-dialogs";
 import { ShowSidebarButton } from "../sidebar/show-sidebar-button";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { MessagePinsMenu } from "./message-pins";
 import { ContextRing, SessionUsagePopover } from "./session-usage-control";
 
-const MeetingsDialog = lazy(() => import("../meetings/meetings-dialog"));
+const MeetingsDialog = lazyOverlay(() =>
+  import("../meetings/meetings-dialog").then((module) => module.default),
+);
 
-/** The floating header over the transcript: navigation, the chat's name, call and invite. */
+/** The floating header over the transcript: navigation, the chat's name, meetings and invite. */
 export function ChatHeader({
   inGroup,
   active,
   activeGroup,
   activeSnapshot,
-  phoneCallsEnabled,
-  meetingsEnabled,
-  voiceReady,
-  inCall,
   panelOpen,
   onOpenNavigation,
   onTogglePanel,
-  onCall,
   vpn,
   screenDocked = false,
   onToggleScreenDock,
@@ -55,15 +57,9 @@ export function ChatHeader({
   active: Bot | undefined;
   activeGroup: Group | undefined;
   activeSnapshot: ThreadSnapshot | null;
-  phoneCallsEnabled: boolean;
-  meetingsEnabled?: boolean;
-  /** False while the voice status loads or no voice is connected; the button then opens voice settings. */
-  voiceReady: boolean;
-  inCall: boolean;
   panelOpen: boolean;
   onOpenNavigation: () => void;
   onTogglePanel: () => void;
-  onCall: (bot: Bot) => void;
   vpn?: ComputerVpnController;
   /** The screen docked above the chat is showing. */
   screenDocked?: boolean;
@@ -73,6 +69,7 @@ export function ChatHeader({
   onToggleMultiview?: () => void;
 }) {
   const { t } = useLingui();
+  const isMobile = useIsMobile();
   const referral = useBilling().status?.referral;
   const [inviteOpen, setInviteOpen] = useState(false);
   const macChrome = windowChromeKind(desktopBridge()) === "darwin";
@@ -159,14 +156,16 @@ export function ChatHeader({
                 size={26}
               />
             ) : active ? (
-              <BotAvatar
-                avatarSet={active.avatarSet}
-                color={active.color}
-                identity={active.id}
-                size={26}
-                status={active.status}
-                className={asleep ? ASLEEP_AVATAR_CLASS : undefined}
-              />
+              <AvatarDownloadMenu name={active.name}>
+                <BotAvatar
+                  avatarSet={active.avatarSet}
+                  color={active.color}
+                  identity={active.id}
+                  size={26}
+                  status={active.status}
+                  className={asleep ? ASLEEP_AVATAR_CLASS : undefined}
+                />
+              </AvatarDownloadMenu>
             ) : null}
             <span className="min-w-0">
               <span className="block truncate text-body-lg font-medium text-foreground" dir="auto">
@@ -178,7 +177,7 @@ export function ChatHeader({
             {asleep ? <AsleepMoon /> : null}
           </Button>
         ) : null}
-        {sessionUsageEnabled && !inGroup && active ? (
+        {sessionUsageEnabled && !isMobile && !inGroup && active ? (
           <SessionUsagePopover botId={active.id} modelSignature={modelSignature} />
         ) : null}
       </div>
@@ -187,16 +186,13 @@ export function ChatHeader({
         <MobileHeaderMenu
           inGroup={inGroup}
           active={active}
+          activeSnapshot={activeSnapshot}
           vpn={vpn}
           sessionUsageEnabled={sessionUsageEnabled}
           modelSignature={modelSignature}
           onToggleMultiview={onToggleMultiview}
           screenDocked={screenDocked}
           onToggleScreenDock={onToggleScreenDock}
-          phoneCallsEnabled={phoneCallsEnabled}
-          inCall={inCall}
-          onCall={onCall}
-          meetingsEnabled={meetingsEnabled}
           hasInvite={Boolean(referral)}
           onInvite={() => setInviteOpen(true)}
         />
@@ -231,24 +227,14 @@ export function ChatHeader({
               </Button>
             </IconTooltip>
           ) : null}
-          {phoneCallsEnabled && !inGroup && active ? (
-            <IconTooltip label={inCall ? t`Open call` : t`Call`}>
-              <Button
-                variant="floating"
-                size="icon-lg"
-                data-testid="call-button"
-                aria-label={inCall ? t`Open call` : t`Call`}
-                onClick={() => onCall(active)}
-                data-active={inCall ? "" : undefined}
-                data-voice-ready={voiceReady ? "" : undefined}
-                className="app-no-drag"
-              >
-                <Phone strokeWidth={1.75} className="size-4.5" />
-              </Button>
-            </IconTooltip>
-          ) : null}
-          {meetingsEnabled && !inGroup && active ? (
-            <MeetingsControl key={active.id} botId={active.id} />
+          {!inGroup && active ? (
+            <MeetingsControl
+              key={active.id}
+              bot={meetingDestination(
+                active,
+                shownBotThreadId(active.id, activeSnapshot, active.threadId),
+              )}
+            />
           ) : null}
           {referral && !inGroup && active ? (
             <IconTooltip label={t`Invite a friend`}>
@@ -265,20 +251,30 @@ export function ChatHeader({
           ) : null}
         </div>
       </div>
-      {referral ? (
-        <InviteDialog referral={referral} open={inviteOpen} onOpenChange={setInviteOpen} />
+      {referral && inviteOpen ? (
+        <Suspense>
+          <InviteDialog referral={referral} onClose={() => setInviteOpen(false)} />
+        </Suspense>
       ) : null}
     </div>
   );
 }
 
-function MeetingsControl({ botId, row = false }: { botId: string; row?: boolean }) {
+function MeetingsControl({
+  bot,
+  row = false,
+}: {
+  bot: ReturnType<typeof meetingDestination>;
+  row?: boolean;
+}) {
+  const botId = bot.id;
   const { t } = useLingui();
   const { botId: routeBotId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const returningToCalendar =
     routeBotId === botId && searchParams.get(MEETING_CALENDAR_RETURN_PARAM) === "1";
-  const [view, setView] = useState<"closed" | "meetings" | "calendar">(
+  const [view, setView] = usePreloadRecoveryState<"closed" | "meetings" | "calendar">(
+    `meetings:${botId}`,
     returningToCalendar ? "calendar" : "closed",
   );
   useEffect(() => {
@@ -314,7 +310,7 @@ function MeetingsControl({ botId, row = false }: { botId: string; row?: boolean 
       {view !== "closed" ? (
         <Suspense>
           <MeetingsDialog
-            botId={botId}
+            bot={bot}
             showCalendar={view === "calendar"}
             onClose={() => setView("closed")}
           />
@@ -328,31 +324,25 @@ function MeetingsControl({ botId, row = false }: { botId: string; row?: boolean 
 function MobileHeaderMenu({
   inGroup,
   active,
+  activeSnapshot,
   vpn,
   sessionUsageEnabled,
   modelSignature,
   onToggleMultiview,
   screenDocked,
   onToggleScreenDock,
-  phoneCallsEnabled,
-  inCall,
-  onCall,
-  meetingsEnabled,
   hasInvite,
   onInvite,
 }: {
   inGroup: boolean;
   active: Bot | undefined;
+  activeSnapshot: ThreadSnapshot | null;
   vpn?: ComputerVpnController;
   sessionUsageEnabled: boolean;
   modelSignature: string;
   onToggleMultiview?: () => void;
   screenDocked: boolean;
   onToggleScreenDock?: () => void;
-  phoneCallsEnabled: boolean;
-  inCall: boolean;
-  onCall: (bot: Bot) => void;
-  meetingsEnabled?: boolean;
   hasInvite: boolean;
   onInvite: () => void;
 }) {
@@ -384,8 +374,8 @@ function MobileHeaderMenu({
             botId={active.id}
             botName={active.name}
             vpn={vpn}
-            side="left"
-            align="start"
+            side="bottom"
+            align="end"
             trigger={
               <button type="button" className={row}>
                 <ComputerVpnFlagChip botVpn={vpnBot} overview={overview} iconsOnly />
@@ -398,8 +388,8 @@ function MobileHeaderMenu({
           <SessionUsagePopover
             botId={active.id}
             modelSignature={modelSignature}
-            side="left"
-            align="start"
+            side="bottom"
+            align="end"
             trigger={({ data, tokensText, costText }) => (
               <button type="button" className={row}>
                 <ContextRing percent={data.contextPercent} />
@@ -424,14 +414,15 @@ function MobileHeaderMenu({
             {screenDocked ? "Hide screen" : "Show screen"}
           </button>
         ) : null}
-        {phoneCallsEnabled && !inGroup && active ? (
-          <button type="button" className={row} onClick={run(() => onCall(active))}>
-            <Phone strokeWidth={1.75} className="size-5" />
-            {inCall ? "Open call" : "Call"}
-          </button>
-        ) : null}
-        {meetingsEnabled && !inGroup && active ? (
-          <MeetingsControl key={active.id} botId={active.id} row />
+        {!inGroup && active ? (
+          <MeetingsControl
+            key={active.id}
+            bot={meetingDestination(
+              active,
+              shownBotThreadId(active.id, activeSnapshot, active.threadId),
+            )}
+            row
+          />
         ) : null}
         {hasInvite && !inGroup && active ? (
           <button type="button" className={row} onClick={run(onInvite)}>

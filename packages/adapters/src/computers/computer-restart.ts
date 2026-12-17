@@ -562,6 +562,7 @@ async function stopUnexpectedlyStoppedComputer(
     where: {
       id: computer.id,
       state: "running",
+      maintenanceId: null,
       runningSince: computer.runningSince,
     },
     data: stoppedComputer({ machine, control: "keep" }),
@@ -591,6 +592,7 @@ async function recordInPlaceRestart(
     where: {
       id: computer.id,
       state: "running",
+      maintenanceId: null,
       runningSince: computer.runningSince,
       providerStartedAt: computer.providerStartedAt ?? null,
     },
@@ -687,6 +689,7 @@ export async function reconcileRunningComputers(
   const computers = await deps.prisma.computer.findMany({
     where: {
       state: "running",
+      maintenanceId: null,
       providerRef: { not: null },
       kind: { in: REMOTE_SANDBOX_KINDS },
     },
@@ -762,6 +765,7 @@ export async function reconcileRunningComputers(
             where: {
               id: computer.id,
               state: "running",
+              maintenanceId: null,
               runningSince: computer.runningSince,
               providerStartedAt: null,
             },

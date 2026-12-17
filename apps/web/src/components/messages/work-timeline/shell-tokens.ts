@@ -17,11 +17,22 @@ const theme = {
     { scope: "string.unquoted.argument.shell", settings: { foreground: "#000005" } },
   ],
 };
-const highlighter = createHighlighterCore({
-  engine: createJavaScriptRegexEngine(),
-  langs: [shellscript],
-  themes: [theme],
-});
+let highlighter: ReturnType<typeof createHighlighterCore> | null = null;
+function getHighlighter() {
+  if (!highlighter) {
+    highlighter = createHighlighterCore({
+      engine: createJavaScriptRegexEngine(),
+      langs: [shellscript],
+      themes: [theme],
+    }).catch((error) => {
+      highlighter = null;
+      throw error;
+    });
+  }
+  return highlighter;
+}
+const MAX_CACHE_ENTRIES = 200;
+const tokenCache = new Map<string, ShellToken[]>();
 const subcommands = new Map([
   [
     "git",
@@ -37,7 +48,14 @@ export type ShellToken = {
 };
 
 export async function tokenizeShell(command: string): Promise<ShellToken[] | undefined> {
-  const grammar = await highlighter;
+  const cached = tokenCache.get(command);
+  if (cached) {
+    // Refresh LRU order.
+    tokenCache.delete(command);
+    tokenCache.set(command, cached);
+    return cached;
+  }
+  const grammar = await getHighlighter();
   const lines = grammar.codeToTokensBase(command, {
     lang: "shellscript",
     theme: theme.name,
@@ -73,5 +91,11 @@ export async function tokenizeShell(command: string): Promise<ShellToken[] | und
       tokens.push({ text, kind });
     }
   }
-  return tokens.map(({ text }) => text).join("") === command ? tokens : undefined;
+  if (tokens.map(({ text }) => text).join("") !== command) return undefined;
+  if (tokenCache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = tokenCache.keys().next().value;
+    if (oldest !== undefined) tokenCache.delete(oldest);
+  }
+  tokenCache.set(command, tokens);
+  return tokens;
 }

@@ -7,7 +7,6 @@ import {
   BotAvatarValueSchema,
   CHARACTER_BOT_AVATAR_SETS,
   CreateBotInput,
-  DEFAULT_NEW_BOT_AVATAR_SET,
   ExportManifestSchema,
   isAnimatedBotAvatarSet,
   isBotAvatarValue,
@@ -131,7 +130,6 @@ describe("per-bot avatar sets", () => {
     expect(resolveBotAvatarSet("future-set")).toBe("organic");
     expect(resolveBotAvatarSet("organic")).toBe("organic");
     expect(resolveBotAvatarSet("rakazo")).toBe("rakazo");
-    expect(DEFAULT_NEW_BOT_AVATAR_SET).toBe("organic");
   });
 
   it("accepts an explicit set on create/update and rejects unrecognised writes", () => {

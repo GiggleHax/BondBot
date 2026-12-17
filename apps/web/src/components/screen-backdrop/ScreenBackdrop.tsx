@@ -71,7 +71,7 @@ export function ScreenBackdrop({
     };
   }, [frameRef]);
 
-  useEventListener(window, "message", (event) => {
+  useEventListener(on ? window : null, "message", (event) => {
     if (!event.source) return;
     const matchesFrame = frameRef
       ? frameRef.current?.contentWindow === event.source

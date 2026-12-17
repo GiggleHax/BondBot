@@ -27,6 +27,7 @@ import {
   SHIPPED_BOT_AVATAR_VIEWBOX,
   showsBotActivity,
 } from "@rakazo/core";
+import { illustratedAvatar } from "@rakazo/core/illustrated-avatar";
 import { memo, useSyncExternalStore } from "react";
 import { Image, Pressable, View } from "react-native";
 import Animated, {
@@ -34,13 +35,14 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
 } from "react-native-reanimated";
-import Svg, { G, Path, Rect } from "react-native-svg";
+import Svg, { G, Path, Rect, SvgXml } from "react-native-svg";
 import type { AvatarLife } from "../../lib/bots/avatar-life";
 import { useAvatarOnScreen, useLife, usePoke, useSettling } from "../../lib/bots/avatar-life";
 import { mobileBotAvatarPresentation } from "../../lib/bots/bot-avatar";
 import { mobileLogoAvatarActivity } from "../../lib/bots/logo-avatar-activity";
 import { useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
+import { ActivityDots } from "./activity-dots";
 import { CharacterAvatar } from "./character-avatar";
 import { LogoAvatar } from "./logo-avatar";
 
@@ -132,8 +134,25 @@ export interface BotAvatarProps {
   pokeable?: boolean;
 }
 
+export function AvatarArtwork({ xml, size }: { xml: string; size: number }) {
+  return <SvgXml xml={xml} width={size} height={size} />;
+}
+
 /** Missing set metadata deliberately preserves every existing avatar. */
 export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
+  const portrait = illustratedAvatar(props.avatarSet, props.color, props.identity || props.color);
+  if (portrait) {
+    const { size = 54, muted = false, status } = props;
+    const writing = props.composing || props.activity === "writing";
+    if (writing && props.motion === "running") return <ActivityDots typing size={size} />;
+    return (
+      <View style={{ width: size, height: size }}>
+        <AvatarArtwork xml={portrait} size={size} />
+        {isRunWorking(status) && !writing ? <WorkingDot size={size} muted={muted} /> : null}
+        {muted ? <MutedBadge size={size} /> : null}
+      </View>
+    );
+  }
   if (showsBotActivity(props)) {
     return <ActivityBotAvatar {...props} />;
   }
@@ -165,11 +184,16 @@ function ActivityBotAvatar({
         ? "writing"
         : liveActivity),
   );
-  const working = isRunWorking(status) && resolved !== "writing" && motion !== "running";
   const resolvedSet = avatarSet ? resolveBotAvatarSet(avatarSet) : undefined;
+  const character = isCharacterBotAvatarSet(resolvedSet);
+  if (character && resolved === "writing" && motion === "running") {
+    return <ActivityDots typing size={size} />;
+  }
+  const working =
+    isRunWorking(status) && resolved !== "writing" && (character || motion !== "running");
   return (
     <View style={{ width: size, height: size }}>
-      {isCharacterBotAvatarSet(resolvedSet) ? (
+      {character && isCharacterBotAvatarSet(resolvedSet) ? (
         <CharacterAvatar
           set={resolvedSet}
           color={color}
@@ -309,6 +333,204 @@ function LegacyBotAvatar({
     settling,
     reducedMotion,
   });
+  if (clock === "still") {
+    return (
+      <StaticLegacyBotAvatar
+        parsed={parsed}
+        fillColor={fillColor}
+        eyeColor={eyeColor}
+        identity={identity}
+        size={size}
+        isWorking={isWorking}
+        muted={muted}
+        pokeable={pokeable}
+        secondaryBackground={tokens.secondary}
+      />
+    );
+  }
+  return (
+    <AnimatedLegacyBotAvatar
+      parsed={parsed}
+      color={color}
+      fillColor={fillColor}
+      eyeColor={eyeColor}
+      identity={identity}
+      size={size}
+      state={state}
+      clock={clock}
+      motion={motion}
+      isWorking={isWorking}
+      muted={muted}
+      pokeable={pokeable}
+      secondaryBackground={tokens.secondary}
+    />
+  );
+}
+
+type ParsedLegacyAvatar = ReturnType<typeof mobileBotAvatarPresentation>;
+
+/** Lightweight still renderer with zero Reanimated shared values or animated worklets. */
+function StaticLegacyBotAvatar({
+  parsed,
+  fillColor,
+  eyeColor,
+  identity,
+  size,
+  isWorking,
+  muted,
+  pokeable,
+  secondaryBackground,
+}: {
+  parsed: ParsedLegacyAvatar;
+  fillColor: string;
+  eyeColor: string;
+  identity?: string;
+  size: number;
+  isWorking: boolean;
+  muted: boolean;
+  pokeable: boolean;
+  secondaryBackground: string;
+}) {
+  const picture =
+    parsed.kind === "image" && parsed.imageUrl ? (
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          overflow: "hidden",
+          // A plain circle holds the photo's place while it loads, or if it fails to.
+          backgroundColor: secondaryBackground,
+        }}
+      >
+        <Image source={{ uri: parsed.imageUrl }} style={{ width: size, height: size }} />
+      </View>
+    ) : parsed.kind === "shape" ? (
+      <StaticShippedShapeAvatar
+        color={parsed.color}
+        eyeColor={eyeColor}
+        shapePath={parsed.shapePath}
+        size={size}
+      />
+    ) : (
+      <StaticOrganicAvatar color={fillColor} eyeColor={eyeColor} identity={identity} size={size} />
+    );
+  const avatar = (
+    <View style={{ width: size, height: size }}>
+      {picture}
+      {isWorking ? <WorkingDot size={size} muted={muted} /> : null}
+      {muted ? <MutedBadge size={size} /> : null}
+    </View>
+  );
+  return pokeable ? <Pressable accessible={false}>{avatar}</Pressable> : avatar;
+}
+
+function StaticShippedShapeAvatar({
+  color,
+  eyeColor,
+  shapePath,
+  size,
+}: {
+  color: string;
+  eyeColor: string;
+  shapePath: string;
+  size: number;
+}) {
+  const eyes = SHIPPED_BOT_AVATAR_EYES;
+  return (
+    <View style={{ width: size, height: size }}>
+      <Svg width={size} height={size} viewBox={SHIPPED_BOT_AVATAR_VIEWBOX}>
+        <Path d={shapePath} fill={color} />
+        <G fill={eyeColor}>
+          <Rect
+            x={eyes.leftCx - eyes.width / 2}
+            y={eyes.cy - eyes.height / 2}
+            width={eyes.width}
+            height={eyes.height}
+            rx={eyes.width / 2}
+          />
+          <Rect
+            x={eyes.rightCx - eyes.width / 2}
+            y={eyes.cy - eyes.height / 2}
+            width={eyes.width}
+            height={eyes.height}
+            rx={eyes.width / 2}
+          />
+        </G>
+      </Svg>
+    </View>
+  );
+}
+
+function StaticOrganicAvatar({
+  color,
+  eyeColor,
+  identity,
+  size,
+}: {
+  color: string;
+  eyeColor: string;
+  identity?: string;
+  size: number;
+}) {
+  const seed = avatarIdentitySeed(identity || color || "#8B5CF6");
+  const eyes = ORGANIC_AVATAR_EYES;
+  return (
+    <View style={{ width: size, height: size }}>
+      <Svg width={size} height={size} viewBox={ORGANIC_AVATAR_VIEWBOX}>
+        <Path d={organicAvatarPath(seed)} fill={color} />
+        <G transform={`rotate(${organicAvatarEyeTilt(seed)})`}>
+          <Rect
+            x={eyes.leftCx - eyes.width / 2}
+            y={eyes.cy - eyes.height / 2}
+            width={eyes.width}
+            height={eyes.height}
+            rx={eyes.width / 2}
+            fill={eyeColor}
+          />
+          <Rect
+            x={eyes.rightCx - eyes.width / 2}
+            y={eyes.cy - eyes.height / 2}
+            width={eyes.width}
+            height={eyes.height}
+            rx={eyes.width / 2}
+            fill={eyeColor}
+          />
+        </G>
+      </Svg>
+    </View>
+  );
+}
+
+function AnimatedLegacyBotAvatar({
+  parsed,
+  color,
+  fillColor,
+  eyeColor,
+  identity,
+  size,
+  state,
+  clock,
+  motion,
+  isWorking,
+  muted,
+  pokeable,
+  secondaryBackground,
+}: {
+  parsed: ParsedLegacyAvatar;
+  color: string;
+  fillColor: string;
+  eyeColor: string;
+  identity?: string;
+  size: number;
+  state: ReturnType<typeof avatarLifeState>;
+  clock: Exclude<ReturnType<typeof avatarClock>, "still">;
+  motion: AvatarMotionMode;
+  isWorking: boolean;
+  muted: boolean;
+  pokeable: boolean;
+  secondaryBackground: string;
+}) {
   const life = useLife(state, clock, size, motion, identity || color);
   const poke = usePoke(life, pokeable && clock === "running");
   const bodyStyle = useBodyStyle(life, size);
@@ -321,7 +543,7 @@ function LegacyBotAvatar({
           borderRadius: size / 2,
           overflow: "hidden",
           // A plain circle holds the photo's place while it loads, or if it fails to.
-          backgroundColor: tokens.secondary,
+          backgroundColor: secondaryBackground,
         }}
       >
         <Image source={{ uri: parsed.imageUrl }} style={{ width: size, height: size }} />
@@ -348,9 +570,7 @@ function LegacyBotAvatar({
   const avatar = (
     <View style={{ width: size, height: size }}>
       {picture}
-      {parsed.kind !== "image" && clock !== "still" ? (
-        <ThinkingDots color={fillColor} size={size} life={life} />
-      ) : null}
+      {parsed.kind !== "image" ? <ThinkingDots color={fillColor} size={size} life={life} /> : null}
       {isWorking ? <WorkingDot size={size} muted={muted} /> : null}
       {muted ? <MutedBadge size={size} /> : null}
     </View>

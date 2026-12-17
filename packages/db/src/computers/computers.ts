@@ -401,6 +401,7 @@ async function upsertComputerRecord(
     userId: string;
     botId?: string;
     kind: string;
+    diskLimitBytes?: bigint;
   },
   scopeKey: string,
 ) {
@@ -414,6 +415,7 @@ async function upsertComputerRecord(
       homeKey: await availableHomeKey(prisma, input, scopeKey),
       kind: input.kind,
       ...(input.mode === "member" && { memberBotId: input.botId }),
+      ...(input.diskLimitBytes !== undefined && { diskLimitBytes: input.diskLimitBytes }),
     },
     update: {},
   });
@@ -451,6 +453,7 @@ async function ensureComputerRecordWithQuota(
     userId: string;
     botId?: string;
     kind: string;
+    diskLimitBytes?: bigint;
   },
   limit: number,
   scopeKey: string,
@@ -500,6 +503,7 @@ export async function ensureComputerRecord(
     userId: string;
     botId?: string;
     kind: string;
+    diskLimitBytes?: bigint;
   },
 ) {
   const limit = resolveMaxComputersPerUser();

@@ -7,11 +7,9 @@ import {
   TOOL_QUESTION_FIELDS_MAX,
   ToolQuestionValueSchema,
 } from "../integrations/tool-question.js";
-import {
-  CalendarResponse,
-  NativeCalendarDeviceKey,
-  NativeCalendarRequest,
-} from "../personal-calendar/personal-calendar.js";
+import { NativeCalendarDeviceKey } from "../native-device/device-key.js";
+import { NativeCalendarRequest } from "../native-device/native-device.js";
+import { CalendarResponse } from "../personal-calendar/personal-calendar.js";
 import { botId } from "../rpc/inputs.js";
 import { SpaceChangeKind } from "../spaces/space.js";
 import { ProductEventSchema } from "./events.js";
@@ -133,6 +131,7 @@ export const threadsRpc = {
       .input(
         NativeCalendarRequest.pick({ id: true, runId: true, threadId: true }).extend({
           deviceKey: NativeCalendarDeviceKey,
+          attemptId: z.uuidv4().optional(),
         }),
       )
       .output(NativeCalendarRequest.nullable()),
@@ -140,6 +139,7 @@ export const threadsRpc = {
       .input(
         NativeCalendarRequest.pick({ id: true, runId: true, threadId: true }).extend({
           deviceKey: NativeCalendarDeviceKey,
+          attemptId: z.uuidv4().optional(),
           response: CalendarResponse,
         }),
       )
@@ -264,7 +264,13 @@ export const threadsRpc = {
       .output(z.object({ ok: z.literal(true) })),
     /** `unreadAfterSeq`: the seq read up to before this call, null when nothing was unread. */
     markRead: oc
-      .input(threadTarget)
+      .input(
+        threadTarget.safeExtend({
+          // Highest sequence the client has actually rendered. Caps the advance so a cached
+          // transcript cannot acknowledge unseen messages (rakazo#8449); omitted reads to latest.
+          displayedSeq: z.number().int().nonnegative().optional(),
+        }),
+      )
       .output(z.object({ ok: z.literal(true), unreadAfterSeq: z.number().int().nullable() })),
     /** With `messageId`, the chat reads as unread from that message: the next open puts New above it. */
     markUnread: oc
@@ -283,7 +289,7 @@ export const threadsRpc = {
      * may have, and `organizations` that `organizations.list` and `organizations.members.list`
      * may have; each is sent once when the stream opens.
      */
-    subscribe: oc.output(
+    subscribe: oc.input(z.object({ desktopAlerts: z.literal(true).optional() }).optional()).output(
       eventIterator(
         z.object({
           type: z.enum([
@@ -294,6 +300,8 @@ export const threadsRpc = {
             "heartbeat",
           ]),
           alert: ChatAlertSchema.optional(),
+          /** Only chat events contributed to this roster signal. */
+          chatOnly: z.literal(true).optional(),
         }),
       ),
     ),
@@ -350,6 +358,11 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ following: z.boolean() })),
+    /** The desktop app's token for notifications while it is closed. NOT_FOUND when the server
+     * cannot send them. */
+    registerDesktopPush: oc
+      .input(z.object({ token: z.string().regex(/^[a-fA-F0-9]{64,200}$/) }))
+      .output(z.object({ ok: z.literal(true) })),
     /**
      * Lets the server start this phone's live status card when the user's bots get to work from
      * another device. `token` is the phone's token for starting cards, again whenever it changes.

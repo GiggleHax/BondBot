@@ -1,6 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { BotAvatarFamily, BotAvatarSet } from "@rakazo/contracts";
-import { BOT_AVATAR_FAMILIES, BOT_AVATAR_SET_LIST, BOT_COLORS } from "@rakazo/contracts";
+import {
+  BOT_AVATAR_FAMILIES,
+  BOT_AVATAR_SET_LIST,
+  BOT_COLORS,
+  isIllustratedSet,
+  parseWardrobe,
+  wardrobeValue,
+} from "@rakazo/contracts";
 import {
   BotAvatar,
   Button,
@@ -24,6 +31,14 @@ function useBotAvatarFamilyLabels(): Record<BotAvatarFamily, string> {
     crew: t`Crew`,
     playful: t`Playful`,
   };
+}
+
+const SAMPLE_ILLUSTRATED_WARDROBE = { prop: "mail", hat: "none", outfit: "pilot" } as const;
+
+function stylePreviewColor(color: string, setId: BotAvatarSet): string {
+  return isIllustratedSet(setId) && !parseWardrobe(color)
+    ? wardrobeValue(color, SAMPLE_ILLUSTRATED_WARDROBE)
+    : color;
 }
 
 /** A live preview of every set in this bot's colour, grouped by family. */
@@ -79,7 +94,7 @@ export function BotStylePicker({
                   )}
                 >
                   <BotAvatar
-                    color={color}
+                    color={stylePreviewColor(color, set.id)}
                     avatarSet={set.id}
                     identity={identity}
                     activity="idle"
@@ -123,7 +138,12 @@ export function BotStyleGallery({
         data-testid="bot-style-select"
         onClick={() => setOpen(true)}
       >
-        <BotAvatar color={GALLERY_COLOR} avatarSet={value} activity="idle" size={22} />
+        <BotAvatar
+          color={stylePreviewColor(GALLERY_COLOR, value)}
+          avatarSet={value}
+          activity="idle"
+          size={22}
+        />
         <span id={valueId} className="me-auto truncate">
           {name}
         </span>

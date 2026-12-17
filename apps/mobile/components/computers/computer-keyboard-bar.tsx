@@ -17,6 +17,8 @@ import { NativeActionButton } from "../native/native-action-button";
 
 // Some Android keyboards report a Backspace key press just after the change that deleted with it.
 const DELETE_KEY_PRESS_MS = 50;
+// Keep the uncontrolled native text buffer bounded over long typing sessions without touching IMEs mid-word.
+const MAX_BUFFER_LENGTH = 120;
 
 export function ComputerKeyboardBar({
   active,
@@ -39,9 +41,22 @@ export function ComputerKeyboardBar({
   const backspacePressed = useRef(false);
   // On from the keyboard toggle until an explicit close; while on, a blur gives focus straight back.
   const keepOpen = useRef(false);
+  const wasKeyboardVisible = useRef(keyboardVisible);
   const control = useRef(false);
   const [open, setOpen] = useState(false);
   const [controlLatched, setControlLatched] = useState(false);
+
+  // If the OS keyboard was visible and then dismissed (e.g. Android Back or iOS dismiss),
+  // stop fighting the dismissal via onBlur refocus.
+  useEffect(() => {
+    const previouslyVisible = wasKeyboardVisible.current;
+    wasKeyboardVisible.current = keyboardVisible;
+    if (previouslyVisible && !keyboardVisible && keepOpen.current) {
+      keepOpen.current = false;
+      setOpen(false);
+      inputRef.current?.blur();
+    }
+  }, [keyboardVisible]);
 
   // Backgrounding is left to iOS, which keeps the keyboard and brings it back on return. A blur
   // while in the background is never seen by the keyboard tracking, which leaves a gap.
@@ -70,6 +85,12 @@ export function ComputerKeyboardBar({
     if (control.current && commands.length > 0) latch(false);
   }
 
+  function resetBufferIfLong() {
+    if (handled.current.length < MAX_BUFFER_LENGTH) return;
+    handled.current = "";
+    inputRef.current?.setNativeProps({ text: "" });
+  }
+
   function onChangeText(next: string) {
     const changes = computerKeyboardChanges(handled.current, next);
     handled.current = next;
@@ -78,6 +99,9 @@ export function ComputerKeyboardBar({
     }
     backspacePressed.current = false;
     send(changes);
+    if (next.length >= MAX_BUFFER_LENGTH && next.endsWith(" ")) {
+      resetBufferIfLong();
+    }
   }
 
   // An empty field reports no change for Backspace, so its key press is the only signal there.
@@ -143,6 +167,8 @@ export function ComputerKeyboardBar({
         {
           borderTopColor: tokens.border,
           backgroundColor: tokens.background,
+          paddingLeft: Math.max(insets.left, 8),
+          paddingRight: Math.max(insets.right, 8),
           paddingBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 8),
         },
       ]}
@@ -156,7 +182,10 @@ export function ComputerKeyboardBar({
         }
         onFocus={() => setOpen(true)}
         onBlur={onBlur}
-        onSubmitEditing={() => press("Return")}
+        onSubmitEditing={() => {
+          press("Return");
+          resetBufferIfLong();
+        }}
         submitBehavior="submit"
         autoCapitalize="none"
         autoCorrect={false}
@@ -222,7 +251,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 4,
     borderTopWidth: 1,
-    paddingHorizontal: 8,
     paddingTop: 8,
   },
   input: {

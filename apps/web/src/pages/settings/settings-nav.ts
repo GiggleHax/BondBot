@@ -20,6 +20,7 @@ import {
   Wallet,
 } from "lucide-react";
 import type { ComponentType } from "react";
+import { useDesktopPhoneAccess } from "../../lib/platform/use-desktop-phone-access";
 import type { SettingsSection } from "../shell/shell-overlay-url";
 
 export type SettingsNavItem = {
@@ -28,6 +29,7 @@ export type SettingsNavItem = {
   icon: ComponentType<{ className?: string; strokeWidth?: number }>;
   /** One line under the page title, only where the name alone does not say what the page is for. */
   description?: string;
+  keywords?: string[];
 };
 
 /** The settings sections this deployment offers, in nav order; a Space's own page opens from Spaces. */
@@ -39,9 +41,10 @@ export function useSettingsNavItems(available: {
   billing: boolean;
   updates: boolean;
   labs: boolean;
-}): SettingsNavItem[] {
+}) {
   const { t } = useLingui();
-  return [
+  const { phoneAccess } = useDesktopPhoneAccess();
+  const navItems: SettingsNavItem[] = [
     // The essentials, then what bots can use, then how work is organized, then optional
     // features, then the account's usage and billing, then experiments.
     { id: "general", label: t`General`, icon: Settings },
@@ -49,13 +52,21 @@ export function useSettingsNavItems(available: {
       id: "bondbot",
       label: "BondBot",
       icon: Sparkles,
+      keywords: ["Themes", "Chat colors", "Sounds", "Effects", "Reasoning"],
       description: "Optional BondBot features, themes, effects and sound previews.",
     },
-    { id: "models", label: t`Models`, icon: Cpu, description: t`Which LLMs your bots use.` },
+    {
+      id: "models",
+      label: t`Models`,
+      icon: Cpu,
+      keywords: [t`Providers`, t`Connections`, t`API key`],
+      description: t`Which LLMs your bots use.`,
+    },
     {
       id: "voice",
       label: "Voice",
       icon: Mic,
+      keywords: ["Voice notes", "Microphone", "Calls", "Speech"],
       description: "Voice notes, calls and the voice your bots speak with.",
     },
     {
@@ -86,8 +97,15 @@ export function useSettingsNavItems(available: {
           },
         ]
       : []),
-    ...(available.computer
-      ? [{ id: "computer" as const, label: t`Computers`, icon: Monitor }]
+    ...(available.computer || phoneAccess
+      ? [
+          {
+            id: "computer" as const,
+            label: phoneAccess ? t`Computers & phones` : t`Computers`,
+            keywords: phoneAccess ? [t`Pair phone`, t`Phone access`] : undefined,
+            icon: Monitor,
+          },
+        ]
       : []),
     { id: "organization", label: t`Organization`, icon: Building2 },
     {
@@ -118,6 +136,7 @@ export function useSettingsNavItems(available: {
             id: "vpn" as const,
             label: "VPN",
             icon: Globe,
+            keywords: ["WireGuard", "Proxy", "Tunnel"],
             description: "Connect bots to the internet through your own VPN.",
           },
         ]
@@ -129,4 +148,5 @@ export function useSettingsNavItems(available: {
       ? [{ id: "updates" as const, label: t`Updates`, icon: CloudDownload }]
       : []),
   ];
+  return { navItems, hasPhoneAccess: Boolean(phoneAccess) };
 }

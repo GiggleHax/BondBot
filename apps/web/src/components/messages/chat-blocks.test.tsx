@@ -17,7 +17,10 @@ vi.mock("@tanstack/react-query", async (original) => ({
 }));
 vi.mock("../../lib/query/query", () => ({
   useSave: () => ({ pending: false, error: null, input: undefined, send: vi.fn() }),
-  useSpaceQueries: () => ({ connections: { list: { queryOptions: () => ({}) } } }),
+  useSpaceQueries: () => ({
+    connections: { list: { queryOptions: () => ({}) } },
+    mcp: { servers: { list: { queryOptions: () => ({}) } } },
+  }),
   queryClient: {},
 }));
 

@@ -2,6 +2,7 @@ import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import { compareBondbotSemver } from "@rakazo/core";
 import { Button, useCopyText } from "@rakazo/ui-web";
 import { ArrowDownToLine, Check, Copy, ExternalLink, RefreshCw, RotateCw } from "lucide-react";
+import { desktopBridge } from "../../lib/platform/desktop";
 import type { BondbotUpdateContextValue } from "./BondbotUpdateProvider";
 import { UpdateProgress } from "./UpdateProgress";
 
@@ -14,6 +15,7 @@ export function BondBotUpdatePopover({
 }) {
   const { availability, job, checking, applyPending, applyError, reloading } = update;
   const [copied, copy] = useCopyText();
+  const isDesktop = Boolean(desktopBridge());
 
   if (!availability) return null;
 
@@ -32,6 +34,7 @@ export function BondBotUpdatePopover({
     : null;
 
   const currentLabel = `v${availability.currentUiVersion}`;
+  const serverLabel = availability.serverUiVersion ? `v${availability.serverUiVersion}` : null;
   const targetVersion =
     job?.targetUiVersion ?? availability.latestUiVersion ?? availability.latestApiVersion;
   const targetLabel = targetVersion ? `v${targetVersion}` : null;
@@ -55,7 +58,9 @@ export function BondBotUpdatePopover({
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-0.5">
           <div className="flex items-center gap-2">
-            <span className="text-body-sm font-semibold text-foreground">BondBot update</span>
+            <span className="text-body-sm font-semibold text-foreground">
+              {isDesktop ? "BondBot server update" : "BondBot update"}
+            </span>
             {/* off-scale: version badge. */}
             <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
               {targetLabel && availability.updateAvailable
@@ -67,9 +72,11 @@ export function BondBotUpdatePopover({
             <p className="text-caption text-muted-foreground">
               {availability.updateAvailable && targetLabel
                 ? `Version ${targetLabel} is ready on GitHub.`
-                : availability.checkError
-                  ? availability.checkError
-                  : "You are on the latest BondBot build."}
+                : update.clientNeedsReload && serverLabel
+                  ? `Server updated to ${serverLabel}. Reload to use it.`
+                  : availability.checkError
+                    ? availability.checkError
+                    : "You are on the latest BondBot build."}
             </p>
           ) : null}
         </div>
@@ -85,6 +92,19 @@ export function BondBotUpdatePopover({
           <RefreshCw className={`size-3.5 ${checking ? "animate-spin" : ""}`} aria-hidden="true" />
         </Button>
       </div>
+
+      {!activeProgress && update.clientNeedsReload ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          onClick={update.reloadApp}
+          className="self-start"
+        >
+          <RotateCw className="size-3.5" aria-hidden="true" />
+          Reload app
+        </Button>
+      ) : null}
 
       {activeProgress && job ? (
         <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-muted/40 p-2.5">

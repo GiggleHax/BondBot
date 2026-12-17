@@ -163,7 +163,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     section: "bondbot",
     label: "You typing",
     group: "Sounds",
-    words: "key press keyboard keystroke hacker deck pulsar sound preview",
+    words: "key press keyboard keystroke pulsar sound",
   },
   {
     section: "bondbot",
@@ -176,14 +176,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     label: "Bot thinking",
     group: "Sounds",
     words:
-      "mainframe blips tape data radar blip numbers station tritone cluster dead channel murmur counting sound preview",
+      "tape data radar blip numbers station tritone cluster dead channel pin drop velvet murmur counting sound preview",
   },
   {
     section: "bondbot",
     label: "Bot typing",
     group: "Sounds",
     words:
-      "pc speaker adventure text data drip pin drop soft blip soft radar velvet deep soft pulsar whistler sound preview",
+      "pc speaker adventure text data drip soft blip soft radar deep soft pulsar whistler sound preview",
   },
   {
     section: "bondbot",

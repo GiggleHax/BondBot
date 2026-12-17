@@ -86,6 +86,14 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   Popover: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   PopoverTrigger: (props: ComponentProps<"button">) => <button type="button" {...props} />,
   PopoverContent: () => null,
+  Field: ({ children, ...props }: ComponentProps<"div"> & { orientation?: string }) => (
+    <div {...props}>{children}</div>
+  ),
+  FieldLabel: ({ children, htmlFor, ...props }: ComponentProps<"label">) => (
+    <label htmlFor={htmlFor} {...props}>
+      {children}
+    </label>
+  ),
   ListSearchInput: () => null,
 }));
 vi.mock("./memory-suggestions-section", () => ({ MemorySuggestionsSection: () => null }));
@@ -219,10 +227,17 @@ describe("BotSettings rarely changed settings", () => {
     const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
     await renderSettings(onSave, {
       ...bot,
+      autoSpeak: true,
       dailyCheckIns: false,
       crossSpaceCommunication: false,
       fleetManagement: false,
     });
+    const speechToggle = container.querySelector<HTMLButtonElement>('[id$="-auto-speak"]');
+    const speechRow = container.querySelector<HTMLLabelElement>(
+      `label[for="${speechToggle?.id ?? ""}"]`,
+    );
+    expect(speechRow?.htmlFor).toBe(speechToggle?.id);
+    expect(speechRow?.textContent).toBe("Read replies aloud");
     expect(container.querySelector('label[for$="-daily-check-ins"]')?.textContent?.trim()).toBe(
       "Daily check-ins on unfinished work",
     );
@@ -563,7 +578,7 @@ it("shows per-bot assigned sounds and persists custom per-bot sound overrides", 
   const thinkingPicker = container.querySelector<HTMLButtonElement>(
     '[data-testid="bot-sound-thinking"]',
   )!;
-  expect(thinkingPicker.textContent).toContain("Auto (Mainframe blips)");
+  expect(thinkingPicker.textContent).toContain("Auto (Tritone)");
 
   await submitToolName(thinkingPicker, "Cluster");
   expect(thinkingPicker.textContent).toContain("Cluster");
@@ -573,6 +588,31 @@ it("shows per-bot assigned sounds and persists custom per-bot sound overrides", 
   const reset = container.querySelector<HTMLButtonElement>('[data-testid="bot-sounds-reset"]')!;
   await act(async () => reset.click());
   await act(flush);
-  expect(thinkingPicker.textContent).toContain("Auto (Mainframe blips)");
+  expect(thinkingPicker.textContent).toContain("Auto (Tritone)");
   expect(botSoundOverridesPreference.get()[bot.id]).toBeUndefined();
+});
+
+it("offers Share as template only to the member who made the bot", async () => {
+  const { rpc } = (await import("../../../lib/query/rpc")) as unknown as {
+    rpc: { me: ReturnType<typeof vi.fn> };
+  };
+  rpc.me.mockResolvedValue({ userId: "user-1", templateSharingEnabled: true });
+  const offered = () =>
+    [...document.querySelectorAll("button, [role='menuitem']")].some(
+      (item) => item.textContent?.trim() === "Share as template",
+    );
+
+  await renderSettings(
+    vi.fn(async () => undefined),
+    { ...bot, ownerId: "user-2" },
+  );
+  expect(offered()).toBe(false);
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await renderSettings(
+    vi.fn(async () => undefined),
+    { ...bot, ownerId: "user-1" },
+  );
+  expect(offered()).toBe(true);
+  rpc.me.mockResolvedValue({});
 });

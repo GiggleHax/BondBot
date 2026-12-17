@@ -10,6 +10,8 @@ import { webLogoAvatarActivity } from "../../../lib/bots/logo-avatar-activity";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import { typingEffectPreference } from "../../../lib/preferences/chat-style-prefs";
 import { rpc } from "../../../lib/query/rpc";
+import { PointPanelContext } from "../point-ask/point-panel-context";
+import { pointPanelParts } from "../point-ask/point-panel-parts";
 import { MessageView } from "./message-view";
 
 const skills = vi.hoisted(() => ({
@@ -63,8 +65,9 @@ function renderView(
   role: ThreadMessage["role"],
   blocks: ThreadMessage["blocks"],
   props: Partial<ComponentProps<typeof MessageView>> = {},
-  id = "message",
+  options: { id?: string; panel?: boolean } = {},
 ) {
+  const { id = "message", panel = false } = options;
   const message: ThreadMessage = {
     id,
     threadId: "thread",
@@ -73,33 +76,42 @@ function renderView(
     createdAt: new Date().toISOString(),
     blocks,
   };
+  const view = (
+    <MessageView
+      rpc={rpc}
+      artifactTarget={{ botId: "parent" }}
+      canAnswer={false}
+      canDismiss={false}
+      message={message}
+      onAnswer={vi.fn()}
+      onOpenBot={vi.fn()}
+      onOpenPeerMessages={vi.fn()}
+      peerBot={existingBot}
+      onRefresh={vi.fn()}
+      onBotChanged={vi.fn()}
+      onAddRoutine={vi.fn()}
+      voiceReady={false}
+      speaking={false}
+      callHoldsSpeaker={false}
+      onSpeak={vi.fn()}
+      onOpenComputer={vi.fn()}
+      onReleaseComputer={vi.fn()}
+      showToolActivity={false}
+      onReply={vi.fn()}
+      onMarkUnread={vi.fn()}
+      onReact={vi.fn()}
+      {...props}
+    />
+  );
   act(() =>
     root.render(
-      <MessageView
-        rpc={rpc}
-        artifactTarget={{ botId: "parent" }}
-        canAnswer={false}
-        canDismiss={false}
-        message={message}
-        onAnswer={vi.fn()}
-        onOpenBot={vi.fn()}
-        onOpenPeerMessages={vi.fn()}
-        peerBot={existingBot}
-        onRefresh={vi.fn()}
-        onBotChanged={vi.fn()}
-        onAddRoutine={vi.fn()}
-        voiceReady={false}
-        speaking={false}
-        callHoldsSpeaker={false}
-        onSpeak={vi.fn()}
-        onOpenComputer={vi.fn()}
-        onReleaseComputer={vi.fn()}
-        showToolActivity={false}
-        onReply={vi.fn()}
-        onMarkUnread={vi.fn()}
-        onReact={vi.fn()}
-        {...props}
-      />,
+      panel ? (
+        <PointPanelContext value={{ icons: new Map(), since: null, ...pointPanelParts }}>
+          {view}
+        </PointPanelContext>
+      ) : (
+        view
+      ),
     ),
   );
 }
@@ -522,7 +534,9 @@ it("stops a background helper from its saved running card, never a turn's live o
     blocks: [{ kind: "subagent", agentId: id, name: "scout", task: "venues", status: "running" }],
   });
   const stopButton = () =>
-    [...container.querySelectorAll("button")].find((button) => button.textContent === "Stop");
+    [...container.querySelectorAll("button")].find(
+      (button) => button.getAttribute("aria-label") === "Stop",
+    );
   renderView("bot", [], { message: helper("subagent:live"), rpc: spaceRpc as never });
   expect(stopButton()).toBeUndefined();
   renderView("bot", [], { message: helper("card-1"), rpc: spaceRpc as never });
@@ -597,7 +611,7 @@ it.each([
       "bot",
       [{ kind: "reasoning", reasoning }],
       {},
-      live ? "progress:reasoning" : "message",
+      { id: live ? "progress:reasoning" : "message" },
     );
   } finally {
     act(() => typingEffectPreference.set(previous));
@@ -662,4 +676,22 @@ it("shimmers only the latest reasoning item while this run is thinking", () => {
     act(() => webLogoAvatarActivity.clear());
     act(() => typingEffectPreference.set(reasoning));
   }
+});
+
+it("shows a point capture only as the app icon in the point panel, without hover actions", () => {
+  const blocks: ThreadMessage["blocks"] = [
+    { kind: "point_source", app: "Files", role: "region", label: "Region", imageArtifactId: "cap" },
+    { kind: "image", artifactId: "cap", mimeType: "image/png", name: "screen-region.png" },
+    { kind: "image", artifactId: "own", mimeType: "image/png", name: "mine.png" },
+    { kind: "text", text: "What is this?" },
+  ];
+  const actions = () => container.querySelector('[data-testid="message-hover-actions"]');
+  renderView("user", blocks);
+  expect(container.textContent).toContain("screen-region.png");
+  expect(actions()).not.toBeNull();
+  renderView("user", blocks, {}, { panel: true });
+  expect(container.textContent).not.toContain("screen-region.png");
+  expect(container.textContent).toContain("mine.png");
+  expect(container.querySelector('[aria-label="Files"]')).not.toBeNull();
+  expect(actions()).toBeNull();
 });

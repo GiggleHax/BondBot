@@ -22,12 +22,15 @@ import {
   Check,
   ChevronRight,
   Download,
+  ExternalLink,
   FolderOpen,
   Gauge,
   History,
+  LayoutTemplate,
   Link2,
   LogOut,
   Mail,
+  MessageSquare,
   MonitorDown,
   PanelLeftClose,
   Plug,
@@ -68,6 +71,7 @@ type Props = {
   /** Shows the Connect apps button when given. */
   onIntegrations?: () => void;
   onSkills: () => void;
+  onTemplates?: () => void;
   workspaceApps?: readonly WorkspaceAppDescriptor[];
   onWorkspaceApp?: (app: WorkspaceAppDescriptor) => void;
   links?: NavLink[];
@@ -79,6 +83,7 @@ type Props = {
   usage?: string | null;
   onUsage?: () => void;
   onInvite?: () => void;
+  onFeedback?: () => void;
   onLogOut: () => void;
   signingOut: boolean;
   logOutError: string | null;
@@ -93,6 +98,7 @@ type Props = {
   /** Origins of the other servers the desktop app has used; empty outside the desktop app. */
   servers?: string[];
   onSwitchServer?: (serverUrl: string) => void;
+  onOpenServerWindow?: (serverUrl: string) => void;
   /** The desktop app's Quit and Stop Bots, where its menu bar is hidden. */
   onQuitAndStopBots?: () => void;
 };
@@ -120,9 +126,9 @@ function DesktopDownloadLinks() {
   ));
 }
 
-// Marks are 24px wide, overlap by 2px, and need 2px for the outer ring.
-function sidebarMarkCount(availableWidth: number) {
-  return Math.max(0, Math.min(3, Math.floor((availableWidth - 26) / 22) + 1));
+// Marks are 20px wide, overlap by 2px, and need 2px for the outer ring.
+export function sidebarMarkCount(availableWidth: number) {
+  return Math.max(0, Math.min(3, Math.floor((availableWidth - 22) / 18) + 1));
 }
 
 export function SidebarFooter({
@@ -136,6 +142,7 @@ export function SidebarFooter({
   logos = [],
   onIntegrations,
   onSkills,
+  onTemplates,
   workspaceApps = [],
   onWorkspaceApp,
   links = [],
@@ -146,6 +153,7 @@ export function SidebarFooter({
   usage,
   onUsage,
   onInvite,
+  onFeedback,
   onLogOut,
   signingOut,
   logOutError,
@@ -158,6 +166,7 @@ export function SidebarFooter({
   onAddAccount,
   servers = [],
   onSwitchServer,
+  onOpenServerWindow,
   onQuitAndStopBots,
 }: Props) {
   const { t } = useLingui();
@@ -245,6 +254,7 @@ export function SidebarFooter({
                 onAdd={onAddAccount}
                 servers={servers}
                 onSwitchServer={onSwitchServer}
+                onOpenServerWindow={onOpenServerWindow}
               />
               <OrganizationRow
                 organizations={organizations}
@@ -296,6 +306,17 @@ export function SidebarFooter({
                 <ScrollText className="text-muted-foreground" strokeWidth={1.75} />
                 <Trans>Skills</Trans>
               </Button>
+              {onTemplates ? (
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  className="w-full justify-start gap-2.5 font-normal"
+                  onClick={onTemplates}
+                >
+                  <LayoutTemplate className="text-muted-foreground" strokeWidth={1.75} />
+                  <Trans>Bot templates</Trans>
+                </Button>
+              ) : null}
               <Button
                 variant="ghost"
                 size="lg"
@@ -385,6 +406,17 @@ export function SidebarFooter({
                 <History className="text-muted-foreground" strokeWidth={1.75} />
                 <Trans>Changelog</Trans>
               </a>
+              {onFeedback ? (
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  className="w-full justify-start gap-2.5 font-normal"
+                  onClick={onFeedback}
+                >
+                  <MessageSquare className="text-muted-foreground" strokeWidth={1.75} />
+                  <Trans>Send feedback</Trans>
+                </Button>
+              ) : null}
               <div className="my-1 border-t border-border" />
               <DesktopServerAccountItems
                 onRemoveServer={serverSwitcher.removeServer}
@@ -442,7 +474,7 @@ export function SidebarFooter({
             ref={pillRef}
             onClick={onIntegrations}
             size="lg"
-            className="min-w-0 flex-1 justify-between"
+            className="min-w-0 flex-1 justify-between border-border"
           >
             <span ref={labelRef} className="flex min-w-0 items-center gap-2">
               <Plug
@@ -456,13 +488,14 @@ export function SidebarFooter({
             </span>
             <AppMarkStack
               marks={logos.slice(0, markCount)}
+              size={20}
               // The secondary button's surface, at rest and on hover.
               ringClassName="ring-secondary group-hover/button:ring-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)]"
             />
           </Button>
         ) : null}
         {update.available ? (
-          <IconTooltip label={t`Install update`}>
+          <IconTooltip label={t`Restart to update desktop app`}>
             <Button
               size="icon-lg"
               className={mini ? "rounded-full" : "ms-auto rounded-full"}
@@ -507,6 +540,7 @@ function AccountRow({
   onAdd,
   servers,
   onSwitchServer,
+  onOpenServerWindow,
 }: {
   name: string;
   initials?: string | null;
@@ -518,6 +552,7 @@ function AccountRow({
   onAdd?: () => void;
   servers: string[];
   onSwitchServer?: (serverUrl: string) => void;
+  onOpenServerWindow?: (serverUrl: string) => void;
 }) {
   const { t } = useLingui();
   const switchesAccounts = accounts !== null && onAdd !== undefined;
@@ -606,16 +641,33 @@ function AccountRow({
           ))}
           {servers.length > 0 ? <div className="my-1 border-t border-border" /> : null}
           {servers.map((server) => (
-            <Button
-              key={server}
-              variant="ghost"
-              size="lg"
-              className="w-full justify-start gap-2.5 font-normal"
-              onClick={() => onSwitchServer?.(server)}
-            >
-              <Server className="text-muted-foreground" strokeWidth={1.75} />
-              <span className="min-w-0 truncate">{new URL(server).host}</span>
-            </Button>
+            <div key={server} className="flex items-center">
+              <Button
+                variant="ghost"
+                size="lg"
+                className="min-w-0 flex-1 justify-start gap-2.5 font-normal"
+                onClick={() => onSwitchServer?.(server)}
+              >
+                <Server className="text-muted-foreground" strokeWidth={1.75} />
+                <span className="min-w-0 truncate">{new URL(server).host}</span>
+              </Button>
+              {onOpenServerWindow ? (
+                <IconTooltip label={t`Open in new window`}>
+                  <Button
+                    variant="ghost"
+                    size="icon-lg"
+                    aria-label={t`Open ${new URL(server).host} in a new window`}
+                    onClick={() => onOpenServerWindow(server)}
+                  >
+                    <ExternalLink
+                      aria-hidden="true"
+                      className="text-muted-foreground"
+                      strokeWidth={1.75}
+                    />
+                  </Button>
+                </IconTooltip>
+              ) : null}
+            </div>
           ))}
           {switchesAccounts ? (
             <>

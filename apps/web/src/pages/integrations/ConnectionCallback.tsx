@@ -36,7 +36,7 @@ export function ConnectionCallbackPage({
   }, [complete, navigate, params, settingsPath]);
   if (!failed) return <PageLoading />;
   return (
-    <div className="grid min-h-screen place-items-center bg-background p-6 text-center">
+    <div className="grid min-h-dvh place-items-center bg-background p-6 text-center">
       <div>
         <div className="text-heading3 text-foreground">
           <Trans>Could not connect</Trans>

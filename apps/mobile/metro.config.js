@@ -7,6 +7,12 @@ const config = getSentryExpoConfig(projectRoot);
 // through Sentry's transformer as before.
 process.env.RAKAZO_UPSTREAM_BABEL_TRANSFORMER = config.transformer.babelTransformerPath;
 config.transformer.babelTransformerPath = require.resolve("./metro-transformer");
+config.transformer.getTransformOptions = async () => ({
+  transform: {
+    experimentalImportSupport: false,
+    inlineRequires: true,
+  },
+});
 config.resolver.sourceExts = [...config.resolver.sourceExts, "po"];
 const defaultResolveRequest = config.resolver.resolveRequest;
 // Shared packages must read the same active locale as the app.

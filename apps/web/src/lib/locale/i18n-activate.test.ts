@@ -1,4 +1,5 @@
 import { deferred } from "@rakazo/core/test-async";
+import { identityLabels } from "@rakazo/i18n/identity-display";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   activateUiLocale,
@@ -263,6 +264,22 @@ describe("activateUiLocale", () => {
     expect(store.get(UI_LOCALE_STORAGE_KEY)).toBe("ko");
   });
 
+  it("keeps the chosen language when its catalog fails to load", async () => {
+    const store = stubLocaleStorage();
+    const loaders = Object.fromEntries(
+      UI_LOCALES.map((locale) => [locale, async () => ({ messages: {} })]),
+    ) as Record<UiLocale, () => Promise<{ messages: Record<string, string> }>>;
+    loaders.de = async () => {
+      throw new Error("de chunk failed");
+    };
+    setCatalogLoadersForTests(loaders);
+
+    await expect(setUiLocale("de")).resolves.toBe("en");
+    expect(getActiveUiLocale()).toBe("en");
+    // The choice outlives a failed chunk load, so the next launch can load it again.
+    expect(store.get(UI_LOCALE_STORAGE_KEY)).toBe("de");
+  });
+
   it("tells the desktop app the language it activated, even when the desktop refuses", async () => {
     const loaders = Object.fromEntries(
       UI_LOCALES.map((locale) => [locale, async () => ({ messages: {} })]),
@@ -280,5 +297,15 @@ describe("activateUiLocale", () => {
     vi.stubGlobal("window", { rakazoDesktop: {} });
     await expect(activateUiLocale("de")).resolves.toBe("de");
     vi.unstubAllGlobals();
+  });
+
+  it("activates the @lingui/core singleton shared with @rakazo/i18n", async () => {
+    const loaders = Object.fromEntries(
+      UI_LOCALES.map((locale) => [locale, async () => ({ messages: {} })]),
+    ) as Record<UiLocale, () => Promise<{ messages: Record<string, string> }>>;
+    setCatalogLoadersForTests(loaders);
+
+    await activateUiLocale("en");
+    expect(identityLabels().bot).toBe("Bot");
   });
 });

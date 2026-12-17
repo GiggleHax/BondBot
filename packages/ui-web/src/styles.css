@@ -210,11 +210,11 @@
   0%,
   100% {
     transform: scale(1);
-    filter: brightness(1);
+    opacity: 0.94;
   }
   50% {
     transform: scale(1.07);
-    filter: brightness(1.12);
+    opacity: 1;
   }
 }
 
@@ -237,6 +237,11 @@
   box-shadow:
     0 0 0 2px var(--status-working),
     0 0 10px color-mix(in srgb, var(--status-working) 60%, transparent);
+}
+
+.rakazo-bot-avatar[data-paused="true"] .rakazo-bot-avatar-ring,
+.rakazo-bot-avatar[data-paused="true"] .rakazo-bot-avatar-picture {
+  animation-play-state: paused;
 }
 
 .rakazo-mascot-avatar-body {

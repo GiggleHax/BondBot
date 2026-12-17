@@ -20,16 +20,26 @@ export function useSidebarResize({
   collapsed,
   onCollapsedChange,
   onPreviewCollapsedChange,
+  onPreviewWidth,
 }: {
   userId: string | null | undefined;
   collapsed: boolean;
   onCollapsedChange: (collapsed: boolean) => void;
   onPreviewCollapsedChange: (collapsed: boolean) => void;
+  /** Optional imperative DOM preview callback; coalesces pointermove via rAF without re-rendering React on every frame. */
+  onPreviewWidth?: (width: number | null) => void;
 }) {
   const [preferredWidth, setPreferredWidth] = useState(() => readBotsSidebarWidth(userId));
   // Only the limit is kept, so resizing the window re-renders the shell only when it changes.
   const [maxWidth, setMaxWidth] = useState(() => maximumBotsSidebarWidth(window.innerWidth));
   const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const [resizing, setResizing] = useState(false);
+  const maxWidthRef = useRef(maxWidth);
+  maxWidthRef.current = maxWidth;
+  const onPreviewCollapsedChangeRef = useRef(onPreviewCollapsedChange);
+  onPreviewCollapsedChangeRef.current = onPreviewCollapsedChange;
+  const onPreviewWidthRef = useRef(onPreviewWidth);
+  onPreviewWidthRef.current = onPreviewWidth;
   const drag = useRef<{
     pointerId: number;
     startX: number;
@@ -38,6 +48,8 @@ export function useSidebarResize({
     moved: boolean;
     initialCollapsed: boolean;
     mini: boolean;
+    pendingX: number | null;
+    rafId: number | null;
   } | null>(null);
   const expandedWidth = clampBotsSidebarWidth(preferredWidth, maxWidth);
   const width =
@@ -47,11 +59,23 @@ export function useSidebarResize({
         ? BOTS_SIDEBAR_MINI_WIDTH
         : expandedWidth;
 
+  function cancelPendingFrame() {
+    if (drag.current?.rafId != null) {
+      cancelAnimationFrame(drag.current.rafId);
+      drag.current.rafId = null;
+    }
+  }
+
   useEffect(() => {
+    cancelPendingFrame();
     setPreferredWidth(readBotsSidebarWidth(userId));
     drag.current = null;
     setDragWidth(null);
+    setResizing(false);
+    onPreviewWidthRef.current?.(null);
   }, [userId]);
+
+  useEffect(() => () => cancelPendingFrame(), []);
 
   useEventListener(window, "resize", () => setMaxWidth(maximumBotsSidebarWidth(window.innerWidth)));
 
@@ -60,15 +84,18 @@ export function useSidebarResize({
       onCollapsedChange(true);
       return;
     }
-    const expanded = clampBotsSidebarWidth(next, maxWidth);
+    const expanded = clampBotsSidebarWidth(next, maxWidthRef.current);
     setPreferredWidth(expanded);
     writeBotsSidebarWidth(userId, expanded);
     onCollapsedChange(false);
   }
 
   function release(event: PointerEvent<HTMLElement>) {
+    cancelPendingFrame();
     drag.current = null;
     setDragWidth(null);
+    setResizing(false);
+    onPreviewWidthRef.current?.(null);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
@@ -83,15 +110,18 @@ export function useSidebarResize({
     const mini = rawWidth < threshold;
     if (mini !== current.mini) {
       current.mini = mini;
-      onPreviewCollapsedChange(mini);
+      onPreviewCollapsedChangeRef.current(mini);
     }
-    return mini ? BOTS_SIDEBAR_MINI_WIDTH : clampBotsSidebarWidth(rawWidth, maxWidth);
+    return mini ? BOTS_SIDEBAR_MINI_WIDTH : clampBotsSidebarWidth(rawWidth, maxWidthRef.current);
   }
 
   function cancelPreview() {
-    if (drag.current) onPreviewCollapsedChange(drag.current.initialCollapsed);
+    cancelPendingFrame();
+    if (drag.current) onPreviewCollapsedChangeRef.current(drag.current.initialCollapsed);
     drag.current = null;
     setDragWidth(null);
+    setResizing(false);
+    onPreviewWidthRef.current?.(null);
   }
 
   const handleProps: HTMLAttributes<HTMLElement> = {
@@ -113,16 +143,34 @@ export function useSidebarResize({
         moved: false,
         initialCollapsed: collapsed,
         mini: collapsed,
+        pendingX: null,
+        rafId: null,
       };
-      setDragWidth(width);
+      setResizing(true);
+      if (onPreviewWidthRef.current) onPreviewWidthRef.current(width);
+      else setDragWidth(width);
     },
     onPointerMove(event) {
       if (drag.current?.pointerId !== event.pointerId) return;
       if (Math.abs(event.clientX - drag.current.startX) >= 4) drag.current.moved = true;
+      if (onPreviewWidthRef.current) {
+        drag.current.pendingX = event.clientX;
+        if (drag.current.rafId === null) {
+          drag.current.rafId = requestAnimationFrame(() => {
+            const current = drag.current;
+            if (!current || current.pendingX === null) return;
+            current.rafId = null;
+            const next = previewAt(current.pendingX);
+            onPreviewWidthRef.current?.(next);
+          });
+        }
+        return;
+      }
       setDragWidth(previewAt(event.clientX));
     },
     onPointerUp(event) {
       if (drag.current?.pointerId !== event.pointerId) return;
+      cancelPendingFrame();
       if (!drag.current.moved && Math.abs(event.clientX - drag.current.startX) < 4)
         onCollapsedChange(!drag.current.initialCollapsed);
       else commit(previewAt(event.clientX));
@@ -164,7 +212,7 @@ export function useSidebarResize({
 
   return {
     width,
-    resizing: dragWidth !== null,
+    resizing,
     handleProps,
   };
 }

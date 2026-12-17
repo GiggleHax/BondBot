@@ -1,5 +1,5 @@
 import type { BotColorDef } from "@rakazo/contracts";
-import { BOT_COLOR_LIST, parseBotAvatarValue } from "@rakazo/contracts";
+import { BOT_COLOR_LIST, botPaletteColor, parseBotAvatarValue } from "@rakazo/contracts";
 
 /** Shared identity color for Avatar Studio reset/fallback (Executive Violet). */
 export const DEFAULT_BOT_AVATAR_COLOR = BOT_COLOR_LIST.find((color) => color.id === "violet")!.hex;
@@ -32,8 +32,12 @@ export function resolvePersonaColorDef(
   explicitColor?: string | null,
 ): BotColorDef {
   if (explicitColor) {
+    if (explicitColor.includes("::")) {
+      const parsed = parseBotAvatarValue(explicitColor);
+      if (parsed.kind === "shape" || parsed.kind === "color") explicitColor = parsed.color;
+    }
     const clean = explicitColor.toLowerCase();
-    const foundById = BOT_COLOR_LIST.find((c) => c.id === clean || c.name.toLowerCase() === clean);
+    const foundById = botPaletteColor(explicitColor);
     if (foundById) return foundById;
     const foundByHex = BOT_COLOR_LIST.find(
       (c) => c.hex.toLowerCase() === clean || c.previousHex?.toLowerCase() === clean,
@@ -71,6 +75,31 @@ export function chatUserBubbleColors(
     background: oklchToHex(BUBBLE_LIGHTNESS, Math.min(chroma, BUBBLE_MAX_CHROMA), hue),
     foreground: LIGHT_TEXT,
   };
+}
+
+/** Keep the avatar hue while making small sender labels readable on the chat surface. */
+export function botNameColor(
+  hex: string | undefined,
+  surface: { muted: string; foreground: string },
+) {
+  return contrastingTint(hex, surface.muted, 4.5, surface.foreground);
+}
+
+function contrastingTint(
+  hex: string | undefined,
+  surface: string,
+  ratio: number,
+  fallback: string,
+) {
+  if (!hex) return fallback;
+  if (contrastRatio(hex, surface) >= ratio) return hex;
+  const [lightness, chroma, hue] = hexToOklch(hex);
+  const step = relativeLuminance(surface) > relativeLuminance(fallback) ? -0.01 : 0.01;
+  for (let l = lightness + step; l > 0 && l < 1; l += step) {
+    const tint = oklchToHex(l, chroma, hue);
+    if (contrastRatio(tint, surface) >= ratio) return tint;
+  }
+  return fallback;
 }
 
 function hexToOklch(hex: string): [number, number, number] {
@@ -147,7 +176,7 @@ function relativeLuminance(hex: string): number {
   return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
 }
 
-function expandHex(hex: string): string {
+export function expandHex(hex: string): string {
   const c = hex.replace("#", "");
   if (c.length === 3) {
     const r = c[0] ?? "0";

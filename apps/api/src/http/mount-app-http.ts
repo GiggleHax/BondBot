@@ -21,7 +21,7 @@ import type { Logger } from "@rakazo/logging";
 import { requestLogging } from "@rakazo/logging/hono";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { mountAccountImportRoute } from "../account/account-import.js";
+import { mountAccountImportRoute } from "../account/account-import-route.js";
 import { mountExportRoutes } from "../account/export-routes.js";
 import { mountAuthCapabilities } from "../auth/auth-capabilities.js";
 import { emptyAuthBodyAsJson, withAuthLibraryFailures } from "../auth/auth-library-failures.js";
@@ -117,6 +117,7 @@ interface MountAppHttpParams {
   router: ReturnType<typeof createRouter>;
   spaceDeletionDeps: SpaceDeletionDeps;
   integrationProviders?: ReadonlyArray<{ describe(): { id: string } } | undefined>;
+  seatQueueDown?: () => boolean | undefined;
 }
 
 export async function mountAppHttp(params: MountAppHttpParams) {
@@ -158,6 +159,7 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     router,
     spaceDeletionDeps,
     integrationProviders = [],
+    seatQueueDown,
   } = params;
 
   const app = new Hono();
@@ -201,8 +203,7 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     pluginSubmissionRoutes({
       prisma,
       email,
-      adminEmails: env.adminEmails,
-      webOrigin: env.webOrigin,
+      env,
       clientIp: requestClientIp,
       onEmailError,
     }),
@@ -286,7 +287,11 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     env,
     (c) => sessionActor(c.req.raw),
   );
-  mountFileRoutes(app, { prisma, artifacts, events, env }, sessionActor);
+  const { stopLargeUploadSweep } = mountFileRoutes(
+    app,
+    { prisma, artifacts, events, env },
+    sessionActor,
+  );
   mountAccountImportRoute(
     app,
     { ...spaceDeletionDeps, maxArtifactBytes: env.maxUploadSizeBytes, realtime },
@@ -351,6 +356,7 @@ export async function mountAppHttp(params: MountAppHttpParams) {
         jobs: env.wakeupDriver,
         realtime: realtime.describe().id,
         secrets: secrets.describe(),
+        seatQueueDown: seatQueueDown?.(),
         degraded: secrets.describe().capabilities.degraded ?? false,
         revision: env.gitSha ?? null,
       }),
@@ -358,5 +364,5 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     ),
   );
 
-  return { app, inFlight, voiceNotes, messagingRuntime };
+  return { app, inFlight, voiceNotes, messagingRuntime, sessionActor, stopLargeUploadSweep };
 }

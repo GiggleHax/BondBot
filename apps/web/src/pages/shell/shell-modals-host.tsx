@@ -2,25 +2,24 @@ import type { Bot } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { ComponentProps } from "react";
 import { Suspense } from "react";
-import { IncomingCall } from "../../components/call/IncomingCall";
+import { LazyIncomingCall } from "../../components/call/LazyIncomingCall";
 import { useComputerUpdateWatch } from "../../components/computers/use-computer-update-watch";
 import { PageViewHost } from "../../components/pages/PageViewHost";
 import { GlobalVpnSwitchPrompts } from "../../components/vpn/VpnSwitchPromptBanner";
 import { shrinkScreen } from "../../lib/motion/screen-motion";
 import { desktopBridge } from "../../lib/platform/desktop";
+import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { SpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import type { CreateBotDialogInput } from "./bots/create-bot-dialog";
 import type { useThreadState } from "./chat/use-thread-state";
 import type { useComposerActions } from "./composer/use-composer-actions";
 import type { PendingVpnChoice } from "./computer-vpn-control";
-import { ShellComputerOverlay } from "./computers/shell-computer-overlay";
 import { TeamComputerVpnChoice } from "./computers/team-computer-vpn-choice";
 import type { useComputerControls, useComputerState } from "./computers/use-computer";
 import type { useFleetShell } from "./fleet/FleetShellHost";
 import { FleetOverlays } from "./fleet/FleetShellHost";
 import { HostComputerPrompt } from "./host-computer-prompt";
-import { KeyboardShortcutsDialog } from "./keyboard-shortcuts-dialog";
 import type { Panel } from "./right-panel-state";
 import type { useShellDialogs } from "./shell-dialogs";
 import { ShellDialogs } from "./shell-dialogs";
@@ -31,11 +30,24 @@ import type {
 import { AppOverlays, SettingsOverlays } from "./shell-overlays";
 import { isApplePlatform } from "./shell-shortcuts";
 import type { BulkDialogState } from "./sidebar/bulk-bot-dialogs";
-import { BulkDialogsHost } from "./sidebar/bulk-bot-dialogs";
 import type { BulkBotSelection } from "./sidebar/use-bulk-bot-selection";
 import type { useSpaceRoster } from "./sidebar/use-space-roster";
 import { TimezonePrompt, withSavedTimezone } from "./timezone-prompt";
+import type { useBotCall } from "./use-bot-call";
 import type { ComputerVpnController } from "./use-computer-vpn";
+
+const ExpandComputerStorageDialog = lazyComponent(() =>
+  import("./computers/computer-storage-visuals").then((m) => m.ExpandComputerStorageDialog),
+);
+const ShellComputerOverlay = lazyComponent(() =>
+  import("./computers/shell-computer-overlay").then((m) => m.ShellComputerOverlay),
+);
+const KeyboardShortcutsDialog = lazyComponent(() =>
+  import("./keyboard-shortcuts-dialog").then((m) => m.KeyboardShortcutsDialog),
+);
+const BulkDialogsHost = lazyComponent(() =>
+  import("./sidebar/bulk-bot-dialogs").then((m) => m.BulkDialogsHost),
+);
 
 type Roster = ReturnType<typeof useSpaceRoster>;
 
@@ -83,7 +95,9 @@ export function ShellModalsHost({
   bulkDialog,
   setBulkDialog,
   bulk,
+  pointAskActive,
   voiceTranscribe,
+  voice,
   shortcutsOpen,
   setShortcutsOpen,
   composerModelPicker,
@@ -143,7 +157,9 @@ export function ShellModalsHost({
   bulkDialog: BulkDialogState;
   setBulkDialog: (dialog: BulkDialogState) => void;
   bulk: BulkBotSelection;
-  voiceTranscribe: boolean;
+  pointAskActive: boolean;
+  voiceTranscribe: boolean | undefined;
+  voice: ReturnType<typeof useBotCall>["voice"];
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
   composerModelPicker: boolean;
@@ -184,11 +200,15 @@ export function ShellModalsHost({
       ) : null}
       <PageViewHost />
       <GlobalVpnSwitchPrompts vpn={vpn} botNames={botNames} activeBotId={active?.id} />
-      <IncomingCall
-        bots={[]}
-        transcribe={false}
-        onAnswered={(botId) => navigate(`/app/${botId}`)}
-      />
+      {!pointAskActive && bootstrapMe?.phoneCallsEnabled && bots.some((bot) => bot.incomingCall) ? (
+        <LazyIncomingCall
+          bots={bots}
+          ready={voice.ready}
+          deviceVoice={voice.deviceVoice}
+          transcribe={voiceTranscribe}
+          onAnswered={(botId) => navigate(`/app/${botId}`)}
+        />
+      ) : null}
       <TeamComputerVpnChoice vpn={vpn} choice={teamVpnChoice} onClose={onCloseTeamVpnChoice} />
       <Suspense fallback={null}>
         <ShellDialogs
@@ -250,7 +270,7 @@ export function ShellModalsHost({
           setPeerConversation={setPeerConversation}
           active={active}
           peerBot={peerBot}
-          openNewSpace={() => dialogs.setNewSpaceOpen(true)}
+          openNewSpace={(spaceId) => dialogs.setNewSpaceOpen({ spaceId })}
           vpn={vpn}
           botNames={botNames}
           onOpenBot={(bot) => {
@@ -262,52 +282,62 @@ export function ShellModalsHost({
 
       <FleetOverlays fleetShell={fleetShell} bots={bots} rpc={rpc} />
 
-      <BulkDialogsHost
-        dialog={bulkDialog}
-        activeSpaceId={bootstrapMe?.spaceId}
-        voiceTranscribe={voiceTranscribe}
-        uploadLimits={bootstrapMe}
-        rpc={rpc}
-        onOpenBot={openBot}
-        onClose={() => setBulkDialog(null)}
-        onCompleted={async (options) => {
-          await refreshBots(options?.includeArchived);
-          if (options?.clearSelection !== false) bulk.clearSelection();
-        }}
-      />
+      <Suspense fallback={null}>
+        {bulkDialog ? (
+          <BulkDialogsHost
+            dialog={bulkDialog}
+            activeSpaceId={bootstrapMe?.spaceId}
+            voiceTranscribe={voiceTranscribe}
+            uploadLimits={bootstrapMe}
+            rpc={rpc}
+            onOpenBot={openBot}
+            onClose={() => setBulkDialog(null)}
+            onCompleted={async (options) => {
+              await refreshBots(options?.includeArchived);
+              if (options?.clearSelection !== false) bulk.clearSelection();
+            }}
+          />
+        ) : null}
 
-      <KeyboardShortcutsDialog
-        open={shortcutsOpen}
-        onOpenChange={setShortcutsOpen}
-        host={{ desktop: Boolean(desktopBridge()), apple: isApplePlatform() }}
-        dictation={Boolean(bootstrapMe?.phoneCallsEnabled)}
-        modelPicker={composerModelPicker}
-      />
+        {shortcutsOpen ? (
+          <KeyboardShortcutsDialog
+            open={shortcutsOpen}
+            onOpenChange={setShortcutsOpen}
+            host={{ desktop: Boolean(desktopBridge()), apple: isApplePlatform() }}
+            dictation={Boolean(bootstrapMe?.phoneCallsEnabled)}
+            modelPicker={composerModelPicker}
+          />
+        ) : null}
 
-      {computerOpen && computerBot ? (
-        <ShellComputerOverlay
-          key={computerBot.id}
-          ownsChat={computerBot.id === active?.id || (inGroup && !multiviewOpen)}
-          refreshBots={refreshBots}
-          {...computerControls.screenProps}
-          screenBotId={computerState.screenBotId ?? null}
-          bot={computerBot}
-          computerViewport={computerState.computerViewport}
-          recordingSkill={recordingSkill}
-          teachBusy={teachBusy}
-          hasControl={computerControls.hasControl}
-          composerRunning={composerRunning}
-          sending={sending}
-          sendError={sendError}
-          onStopTeaching={stopTeaching}
-          onStopRun={() => void stopRun()}
-          onRelease={computerControls.releaseComputer}
-          onTakeControl={() => void openComputer(computerBot.id, true)}
-          onStart={() => void openComputer(computerBot.id)}
-          onRefreshTeaching={refreshActiveTeaching}
-          onClose={() => shrinkScreen(() => setComputerOpen(false))}
-        />
-      ) : null}
+        {computerControls.expandStorageProps.open ? (
+          <ExpandComputerStorageDialog {...computerControls.expandStorageProps} />
+        ) : null}
+
+        {computerOpen && computerBot ? (
+          <ShellComputerOverlay
+            key={computerBot.id}
+            ownsChat={computerBot.id === active?.id || (inGroup && !multiviewOpen)}
+            refreshBots={refreshBots}
+            {...computerControls.screenProps}
+            screenBotId={computerState.screenBotId ?? null}
+            bot={computerBot}
+            computerViewport={computerState.computerViewport}
+            recordingSkill={recordingSkill}
+            teachBusy={teachBusy}
+            hasControl={computerControls.hasControl}
+            composerRunning={composerRunning}
+            sending={sending}
+            sendError={sendError}
+            onStopTeaching={stopTeaching}
+            onStopRun={() => void stopRun()}
+            onRelease={computerControls.releaseComputer}
+            onTakeControl={() => void openComputer(computerBot.id, true)}
+            onStart={() => computerControls.wakeComputer(computerBot.id, false)}
+            onRefreshTeaching={refreshActiveTeaching}
+            onClose={() => shrinkScreen(() => setComputerOpen(false))}
+          />
+        ) : null}
+      </Suspense>
     </>
   );
 }

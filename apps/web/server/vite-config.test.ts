@@ -84,6 +84,20 @@ describe("vite.config", () => {
     },
   );
 
+  it("deduplicates singleton packages shared with workspace libraries", async () => {
+    const loaded = await loadConfigFromFile({ command: "build", mode: "production" }, configFile);
+    const config = loaded?.config as UserConfig;
+    expect(config.resolve?.dedupe).toEqual(
+      expect.arrayContaining([
+        "@lingui/core",
+        "@lingui/react",
+        "react",
+        "react-dom",
+        "@tanstack/react-query",
+      ]),
+    );
+  });
+
   it("loads and forwards only the device socket's upgrades", async () => {
     const loaded = await loadConfigFromFile({ command: "serve", mode: "production" }, configFile);
     const config = loaded?.config as UserConfig;

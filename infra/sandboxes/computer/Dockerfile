@@ -1,6 +1,9 @@
-# The bot browser: chromium by default, or BROWSER=chrome (Google Chrome, amd64
-# only) or BROWSER=brave (installed below).
-ARG BROWSER=chromium
+# The bot browser. BROWSER=auto (the default) installs Google Chrome on amd64 and
+# Chromium elsewhere, because Google publishes Chrome for amd64 only. Chrome can
+# sign in to Google at the browser level and sync; Debian's Chromium has no Google
+# API keys, so its browser sign-in is turned off (chromium-policy.json). Set
+# BROWSER=chromium, BROWSER=chrome (amd64 only) or BROWSER=brave to choose one.
+ARG BROWSER=auto
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS capture-builder
 COPY apt-security.sh /tmp/apt-security.sh
 RUN /tmp/apt-security.sh && rm -f /tmp/apt-security.sh
@@ -29,6 +32,9 @@ COPY apt-security.sh /tmp/apt-security.sh
 RUN set -eux; \
   fingerprint=EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796; \
   : > /google-chrome.gpg; \
+  if [ "$BROWSER" = auto ]; then \
+    if [ "$(dpkg --print-architecture)" = amd64 ]; then BROWSER=chrome; else BROWSER=chromium; fi; \
+  fi; \
   [ "$BROWSER" = chrome ] || exit 0; \
   if [ "$(dpkg --print-architecture)" != amd64 ]; then \
     echo "Google publishes Chrome for amd64 only; build this platform with BROWSER=chromium" >&2; \
@@ -56,7 +62,13 @@ RUN /tmp/apt-security.sh
 ARG BROWSER
 # Follow Debian's security repository while rejecting older Chromium packages from stale mirrors.
 ARG CHROMIUM_MIN_VERSION=156.0.8078.149-1~deb13u1
-RUN apt-get -o APT::Update::Error-Mode=any update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
+# BROWSER=auto resolves here once; /etc/rakazo-browser records the browser the image holds.
+RUN browser="$BROWSER"; \
+  if [ "$browser" = auto ]; then \
+    if [ "$(dpkg --print-architecture)" = amd64 ]; then browser=chrome; else browser=chromium; fi; \
+  fi; \
+  printf '%s\n' "$browser" > /etc/rakazo-browser; \
+  apt-get -o APT::Update::Error-Mode=any update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
     xvfb \
     x11vnc \
     tigervnc-standalone-server \
@@ -76,7 +88,7 @@ RUN apt-get -o APT::Update::Error-Mode=any update && apt-get upgrade -y --no-ins
     ca-certificates \
     procps \
     bash \
-    $([ "$BROWSER" = chromium ] && echo chromium) \
+    $([ "$browser" = chromium ] && echo chromium) \
     mesa-vulkan-drivers \
     vulkan-tools \
     fonts-liberation \
@@ -110,7 +122,7 @@ RUN apt-get -o APT::Update::Error-Mode=any update && apt-get upgrade -y --no-ins
     yt-dlp \
     nftables \
     sudo \
-  && if [ "$BROWSER" = chromium ]; then \
+  && if [ "$browser" = chromium ]; then \
     installed=$(dpkg-query -W -f='${Version}' chromium) \
       && dpkg --compare-versions "$installed" ge "$CHROMIUM_MIN_VERSION" \
       || { echo "Chromium ${installed:-unknown} is older than required version $CHROMIUM_MIN_VERSION" >&2; exit 1; }; \
@@ -137,8 +149,8 @@ RUN apt-get -o APT::Update::Error-Mode=any update && apt-get upgrade -y --no-ins
   && printf '%s\n' '#!/bin/sh' 'exec xsetroot -solid "#111113" "$@"' > /usr/bin/fbsetbg \
   && chmod +x /usr/bin/fbsetbg \
   && ln -sfn /bin/true /usr/bin/xmessage
-# Google Chrome or Brave replaces Chromium only when built with BROWSER=chrome
-# or BROWSER=brave. For the default Chromium build, remove Debian's conflicting
+# Google Chrome or Brave replaces Chromium when the image holds Chrome (BROWSER=chrome,
+# or auto on amd64) or Brave. For a Chromium build, remove Debian's conflicting
 # or duplicate /etc/chromium.d defaults (--enable-gpu-rasterization, --disable-pings,
 # duplicate --no-default-browser-check / --disable-dev-shm-usage, and empty
 # --load-extension=) while keeping --enable-remote-extensions so /usr/bin/chromium
@@ -147,6 +159,7 @@ RUN apt-get -o APT::Update::Error-Mode=any update && apt-get upgrade -y --no-ins
 # without the pinned key.
 COPY --from=chrome-keyring /google-chrome.gpg /usr/share/keyrings/google-chrome.gpg
 RUN set -eux; \
+    BROWSER="$(cat /etc/rakazo-browser)"; \
     [ "$BROWSER" = chrome ] || rm /usr/share/keyrings/google-chrome.gpg; \
     case "$BROWSER" in \
       chromium) \
@@ -179,7 +192,7 @@ RUN set -eux; \
           '  "BraveNewsDisabled": true,' \
           '  "BraveTalkDisabled": true' \
           '}' > /etc/brave/policies/managed/rakazo.json ;; \
-      *) echo "unsupported BROWSER: $BROWSER (use chromium, chrome or brave)" >&2; exit 1 ;; \
+      *) echo "unsupported BROWSER: $BROWSER (use auto, chromium, chrome or brave)" >&2; exit 1 ;; \
     esac
 RUN ln -s "$(dpkg -L libnss-wrapper | grep '/libnss_wrapper.so$')" /usr/local/lib/libnss_wrapper.so
 ARG TARGETARCH
@@ -266,6 +279,10 @@ COPY --chmod=644 mimeapps.list /etc/xdg/mimeapps.list
 COPY --chmod=644 browser-policy.json /etc/chromium/policies/managed/rakazo-browser.json
 COPY --chmod=644 browser-policy.json /etc/brave/policies/managed/rakazo-browser.json
 COPY --chmod=644 browser-policy.json /etc/opt/chrome/policies/managed/rakazo-browser.json
+# Chromium only: Debian's Chromium has no Google API keys, so its own browser sign-in cannot
+# finish, and after a failed attempt the next start signs the Google web session out. Google
+# Chrome and Brave do not read this directory, so Chrome keeps browser sign-in and sync.
+COPY --chmod=644 chromium-policy.json /etc/chromium/policies/managed/rakazo-chromium.json
 COPY --chmod=644 fluxbox.init /etc/rakazo/fluxbox/init
 COPY --chmod=644 fluxbox.apps /etc/rakazo/fluxbox/apps
 COPY --chmod=644 fluxbox.menu /etc/rakazo/fluxbox/menu

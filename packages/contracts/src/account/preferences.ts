@@ -14,12 +14,14 @@ export const ChatPreferencesPatchSchema = z.strictObject({
 export type ChatPreferencesPatch = z.infer<typeof ChatPreferencesPatchSchema>;
 
 export const AccountChatPreferencesSchema = ChatPreferencesSchema.extend({
+  unifiedInbox: z.boolean().optional(),
   // Older servers omit this field, so clients can hide the unsupported switch.
   notificationSounds: z.boolean().optional(),
   liveUpdates: z.boolean().optional(),
 });
 
 export const AccountChatPreferencesPatchSchema = ChatPreferencesPatchSchema.extend({
+  unifiedInbox: z.boolean().optional(),
   notificationSounds: z.boolean().optional(),
   liveUpdates: z.boolean().optional(),
 });

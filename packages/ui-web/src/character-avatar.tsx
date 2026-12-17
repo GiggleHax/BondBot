@@ -45,13 +45,21 @@ export const CharacterAvatar = memo(function CharacterAvatar({
     activity === "reading" ||
     activity === "writing" ||
     activity === "computer";
+  const isActive = isWorking || activity === "thinking";
   const phaseMs = avatarPhaseMs(avatarIdentitySeed(seed));
 
   useLayoutEffect(() => {
     const svg = ref.current;
-    // Keep multiple instances of the same bot in lockstep when animated and visible.
-    if (svg && moving && visible) syncAvatarAnimations(svg, phaseMs);
-  }, [ref, moving, visible, activity, phaseMs]);
+    // Keep multiple instances of the same working/thinking bot in lockstep without forcing
+    // synchronous style recalc on idle avatars scrolling into view.
+    if (!svg || !moving || !visible || !isActive) return;
+    if (typeof requestAnimationFrame !== "function") {
+      syncAvatarAnimations(svg, phaseMs);
+      return;
+    }
+    const id = requestAnimationFrame(() => syncAvatarAnimations(svg, phaseMs));
+    return () => cancelAnimationFrame(id);
+  }, [ref, moving, visible, isActive, activity, phaseMs]);
 
   useAvatarGaze(
     ref,

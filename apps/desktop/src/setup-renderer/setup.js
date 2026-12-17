@@ -704,9 +704,9 @@
       // An error here means a server did not open: the saved one, or the default if none was saved.
       const lost = state.error ? (state.saved ?? { mode: "existing", serverUrl: cloudUrl }) : null;
       if (lost !== null && state.saved === null) serverUrl.value = lost.serverUrl;
-      // A relaunch with the stack down starts it before this window opens; show that
-      // attempt instead of the saved mode, and follow it while it is still running.
-      const stack = await bridge.stack.state();
+      // Only resume a local start for local setup or onboarding. A running stack
+      // can belong to another server window.
+      const stack = state.saved?.mode === "existing" ? null : await bridge.stack.state();
       const attached = stack !== null && stack.phase !== "idle";
       if (attached) document.getElementById("mode-new").checked = true;
       syncPanels();

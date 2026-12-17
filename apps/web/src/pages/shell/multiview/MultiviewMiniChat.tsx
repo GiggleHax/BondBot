@@ -14,6 +14,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { readComposerDraft, writeComposerDraft } from "../../../lib/composer/composer-draft";
 import { chatSurfaceTokens, isLightSurface } from "../../../lib/preferences/chat-bubble-colors";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { chatSounds } from "../../../lib/sounds/chat-sounds";
 import { Transcript } from "../chat/transcript";
 import type { useTranscriptView } from "../chat/use-transcript-view";
 import { useChatBubbleColors } from "../use-active-chat";
@@ -461,7 +462,10 @@ export const MultiviewMiniChat = memo(function MultiviewMiniChat({
           <textarea
             rows={fill ? 2 : 1}
             value={draft}
-            onChange={(event) => editDraft(event.target.value)}
+            onChange={(event) => {
+              chatSounds.keystroke(event.nativeEvent as InputEvent);
+              editDraft(event.target.value);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();

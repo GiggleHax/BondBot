@@ -81,7 +81,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
 
   const {
     count: number,
-    cost,
+    figure,
     date: dayLabel,
   } = usageFormatters(i18n.locale, data?.overTimeUnit ?? "day");
 
@@ -100,10 +100,44 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
   const overTime = fresh?.overTime ?? [];
   const totals = fresh?.totals;
   // What a subscription covered entirely has no price to show: nothing was paid per call.
-  const spend = (row?: { costUsd?: number | null; modelCalls?: number; includedCalls?: number }) =>
-    row?.includedCalls && row.includedCalls === row.modelCalls ? t`In plan` : cost(row?.costUsd);
-  const partCost = totals?.unpricedCalls && totals.costUsd != null ? "+" : "";
-  const includedCostText = totals?.includedCostUsd ? cost(totals.includedCostUsd) : null;
+  const spend = (
+    row?: Parameters<typeof figure>[0] & { modelCalls?: number; includedCalls?: number },
+  ) =>
+    row?.includedCalls && row.includedCalls === row.modelCalls
+      ? t`In plan`
+      : figure(row, "costUsd");
+  const totalsCostPartial = Boolean(
+    totals &&
+      !(totals.includedCalls && totals.includedCalls === totals.modelCalls) &&
+      totals.costUsd != null &&
+      (totals.unpricedCalls || totals.partial?.includes("costUsd")),
+  );
+  const totalsCostText = totalsCostPartial
+    ? figure({ ...totals, partial: [...(totals!.partial ?? []), "costUsd"] }, "costUsd")
+    : spend(totals);
+  const rowHasPlus = (
+    row: Parameters<typeof spend>[0] | undefined,
+    fields: readonly (
+      | "totalTokens"
+      | "inputTokens"
+      | "cachedTokens"
+      | "outputTokens"
+      | "costUsd"
+    )[],
+  ) =>
+    fields.some((field) =>
+      field === "costUsd" ? spend(row).endsWith("+") : figure(row, field).endsWith("+"),
+    );
+  const showsPlus =
+    totalsCostText.endsWith("+") ||
+    figure(totals, "totalTokens").endsWith("+") ||
+    models.some((row) =>
+      rowHasPlus(row, ["inputTokens", "cachedTokens", "outputTokens", "costUsd"]),
+    ) ||
+    routines.some((row) => rowHasPlus(row, ["totalTokens", "costUsd"]));
+  const includedCostText = totals?.includedCostUsd
+    ? figure({ costUsd: totals.includedCostUsd }, "costUsd")
+    : null;
   const modelLabels = usageModelLabels(data?.modelOptions ?? [], catalog, fallbackLabel);
   const modelOptions = data ? modelLabels.options : selectedModel ? [selectedModel] : [];
 
@@ -206,11 +240,8 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
       <dl className="grid grid-cols-3 gap-3">
         {[
           { label: t`Runs`, value: number(totals?.runs) },
-          {
-            label: t`Tokens`,
-            value: `${number(totals?.totalTokens)}${totals?.tokensPartial ? "+" : ""}`,
-          },
-          { label: t`Cost`, value: `${spend(totals)}${partCost}` },
+          { label: t`Tokens`, value: figure(totals, "totalTokens") },
+          { label: t`Cost`, value: totalsCostText },
         ].map((stat) => (
           <SettingsCard key={stat.label} className="py-3">
             <dt className="text-body-sm text-muted-foreground">{stat.label}</dt>
@@ -233,6 +264,12 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
         </p>
       ) : null}
 
+      {showsPlus ? (
+        <p className="text-caption text-muted-foreground">
+          <Trans>+ means some calls did not report this figure.</Trans>
+        </p>
+      ) : null}
+
       {overTime.length > 0 ? (
         <SettingsCard className="py-3">
           <SectionHeading variant="label" className="mb-3">
@@ -240,7 +277,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
           </SectionHeading>
           <div data-testid="usage-bars" className="flex h-24 items-end gap-1">
             {usageHistoryBars(overTime).map((point) => {
-              const label = t`${dayLabel(point.date)}: ${number(point.totalTokens)} tokens, ${spend(point)}`;
+              const label = t`${dayLabel(point.date)}: ${figure(point, "totalTokens")} tokens, ${spend(point)}`;
               return (
                 <Tooltip key={point.date}>
                   <TooltipTrigger
@@ -321,13 +358,13 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
                       {number(row.modelCalls)}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {number(row.inputTokens)}
+                      {figure(row, "inputTokens")}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {number(row.cachedTokens)}
+                      {figure(row, "cachedTokens")}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {number(row.outputTokens)}
+                      {figure(row, "outputTokens")}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{spend(row)}</TableCell>
                   </TableRow>
@@ -380,7 +417,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{number(row.runs)}</TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {number(row.totalTokens)}
+                    {figure(row, "totalTokens")}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{spend(row)}</TableCell>
                 </TableRow>

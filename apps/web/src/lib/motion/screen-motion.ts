@@ -16,8 +16,11 @@ let preview: { box: Box; window: string } | null = null;
 const windowSize = () => `${window.innerWidth}x${window.innerHeight}`;
 
 /** Notes where the small preview stands. Call it before the full screen takes its place. */
-export function rememberPreview(): void {
-  const box = [...document.querySelectorAll<HTMLElement>("[data-screen-preview]")]
+export function rememberPreview(target?: HTMLElement | null): void {
+  const candidates = target
+    ? [target]
+    : [...document.querySelectorAll<HTMLElement>("[data-screen-preview]")];
+  const box = candidates
     .map((element) => element.getBoundingClientRect())
     .find(
       (rect) =>
@@ -58,6 +61,7 @@ function halt(box: HTMLElement): Keyframe {
 const FULL: Keyframe = { transform: "none", clipPath: "inset(0px)" };
 
 export function growScreen(screen: HTMLElement | null): void {
+  if (screen) delete screen.dataset.leaving;
   const box = screen?.querySelector<HTMLElement>("[data-screen-box]");
   if (!screen || !box || !canPlay()) return;
   halt(box);
@@ -91,6 +95,8 @@ export function shrinkScreen(close: () => void): void {
       fill: "both",
     }),
     () => {
+      delete screen.dataset.leaving;
+      preview = null;
       // Something else may have closed it, and opened another, meanwhile.
       if (screen.isConnected) close();
     },

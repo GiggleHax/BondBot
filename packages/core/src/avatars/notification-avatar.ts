@@ -1,7 +1,7 @@
 import type { CharacterBotAvatarSet } from "@rakazo/contracts";
 import {
   BotAvatarValueSchema,
-  isBotAvatarFileUrl,
+  botAvatarPhoto,
   isCharacterBotAvatarSet,
   parseBotAvatarValue,
   resolveBotAvatarSet,
@@ -22,6 +22,7 @@ import {
   SHIPPED_BOT_AVATAR_VIEWBOX,
   shippedBotAvatarShapePath,
 } from "./bot-avatar-shapes.js";
+import { illustratedAvatar } from "./illustrated-avatar.js";
 import {
   LOGO_AVATAR_BODY_Y,
   LOGO_AVATAR_EYES,
@@ -40,17 +41,19 @@ export function notificationAvatarSource(
   bot: { id: string; color: string; avatarSet?: string | null },
   characterSvg?: (set: CharacterBotAvatarSet, color: string) => string,
 ): string {
-  if (isBotAvatarFileUrl(bot.color)) return bot.color;
+  const photo = botAvatarPhoto(bot.color);
+  if (photo) return photo;
+  // A bot saved with a retired set shows the set it became, as it does in chat.
+  const set = resolveBotAvatarSet(bot.avatarSet);
+  const portrait = illustratedAvatar(set, bot.color, bot.id);
+  if (portrait) return `data:image/svg+xml,${encodeURIComponent(portrait)}`;
   const parsed = BotAvatarValueSchema.safeParse(bot.color).success
     ? parseBotAvatarValue(bot.color)
     : null;
-  if (parsed?.kind === "image") return parsed.imageUrl;
   const color = resolvePersonaColorDef(
     bot.id,
     parsed && "color" in parsed ? parsed.color : bot.color,
   ).hex;
-  // A bot saved with a retired set shows the set it became, as it does in chat.
-  const set = resolveBotAvatarSet(bot.avatarSet);
   // The push is flattened onto white, so the eyes are inked for a light page.
   let viewBox: string;
   let body: string;

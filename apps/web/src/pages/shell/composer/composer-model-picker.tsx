@@ -5,7 +5,7 @@ import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { Command, CommandGroup, CommandItem, CommandList, Kbd, toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { modelBrandColor } from "../../../components/ModelBrandIcon";
 import { playModelSwitchFx } from "../../../components/ModelSwitchFx";
 import { shortModelLabel } from "../../../lib/model-label";
@@ -32,6 +32,7 @@ export function ComposerModelPicker({
   disabled,
   onSaved,
   onConnect,
+  onConnectProvider,
   open,
   onOpenChange,
   onKeysChange,
@@ -41,6 +42,8 @@ export function ComposerModelPicker({
   onSaved: (bot: Bot) => void;
   /** Opens the model connections, offered when no provider is connected yet. */
   onConnect: () => void;
+  /** Opens setup directly for a local CLI provider offered by the server. */
+  onConnectProvider?: (provider: string) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   /**
@@ -49,7 +52,8 @@ export function ComposerModelPicker({
    */
   onKeysChange?: (keys: ComposerModelKeys | null) => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
+  const locale = i18n.locale;
   const queries = useSpaceQueries();
   const credentials = useQuery(queries.models.credentials.queryOptions()).data;
   const catalog = useQuery(queries.models.list.queryOptions()).data;
@@ -95,29 +99,57 @@ export function ComposerModelPicker({
     return () => onKeysChange?.(null);
   }, [onKeysChange, ready]);
 
-  if (!credentials || !catalog || !me || locked) {
-    thinkingStep.current = null;
-    return null;
-  }
   const savedKey = botModelKey(bot);
   const pendingModel = saveModel.pending ? saveModel.input : undefined;
   const modelPending = pendingModel !== undefined;
+  const activeModelKey = pendingModel ?? savedKey;
+
+  const localizedCatalog = useMemo(() => {
+    void locale;
+    return catalog ? catalog.map(localizeModelEntry) : null;
+  }, [catalog, locale]);
+
+  const modelState = useMemo(() => {
+    if (!credentials || !localizedCatalog || !me || locked) return null;
+    return botModelState({
+      credentials,
+      catalog: localizedCatalog,
+      me,
+      modelKey: activeModelKey,
+    });
+  }, [credentials, localizedCatalog, me, locked, activeModelKey]);
+
+  const staysOpen = useCallback(
+    (key: string) => {
+      if (!credentials || !localizedCatalog || !me) return false;
+      return (
+        botModelState({
+          credentials,
+          catalog: localizedCatalog,
+          me,
+          modelKey: key,
+        }).thinkingLevels.length > 0
+      );
+    },
+    [credentials, localizedCatalog, me],
+  );
+
+  if (!modelState) {
+    thinkingStep.current = null;
+    return null;
+  }
   const {
     shownKey,
     selectedName,
     selectedMark,
     choices,
+    connectableCliProviders,
     thinkingLevels,
     defaultThinkingLevel,
     pickedModelKey,
     savedThinkingLevel,
     nothingConnected,
-  } = botModelState({
-    credentials,
-    catalog: catalog.map(localizeModelEntry),
-    me,
-    modelKey: pendingModel ?? savedKey,
-  });
+  } = modelState;
   // A new model starts on its default level, so the saved one shows only while the model stays.
   const thinking: ThinkingLevel | null = modelPending
     ? null
@@ -135,7 +167,7 @@ export function ComposerModelPicker({
   thinkingStep.current =
     thinkingLevels.length && !busy
       ? () => {
-          const current = thinkingLevels.findIndex((option) => option === level);
+          const current = thinkingLevels.indexOf(level);
           const next = thinkingLevels[(current + 1) % thinkingLevels.length];
           if (next === undefined) return false;
           const value = savedThinkingLevel(next);
@@ -188,14 +220,9 @@ export function ComposerModelPicker({
       // A model with thinking levels keeps the panel open, so its level can be set next.
       // With no provider connected there is nothing to switch to, so the list offers a connection.
       onConnect={nothingConnected ? onConnect : undefined}
-      staysOpen={(key) =>
-        botModelState({
-          credentials,
-          catalog: catalog.map(localizeModelEntry),
-          me,
-          modelKey: key,
-        }).thinkingLevels.length > 0
-      }
+      connectProviders={connectableCliProviders}
+      onConnectProvider={onConnectProvider}
+      staysOpen={staysOpen}
       aside={
         thinkingLevels.length
           ? (close) => (

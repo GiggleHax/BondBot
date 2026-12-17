@@ -38,7 +38,12 @@ function providerIds(provider: unknown): string[] | null {
 }
 
 function harness(
-  overrides: { trigger?: string; threadBotId?: string | null; providers?: string[] } = {},
+  overrides: {
+    trigger?: string;
+    threadBotId?: string | null;
+    providers?: string[];
+    helperStatuses?: string[];
+  } = {},
 ) {
   const createRun = vi.fn(async (_args: unknown) => ({ id: "helper-run" }));
   const credentials = (overrides.providers ?? []).map((provider) => ({
@@ -69,7 +74,11 @@ function harness(
     task: { create: vi.fn(async () => ({ id: "helper-task" })) },
     run: {
       findFirst: vi.fn(async () => null),
-      count: vi.fn(async () => 0),
+      count: vi.fn(
+        async ({ where }: { where: { status: { in: string[] } } }) =>
+          (overrides.helperStatuses ?? []).filter((status) => where.status.in.includes(status))
+            .length,
+      ),
       create: createRun,
     },
   };
@@ -143,6 +152,37 @@ describe("starting a background helper", () => {
     });
   });
 
+  it("refuses a fifth working helper, but not while the others only wait on questions", async () => {
+    const working = harness({
+      helperStatuses: ["queued", "leased", "running", "waiting_takeover"],
+    });
+    await expect(startBackgroundHelper(working.ctx, START)).resolves.toEqual({
+      error: expect.stringContaining("4 subagents are already working"),
+    });
+    expect(working.createRun).not.toHaveBeenCalled();
+
+    const asking = harness({ helperStatuses: Array(4).fill("waiting_input") });
+    await expect(startBackgroundHelper(asking.ctx, START)).resolves.toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ["2", 2],
+    [" 50 ", 50],
+    ["", 4],
+    ["0", 4],
+    ["-1", 4],
+    ["2.5", 4],
+    ["lots", 4],
+  ])("with RAKAZO_MAX_PARALLEL_SUBAGENTS=%j allows %i working helpers", async (value, limit) => {
+    vi.stubEnv("RAKAZO_MAX_PARALLEL_SUBAGENTS", value);
+    const full = harness({ helperStatuses: Array(limit).fill("running") });
+    await expect(startBackgroundHelper(full.ctx, START)).resolves.toEqual({
+      error: expect.stringContaining(`${limit} subagents are already working`),
+    });
+    const free = harness({ helperStatuses: Array(limit - 1).fill("running") });
+    await expect(startBackgroundHelper(free.ctx, START)).resolves.toMatchObject({ ok: true });
+  });
+
   it("preserves the source user's attachments on the independent run", async () => {
     const h = harness();
     h.ctx.run.sourceMessageId = "user-message";
@@ -183,6 +223,24 @@ describe("starting a background helper", () => {
         markUnread: false,
       }),
     );
+  });
+
+  it("keeps each source message's pictures on a message of its own, so the newest stays last", async () => {
+    const h = harness();
+    h.ctx.run.sourceMessageId = "user-message";
+    const older = { kind: "image", artifactId: "older", mimeType: "image/png" };
+    const newer = { kind: "image", artifactId: "newer", mimeType: "image/png" };
+    h.tx.steeringMessage.findMany.mockResolvedValue([{ messageId: "steering-message" }]);
+    h.tx.message.findMany.mockResolvedValue([
+      { id: "user-message", blocks: [older] },
+      { id: "steering-message", blocks: [newer] },
+    ]);
+    await startBackgroundHelper(h.ctx, START);
+    const sent = vi
+      .mocked(createThreadMessageInTransaction)
+      .mock.calls.filter(([, input]) => input.threadId === "helper-thread")
+      .map(([, input]) => input.blocks);
+    expect(sent).toEqual([[older], [newer]]);
   });
 
   it("keeps its card running when the turn that started it ends", async () => {
@@ -486,5 +544,80 @@ describe("passing a helper's result back in a shared space", () => {
     await h.returned;
     expect(h.createRun).not.toHaveBeenCalled();
     expect(h.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("does not re-deliver siblings already flushed by a helper-result-batch wake", async () => {
+    const earlier = new Date("2026-12-16T10:00:00.000Z");
+    const flushedAt = new Date("2026-12-16T10:00:30.000Z");
+    const createTask = vi.fn(async (_args: unknown) => ({ id: "wake-task" }));
+    const createRun = vi.fn(async (_args: unknown) => ({ id: "wake-slow" }));
+    const tx = {
+      $queryRaw: vi.fn(async () => []),
+      run: {
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        findMany: vi
+          .fn()
+          .mockResolvedValueOnce([
+            {
+              id: "helper-fast",
+              status: "completed",
+              sourceMessageId: "card-fast",
+              botOutcomeReturnedAt: earlier,
+            },
+          ])
+          .mockResolvedValueOnce([
+            {
+              delegatedFromRunId: "helper-fast",
+              clientNonce: "helper-result-batch:parent-run:deadline",
+              createdAt: flushedAt,
+            },
+          ]),
+        create: createRun,
+      },
+      message: {
+        findMany: vi.fn(async () => []),
+        findFirst: vi.fn(async () => ({
+          id: "card-slow",
+          threadId: "chat",
+          blocks: [
+            { kind: "subagent", agentId: "call-2", name: "slow", task: "t2", status: "running" },
+          ],
+        })),
+        update: vi.fn(async () => ({})),
+      },
+      spaceMember: { findUnique: vi.fn(async () => ({ id: "membership" })) },
+      bot: { findFirst: vi.fn(async () => ({ id: "bot" })) },
+      task: { create: createTask },
+    };
+    const prisma = {
+      message: { findUnique: vi.fn(async () => ({ threadId: "chat" })) },
+      $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
+    };
+    const enqueue = vi.fn(async () => undefined);
+    await returnHelperOutcome(
+      { prisma, events: { notify: vi.fn(async () => undefined) }, jobs: { enqueue } } as never,
+      {
+        id: "helper-slow",
+        spaceId: "space",
+        botId: "bot",
+        userId: "member",
+        sourceMessageId: "card-slow",
+        delegatedFromRunId: "parent-run",
+      },
+      { status: "completed", text: "slow finished" },
+    );
+    expect(createRun).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        clientNonce: "helper-result:helper-slow",
+      }),
+      select: { id: true },
+    });
+    expect(createTask).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        prompt: expect.stringContaining("slow finished"),
+      }),
+    });
+    const createdTask = createTask.mock.calls[0]?.[0] as { data?: { prompt?: string } } | undefined;
+    expect(createdTask?.data?.prompt ?? "").not.toContain("fast");
   });
 });

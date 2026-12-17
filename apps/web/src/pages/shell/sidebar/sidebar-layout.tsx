@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { SidebarProvider } from "@rakazo/ui-web";
 import type { ComponentProps, CSSProperties } from "react";
-import { createContext, useContext, useMemo } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef } from "react";
 import { BOTS_SIDEBAR_DEFAULT_WIDTH } from "../../../lib/preferences/bots-sidebar-pref";
 import { useSidebarResize } from "./use-sidebar-resize";
 import type { SidebarView } from "./use-sidebar-view";
@@ -34,12 +34,37 @@ export function BotsSidebarLayout({
 }) {
   const { t } = useLingui();
   const { collapsed, hidden } = sidebar;
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const handleRef = useRef<HTMLHRElement>(null);
+  const liveWidthRef = useRef<number | null>(null);
+  const committedWidthRef = useRef(BOTS_SIDEBAR_DEFAULT_WIDTH);
+  const applyPreviewWidth = useCallback((next: number | null) => {
+    liveWidthRef.current = next;
+    const target = next ?? committedWidthRef.current;
+    const wrapper = wrapperRef.current;
+    if (wrapper) {
+      wrapper.style.setProperty("--sidebar-width", `${target}px`);
+      wrapper.style.setProperty("--sidebar-width-icon", `${target}px`);
+    }
+    const handle = handleRef.current;
+    if (handle) {
+      handle.style.insetInlineStart = `${target - 4}px`;
+      handle.setAttribute("aria-valuenow", String(Math.round(target)));
+    }
+  }, []);
   const { width, resizing, handleProps } = useSidebarResize({
     userId,
     collapsed,
     onCollapsedChange: sidebar.setCollapsedPref,
     onPreviewCollapsedChange: sidebar.setCollapsed,
+    onPreviewWidth: applyPreviewWidth,
   });
+  committedWidthRef.current = width;
+  useLayoutEffect(() => {
+    if (resizing && liveWidthRef.current !== null) {
+      applyPreviewWidth(liveWidthRef.current);
+    }
+  }, [resizing, collapsed, width, applyPreviewWidth]);
   const hiddenContext = useMemo(
     () => ({ hidden, setHidden: sidebar.setHiddenPref }),
     [hidden, sidebar.setHiddenPref],
@@ -50,6 +75,7 @@ export function BotsSidebarLayout({
       <SidebarHiddenContext value={hiddenContext}>
         <SidebarProvider
           {...props}
+          ref={wrapperRef}
           open={!collapsed && !hidden}
           onOpenChange={(open) => {
             if (open && hidden) sidebar.setHiddenPref(false);
@@ -68,6 +94,7 @@ export function BotsSidebarLayout({
           {computerOpen || hidden ? null : (
             <hr
               {...handleProps}
+              ref={handleRef}
               data-testid="bots-sidebar-edge"
               aria-label={t`Resize bots sidebar`}
               style={{ insetInlineStart: width - 4 }}

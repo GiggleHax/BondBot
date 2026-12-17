@@ -58,6 +58,10 @@ function Pill({
   // The old number rolls out above as the new one comes up from below.
   useOnChange(count, (was) => {
     if (!pill.current || !number.current || was < 1 || count <= was) return;
+    for (const stale of pill.current.querySelectorAll(":scope > [data-motion-ghost]")) {
+      stale.remove();
+    }
+    for (const animation of number.current.getAnimations?.() ?? []) animation.cancel();
     const old = leaveGhost(number.current, pill.current);
     old.textContent = label(was);
     dismissGhost(old, [{ transform: "none" }, { transform: "translateY(-140%)" }], 260, {

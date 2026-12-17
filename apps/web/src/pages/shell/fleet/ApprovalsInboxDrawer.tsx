@@ -185,7 +185,7 @@ export function ApprovalsInboxDrawer({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="approvals-inbox-drawer"
-        className="flex max-h-[88vh] flex-col overflow-hidden sm:max-w-3xl"
+        className="flex max-h-[88dvh] flex-col overflow-hidden sm:max-w-3xl"
       >
         <DialogHeader>
           <div className="flex flex-wrap items-center justify-between gap-2 pe-6">

@@ -1,4 +1,5 @@
 import { constants } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import { mkdir, open, rm, statfs } from "node:fs/promises";
 import path from "node:path";
 import type {
@@ -25,7 +26,7 @@ import {
   shouldSkipPortableWorkspaceFile,
   WORKSPACE_SAVE_LIMITS,
 } from "../storage/workspace-save-policy.js";
-import { isSandboxDamagedError } from "./sandbox/sandbox-errors.js";
+import { isSandboxDamagedError, isSandboxPausedError } from "./sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import { normalizeWorkspacePath, teamBotWorkspaceDirectory } from "./screens/computer-support.js";
 
@@ -428,7 +429,7 @@ export async function checkpointComputerWorkspace(
   /** The computer saved; its deleted bots' folders are read after the export, just before saving. */
   record?: {
     prisma: Pick<PrismaClient, "botDeletion" | "computer">;
-    computer: { id: string; scope: string; spaceId: string };
+    computer: { id: string; scope: string; spaceId: string; diskLimitBytes?: bigint | null };
     /** Called once the export has finished, just before the files are stored. */
     onExported?: () => void;
   },
@@ -458,7 +459,17 @@ export async function checkpointComputerWorkspace(
       ? await home.createStaging()
       : await createStagingDirectory();
   try {
-    const limits = await withinFreeDisk(saveLimits, staging.path);
+    const effectiveSaveLimits =
+      record?.computer.diskLimitBytes && record.computer.diskLimitBytes > 0n
+        ? {
+            ...saveLimits,
+            maxBytes: Math.min(
+              100 * 1024 ** 3,
+              Math.max(saveLimits.maxBytes, Number(record.computer.diskLimitBytes)),
+            ),
+          }
+        : saveLimits;
+    const limits = await withinFreeDisk(effectiveSaveLimits, staging.path);
     const copied = { bytes: 0, files: 0, unchecked: 0 };
     // Other saves share the volume, so free space is checked again as the disk use grows.
     const use = async (diskBytes: number) => {
@@ -485,7 +496,9 @@ export async function checkpointComputerWorkspace(
     for (const folder of excluded ?? []) {
       await rm(path.join(staging.path, folder), { recursive: true, force: true });
     }
-    const revision = await home.commit(homeKey, staging.path, context);
+    const revision = await home.commit(homeKey, staging.path, context, {
+      saveLimits: effectiveSaveLimits,
+    });
     if (
       home instanceof RemoteDiskAgentHomeStore &&
       sandboxKindCapabilities(computer.kind).serverHomeMount === "always"
@@ -519,7 +532,13 @@ const TEAM_HOME_SAVE_INTERVAL_MS = 30 * 60_000;
 /** Remote exports quiesce browsers, so a run must not checkpoint while peers are driving them. */
 export async function checkpointRunComputerWorkspace(
   deps: { home: AgentHomeStore; sandbox: SandboxProvider; prisma: PrismaClient },
-  computerRecord: { id: string; homeKey: string; scope: string; spaceId: string },
+  computerRecord: {
+    id: string;
+    homeKey: string;
+    scope: string;
+    spaceId: string;
+    diskLimitBytes?: bigint | null;
+  },
   computer: ComputerRef,
   context: AdapterContext,
   /** Saves only while no person has the screen, and lets nobody take it until the save ends. */
@@ -621,7 +640,13 @@ export async function checkpointRunComputerWorkspace(
 
 export async function checkpointAndRecordComputerWorkspace(
   deps: { home: AgentHomeStore; sandbox: SandboxProvider; prisma: PrismaClient },
-  computerRecord: { id: string; homeKey: string; scope: string; spaceId: string },
+  computerRecord: {
+    id: string;
+    homeKey: string;
+    scope: string;
+    spaceId: string;
+    diskLimitBytes?: bigint | null;
+  },
   computer: ComputerRef,
   context: AdapterContext,
 ): Promise<string | undefined> {
@@ -643,27 +668,37 @@ export async function checkpointAndRecordComputerWorkspace(
 }
 
 /**
- * Saves the computer's workspace, then stops it. Nothing on a damaged computer can be read, so it
- * stops without the save and keeps the provider's last good copy; any other save failure throws
- * before anything is stopped. `onStop` runs just before the provider is asked to stop it.
+ * A paused computer keeps its current disk. Only a damaged one falls back to its last good copy.
+ * Other save failures abort the stop. `onStop` runs just before asking the provider to stop.
  */
 export async function checkpointAndStopComputer(
   deps: { home: AgentHomeStore; sandbox: SandboxProvider; prisma: PrismaClient },
-  computerRecord: { id: string; homeKey: string; scope: string; spaceId: string },
+  computerRecord: {
+    id: string;
+    homeKey: string;
+    scope: string;
+    spaceId: string;
+    diskLimitBytes?: bigint | null;
+  },
   computer: ComputerRef,
   context: AdapterContext,
   onStop?: () => void,
-): Promise<void> {
+): Promise<"gone" | "stopped"> {
+  let paused = false;
   try {
     await checkpointAndRecordComputerWorkspace(deps, computerRecord, computer, context);
   } catch (error) {
-    if (!isSandboxDamagedError(error)) throw error;
-    onStop?.();
-    await deps.sandbox.stop(computer, context, { discardUnsaved: true });
-    return;
+    if (isSandboxDamagedError(error)) {
+      onStop?.();
+      await deps.sandbox.stop(computer, context, { discardUnsaved: true });
+      return "stopped";
+    }
+    if (!isSandboxPausedError(error)) throw error;
+    paused = true;
   }
   onStop?.();
-  await deps.sandbox.stop(computer, context);
+  const result = await deps.sandbox.stop(computer, context);
+  return paused || result === "paused" ? "gone" : "stopped";
 }
 
 /** Writes one exported file; a streamed one goes to disk chunk by chunk. */
@@ -680,11 +715,19 @@ async function writePortableFile(
     throw new Error("Workspace snapshot path escapes its staging directory");
   }
   await mkdir(path.dirname(target), { recursive: true });
-  const handle = await open(
-    target,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0),
-    file.executable ? 0o700 : 0o600,
-  );
+  let handle: FileHandle;
+  try {
+    handle = await open(
+      target,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0),
+      file.executable ? 0o700 : 0o600,
+    );
+  } catch (error) {
+    // A Unix workspace can yield a path whose normalized form collides with a directory already
+    // staged for sibling files (e.g. a trailing backslash); keep the directory and skip the entry.
+    if ((error as NodeJS.ErrnoException).code === "EISDIR") return;
+    throw error;
+  }
   try {
     for await (const chunk of "body" in file ? file.body : [file.content]) {
       await count(chunk.byteLength);

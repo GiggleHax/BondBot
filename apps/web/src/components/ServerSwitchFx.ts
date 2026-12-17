@@ -141,16 +141,8 @@ export function playServerSwitchFx(transition: DesktopServerTransition): () => v
   };
   activeCleanup = cleanup;
 
-  const cell = (index: number) => {
-    const col = index % cols;
-    const row = (index - col) / cols;
-    return [
-      Math.floor(col * CELL_PX * dpr),
-      Math.floor(row * CELL_PX * dpr),
-      Math.ceil(CELL_PX * dpr),
-      Math.ceil(CELL_PX * dpr),
-    ] as const;
-  };
+  const cellSize = Math.ceil(CELL_PX * dpr);
+  const cellStep = CELL_PX * dpr;
 
   const start = () => {
     if (!ctx) return;
@@ -188,21 +180,23 @@ export function playServerSwitchFx(transition: DesktopServerTransition): () => v
     frameIndex++;
     if (ctx) {
       for (let index = 0; index < thresholds.length; index++) {
+        if (states[index] === 2) continue;
         const threshold = thresholds[index] ?? 1;
         if (threshold > front) continue;
-        const [x, y, w, h] = cell(index);
+        const col = index % cols;
+        const row = (index - col) / cols;
+        const x = Math.floor(col * cellStep);
+        const y = Math.floor(row * cellStep);
         if (threshold <= front - EDGE) {
-          if (states[index] !== 2) {
-            ctx.clearRect(x, y, w, h);
-            states[index] = 2;
-          }
+          ctx.clearRect(x, y, cellSize, cellSize);
+          states[index] = 2;
           continue;
         }
         states[index] = 1;
         // Cells at the front flicker between the server's shades.
         const pick = hash(index, frameIndex >> 1, 7);
         ctx.fillStyle = palette[Math.floor(pick * 3)] ?? palette[0] ?? "#fff";
-        ctx.fillRect(x, y, w, h);
+        ctx.fillRect(x, y, cellSize, cellSize);
       }
     }
     if (progress >= 1) {

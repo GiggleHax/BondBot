@@ -25,7 +25,11 @@ import {
   windowChromeKind,
 } from "../../../lib/platform/desktop";
 import { ComputerReleaseActions } from "./computer-release-actions";
-import { DesktopKindEmptyState, resolveOwnedComputerScreen } from "./computer-view";
+import {
+  ComputerWakeState,
+  DesktopKindEmptyState,
+  resolveOwnedComputerScreen,
+} from "./computer-view";
 
 type ComputerOverlayProps = {
   bot: Bot;
@@ -38,6 +42,8 @@ type ComputerOverlayProps = {
   sending: boolean;
   booting: boolean;
   takingControl?: boolean;
+  screenConnecting?: boolean;
+  onScreenFrameLoad?: () => void;
   sendError: string | null;
   embeddedScreenUrl: string | null;
   /** Bot that owns `embeddedScreenUrl`; mismatches stay hidden across bot switches. */
@@ -69,6 +75,8 @@ export function ComputerOverlay({
   sending,
   booting,
   takingControl = false,
+  screenConnecting = false,
+  onScreenFrameLoad,
   sendError,
   embeddedScreenUrl,
   screenBotId,
@@ -308,6 +316,7 @@ export function ComputerOverlay({
                   ref={frame.held ? undefined : trackedFrameRef}
                   src={frame.url}
                   sandbox={screenIframeSandbox(frame.url)}
+                  onLoad={frame.held ? undefined : onScreenFrameLoad}
                   className={`h-full w-full border-0 [color-scheme:normal] ${frame.held ? "absolute inset-0 z-[2] bg-black" : "relative z-[1] bg-transparent"}`}
                   allow="clipboard-read; clipboard-write; fullscreen"
                   style={{
@@ -315,6 +324,14 @@ export function ComputerOverlay({
                   }}
                 />
               ))}
+              {screenConnecting ? (
+                <div
+                  data-testid="computer-overlay-connecting"
+                  className="pointer-events-none absolute inset-0 z-[3] grid place-items-center bg-background/85 backdrop-blur-[2px]"
+                >
+                  <ComputerWakeState phase="connecting" bot={bot} />
+                </div>
+              ) : null}
               {bot ? (
                 <TeachCaptureOverlay
                   botId={bot.id}
@@ -340,6 +357,8 @@ export function ComputerOverlay({
                       <Trans>Start</Trans>
                     </Button>
                   </div>
+                ) : computer?.state === "running" ? (
+                  <ComputerWakeState phase="connecting" bot={bot} />
                 ) : (
                   computerPreviewPlaceholder(computer?.state, false)
                 ))}

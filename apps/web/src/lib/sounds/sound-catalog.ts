@@ -65,24 +65,24 @@ export const CUE_OPTIONS: Record<ChatSoundCue, readonly CueOption[]> = {
     },
   ],
   working: [
-    { id: "computing", name: "Computing", styles: ["retro"], sources: [computingUrl] },
+    {
+      id: "data-from-nowhere",
+      name: "Data from nowhere",
+      styles: ["retro", "earlier"],
+      sources: [{ sound: DATA_FROM_NOWHERE, pitch: 330, level: 0.05 }],
+    },
     {
       id: "base-computer",
       name: "Base computer hum",
       styles: ["retroquake"],
       sources: [baseComputerUrl],
     },
+    { id: "computing", name: "Computing", styles: ["earlier"], sources: [computingUrl] },
     {
       id: "original-working",
       name: "Original working (1-4)",
       styles: ["earlier"],
       sources: [workingUrl, workingUrl2, workingUrl3, workingUrl4],
-    },
-    {
-      id: "data-from-nowhere",
-      name: "Data from nowhere",
-      styles: ["earlier"],
-      sources: [{ sound: DATA_FROM_NOWHERE, pitch: 330, level: 0.05 }],
     },
   ],
   attention: [

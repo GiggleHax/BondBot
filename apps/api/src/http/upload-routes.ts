@@ -26,7 +26,7 @@ import {
 import type { AppEnv } from "../env.js";
 import { assertShownThread } from "../threads/chat-moved.js";
 import { mountDesktopDownloadRoutes } from "./desktop-downloads.js";
-import { startHourlySweep } from "./hourly-sweep.js";
+import { startPeriodicSweep } from "./periodic-sweep.js";
 import { requestBodyLimit } from "./request-body-limit.js";
 import { crossSiteCookieGet, crossSiteCookieRequest } from "./rpc-route.js";
 
@@ -43,7 +43,7 @@ type FileRouteDeps = {
 /** Routes that carry raw file bytes: desktop installers, large uploads and large downloads. */
 export function mountFileRoutes(app: Hono, deps: FileRouteDeps, sessionActor: SessionActor) {
   mountDesktopDownloadRoutes(app, deps.env.dataDir, sessionActor);
-  mountUploadRoutes(app, deps, sessionActor);
+  return mountUploadRoutes(app, deps, sessionActor);
 }
 
 const STATUS = {
@@ -69,12 +69,13 @@ function mountUploadRoutes(app: Hono, deps: FileRouteDeps, sessionActor: Session
   };
 
   // The timer does not hold the process open, and a sweep cut short only leaves files for the next.
-  if (uploads.maxBytes > 0) {
-    startHourlySweep(
-      () => sweepLargeUploads(uploads),
-      (error) => getLogger().error("large upload sweep failed", error),
-    );
-  }
+  const stopLargeUploadSweep =
+    uploads.maxBytes > 0
+      ? startPeriodicSweep(
+          () => sweepLargeUploads(uploads),
+          (error: unknown) => getLogger().error("large upload sweep failed", error),
+        )
+      : undefined;
 
   const asMember =
     (work: (c: Context, actor: Actor) => Promise<Response>) => async (c: Context) => {
@@ -224,4 +225,6 @@ function mountUploadRoutes(app: Hono, deps: FileRouteDeps, sessionActor: Session
       });
     }),
   );
+
+  return { stopLargeUploadSweep };
 }

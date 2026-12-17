@@ -81,12 +81,19 @@
     transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
-  .rakazo-character-avatar[data-motion="true"][data-blink="three"] .char-eye-lid {
+  /* Idle avatars hold still: SVG motion repaints on the main thread (matching logo-avatar.css). */
+  .rakazo-character-avatar[data-motion="true"][data-working="true"][data-blink="three"]
+    .char-eye-lid,
+  .rakazo-character-avatar[data-motion="true"][data-activity="thinking"][data-blink="three"]
+    .char-eye-lid {
     animation: character-avatar-blink-three var(--char-blink-ms, 24000ms) ease-in-out
       var(--char-blink-delay, 0ms) infinite;
   }
 
-  .rakazo-character-avatar[data-motion="true"][data-blink="four"] .char-eye-lid {
+  .rakazo-character-avatar[data-motion="true"][data-working="true"][data-blink="four"]
+    .char-eye-lid,
+  .rakazo-character-avatar[data-motion="true"][data-activity="thinking"][data-blink="four"]
+    .char-eye-lid {
     animation: character-avatar-blink-four var(--char-blink-ms, 24000ms) ease-in-out
       var(--char-blink-delay, 0ms) infinite;
   }
@@ -105,14 +112,20 @@
 }
 
 :where(:root[data-avatar-motion="force"])
-  .rakazo-character-avatar[data-motion="true"][data-blink="three"]
+  .rakazo-character-avatar[data-motion="true"][data-working="true"][data-blink="three"]
+  .char-eye-lid,
+:where(:root[data-avatar-motion="force"])
+  .rakazo-character-avatar[data-motion="true"][data-activity="thinking"][data-blink="three"]
   .char-eye-lid {
   animation: character-avatar-blink-three var(--char-blink-ms, 24000ms) ease-in-out
     var(--char-blink-delay, 0ms) infinite;
 }
 
 :where(:root[data-avatar-motion="force"])
-  .rakazo-character-avatar[data-motion="true"][data-blink="four"]
+  .rakazo-character-avatar[data-motion="true"][data-working="true"][data-blink="four"]
+  .char-eye-lid,
+:where(:root[data-avatar-motion="force"])
+  .rakazo-character-avatar[data-motion="true"][data-activity="thinking"][data-blink="four"]
   .char-eye-lid {
   animation: character-avatar-blink-four var(--char-blink-ms, 24000ms) ease-in-out
     var(--char-blink-delay, 0ms) infinite;

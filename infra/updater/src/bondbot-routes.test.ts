@@ -544,4 +544,67 @@ describe("updater BondBot routes", () => {
 
     expect(calls.some(({ args }) => args.includes("build") || args.includes("merge"))).toBe(false);
   });
+
+  it("acquires the run lock atomically and drains active BondBot apply in waitForActiveRun", async () => {
+    const deployDir = makeDeployDir();
+    let releaseApply: (() => void) | undefined;
+    let enteredRun!: () => void;
+    const runEntered = new Promise<void>((resolve) => {
+      enteredRun = resolve;
+    });
+    let blocked = false;
+    const run: UpdaterCommandRunner = async () => {
+      if (!blocked) {
+        blocked = true;
+        enteredRun();
+        await new Promise<void>((resolve) => {
+          releaseApply = resolve;
+        });
+      }
+      return { ok: false, exitCode: 1, stdout: "", output: "aborted" };
+    };
+    const app = createUpdaterApp(
+      {
+        host: "127.0.0.1",
+        port: 0,
+        token,
+        deployDir,
+        envFile: path.join(deployDir, ".env"),
+        composeFiles: [path.join(deployDir, "docker-compose.yml")],
+        projectName: "rakazo-test",
+        image: "rakazo-voice",
+        updateServices: ["api", "worker", "web"],
+        autoUpdateIntervalMs: 0,
+        autoUpdateDisabledReason: null,
+      },
+      { run },
+    );
+
+    const startRes = await app.request("/bondbot/apply", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ expectedVersion: "0.4.0" }),
+    });
+    expect(startRes.status).toBe(202);
+
+    // Concurrent /apply must immediately see the lock held.
+    const conflictRes = await app.request("/apply?async=1", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ repoUrl: "https://github.com/elie222/rakazo", branch: "main" }),
+    });
+    expect(conflictRes.status).toBe(400);
+
+    await runEntered;
+    let drained = false;
+    const waitPromise = app.waitForActiveRun().then(() => {
+      drained = true;
+    });
+    await Promise.resolve();
+    expect(drained).toBe(false);
+
+    releaseApply?.();
+    await waitPromise;
+    expect(drained).toBe(true);
+  });
 });

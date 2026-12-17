@@ -6,7 +6,8 @@ test("a nearly full computer offers to clean up its disk", async ({ page }, test
   await signup(page, `disk-warning-${Date.now()}@rakazo.test`, "password12", "Disk Warning");
   await completeOnboarding(page);
   let full = true;
-  // The fixture computer reports no disk use, so the reads it answers say it is 93% full.
+  const GiB = 1024 ** 3;
+  // The fixture computer reports no disk use, so the reads it answers report 4.6 GB of 5 GB used.
   const withFullDisk = async (
     route: Route,
     computerOf: (json: Record<string, unknown>) => unknown,
@@ -15,7 +16,18 @@ test("a nearly full computer offers to clean up its disk", async ({ page }, test
       const response = await route.fetch();
       const body = (await response.json()) as { json?: Record<string, unknown> };
       const computer = body.json && (computerOf(body.json) as Record<string, unknown> | undefined);
-      if (full && computer) computer.diskFullPercent = 93;
+      if (full && computer) {
+        computer.diskFullPercent = 92;
+        computer.storage = {
+          usedBytes: Math.round(4.6 * GiB),
+          limitBytes: 5 * GiB,
+          usedPercent: 92,
+          hostFreeBytes: 40 * GiB,
+          hostTotalBytes: 250 * GiB,
+          warning: true,
+          hostLow: false,
+        };
+      }
       await route.fulfill({ response, json: body });
     } catch (error) {
       // The reload below can cancel a read that was already in flight.
@@ -33,7 +45,10 @@ test("a nearly full computer offers to clean up its disk", async ({ page }, test
   await page.reload();
   await openBotPanel(page);
   const warning = page.getByTestId("computer-disk-warning");
-  await expect(warning).toContainText("Computer is 93% full");
+  await expect(warning).toContainText("4.6 GB of 5 GB");
+  await expect(
+    warning.getByRole("button", { name: "Give bot more space", exact: true }),
+  ).toBeVisible();
   await captureScreenshot(page, testInfo, "computer-disk-warning");
   await warning.getByRole("button", { name: "Clean up", exact: true }).click();
   await expect(warning).toHaveCount(0);

@@ -101,6 +101,8 @@ export function WorkTimeline({
   const root = useRef<HTMLDivElement>(null);
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
   const panelId = useId();
+  // One shared 1s clock for both Header and Steps so live timelines tick in lockstep.
+  const now = useNow(live ? 1_000 : null);
   const folded = !live || replying;
   // A click decides until the work moves on to its next phase.
   const [choice, setChoice] = useState<{ folded: boolean; open: boolean } | null>(null);
@@ -143,7 +145,14 @@ export function WorkTimeline({
         className="flex min-h-7 w-fit max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md py-0.5 pe-1.5 text-start text-body font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
         {live && face ? face : null}
-        <Header work={work} live={live} replying={replying} open={open} finishedAt={finishedAt} />
+        <Header
+          work={work}
+          live={live}
+          now={now}
+          replying={replying}
+          open={open}
+          finishedAt={finishedAt}
+        />
       </button>
       {live ? (
         <span role="status" className="sr-only">
@@ -151,53 +160,8 @@ export function WorkTimeline({
         </span>
       ) : null}
       <div ref={setPanel} id={panelId}>
-        <GrowOnly active={live && !replying && open}>
-          <Steps work={work} live={live} loadUsage={loadUsage} latestRun={latestRun} />
-        </GrowOnly>
+        <Steps work={work} live={live} now={now} loadUsage={loadUsage} latestRun={latestRun} />
       </div>
-    </div>
-  );
-}
-
-/**
- * While the bot works, the steps only ever take more room, and take it gradually. A finished step
- * closing, or the thinking line giving way to a command, would otherwise shrink and regrow the
- * list, and the chat that follows its end would jump down and up with it.
- */
-function GrowOnly({ active, children }: { active: boolean; children: ReactNode }) {
-  const outer = useRef<HTMLDivElement>(null);
-  const inner = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const frame = outer.current;
-    const content = inner.current;
-    if (!active || !frame || !content || typeof ResizeObserver === "undefined") return;
-    let tallest = 0;
-    const hold = () => {
-      const measured = content.getBoundingClientRect().height;
-      if (measured <= tallest) return;
-      const hadHeight = tallest > 0;
-      tallest = measured;
-      frame.style.height = `${tallest}px`;
-      if (!hadHeight) {
-        frame.style.overflowY = "clip";
-        // Commit the initial height before arming the transition so the first paint never eases from 0.
-        void frame.offsetHeight;
-        frame.style.transition = "height 280ms cubic-bezier(.22,1,.36,1)";
-      }
-    };
-    hold();
-    const observer = new ResizeObserver(hold);
-    observer.observe(content);
-    return () => {
-      observer.disconnect();
-      frame.style.height = "";
-      frame.style.transition = "";
-      frame.style.overflowY = "";
-    };
-  }, [active]);
-  return (
-    <div ref={outer}>
-      <div ref={inner}>{children}</div>
     </div>
   );
 }
@@ -205,19 +169,20 @@ function GrowOnly({ active, children }: { active: boolean; children: ReactNode }
 function Header({
   work: { steps, timing, durationMs },
   live,
+  now,
   replying,
   open,
   finishedAt,
 }: {
   work: Work;
   live: boolean;
+  now: number;
   replying: boolean;
   open: boolean;
   finishedAt?: string;
 }) {
   const { t } = useLingui();
   const [seenAt] = useState(Date.now);
-  const now = useNow(live ? 1_000 : null);
   const toolCount = steps.reduce((total, step) => total + step.count, 0);
   const first = Date.parse(steps[0]?.startedAt ?? "");
   const started = live && !(first < seenAt) ? seenAt : first;
@@ -304,11 +269,13 @@ function KindDots({ steps }: { steps: readonly WorkStep[] }) {
 function Steps({
   work,
   live,
+  now,
   loadUsage,
   latestRun,
 }: {
   work: Work;
   live: boolean;
+  now: number;
   loadUsage?: LoadUsage;
   latestRun?: { threadId: string; runId: string };
 }) {
@@ -319,7 +286,6 @@ function Steps({
   const [all, setAll] = useState(false);
   const [shown, setShown] = useState<ReadonlySet<number>>(() => new Set());
   const [usage, setUsage] = useState<UsageState>({ status: "unloaded" });
-  const now = useNow(live ? 1_000 : null);
 
   const requestUsage = () => {
     if (!loadUsage || (usage.status !== "unloaded" && usage.status !== "failed")) return;
@@ -540,15 +506,34 @@ function StepRow({
 }
 
 const MAX_HIGHLIGHT_CHARS = 8_192;
+const MAX_SHELL_CACHE = 200;
+const shellTokenCache = new Map<string, ShellToken[]>();
 
 function ShellCommandText({ command }: { command: string }) {
-  const [highlight, setHighlight] = useState<{ command: string; tokens: ShellToken[] }>();
+  const [highlight, setHighlight] = useState<{ command: string; tokens: ShellToken[] } | undefined>(
+    () => {
+      const cached = shellTokenCache.get(command);
+      return cached ? { command, tokens: cached } : undefined;
+    },
+  );
   useEffect(() => {
     if (command.length > MAX_HIGHLIGHT_CHARS) return;
+    const cached = shellTokenCache.get(command);
+    if (cached) {
+      setHighlight({ command, tokens: cached });
+      return;
+    }
     let current = true;
     void import("./shell-tokens")
       .then(({ tokenizeShell }) => tokenizeShell(command))
       .then((tokens) => {
+        if (tokens) {
+          if (shellTokenCache.size >= MAX_SHELL_CACHE) {
+            const oldest = shellTokenCache.keys().next().value;
+            if (oldest !== undefined) shellTokenCache.delete(oldest);
+          }
+          shellTokenCache.set(command, tokens);
+        }
         if (current && tokens) setHighlight({ command, tokens });
       })
       .catch(() => {
@@ -720,11 +705,14 @@ function Row({
   );
 }
 
-/** The thinking behind the current step, following its newest line. */
+/** The thinking behind the current step, following its newest line unless the reader scrolled up. */
 function Thoughts({ text, shimmer = false }: { text: string; shimmer?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
+  const pinnedRef = useRef(true);
   useLayoutEffect(() => {
-    if (box.current && text) box.current.scrollTop = box.current.scrollHeight;
+    if (box.current && text && pinnedRef.current) {
+      box.current.scrollTop = box.current.scrollHeight;
+    }
   }, [text]);
   if (!text) return null;
   return (
@@ -734,6 +722,10 @@ function Thoughts({ text, shimmer = false }: { text: string; shimmer?: boolean }
         dir="auto"
         data-chat-part-body
         data-reasoning-shimmer={shimmer || undefined}
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        }}
         className="max-h-60 overflow-y-auto border-s-2 border-border ps-3 text-body-sm leading-relaxed text-muted-foreground data-[reasoning-shimmer]:[&_.rk-chat-markdown>:last-child]:text-shimmer"
       >
         <ChatReasoningMarkdown>{text}</ChatReasoningMarkdown>

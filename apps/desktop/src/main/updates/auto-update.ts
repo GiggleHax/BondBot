@@ -373,6 +373,10 @@ export class DesktopUpdateController {
     if (event.type === "failed") {
       const failure = classifyUpdaterFailure(event.error);
       this.lastCheckWasOffline = failure.kind === "offline";
+      if (event.error instanceof Error && event.error.name === "ServerUpdateAuthError") {
+        // Don't throttle the retry right after the user signs in.
+        this.lastCheck = 0;
+      }
       if (failure.kind === "signature" || failure.kind === "other")
         reportDesktopError(event.error, "desktop.update", { "update.failure": failure.kind });
     }

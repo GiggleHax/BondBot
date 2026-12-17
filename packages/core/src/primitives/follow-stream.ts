@@ -1,4 +1,5 @@
 import { isRetryableError, reconnectDelayMs, retryDelayMs } from "./retry-policy.js";
+import { errorCode } from "./user-error.js";
 
 /** Notified when any followed stream opens or closes, e.g. to show live connection health. */
 interface StreamLifecycleObserver {
@@ -32,6 +33,48 @@ function streamOpenRetryMs(error: unknown, consecutiveFailures: number): number 
   );
 }
 
+// The account subscription stays live while a Space is paused. Remember a
+// signal that races the refusal so a quick resume cannot strand a reader.
+let generation = 0;
+const waiting = new Set<() => void>();
+
+export function signalSpaceAvailabilityChange() {
+  generation++;
+  for (const wake of waiting) wake();
+}
+
+export function spaceAvailabilityGeneration() {
+  return generation;
+}
+
+export async function readWhenSpaceAvailable<T>(read: () => Promise<T>, signal: AbortSignal) {
+  for (;;) {
+    signal.throwIfAborted();
+    const seen = generation;
+    try {
+      return await read();
+    } catch (error) {
+      const resume = waitForSpaceChange(error, seen, signal);
+      if (!resume) throw error;
+      await resume;
+    }
+  }
+}
+
+export function waitForSpaceChange(error: unknown, seen: number, signal: AbortSignal) {
+  if (errorCode(error) !== "SPACE_PAUSED") return undefined;
+  return new Promise<void>((resolve) => {
+    if (seen !== generation || signal.aborted) return resolve();
+    const wake = () => {
+      waiting.delete(wake);
+      signal.removeEventListener("abort", wake);
+      resolve();
+    };
+    waiting.add(wake);
+    signal.addEventListener("abort", wake, { once: true });
+  });
+}
+
 /**
  * Follows a server stream until stopped: reconnects after it drops, backs off while it cannot
  * open, and gives up on a refusal, calling `onRefused`. Returns the stop function.
@@ -48,6 +91,7 @@ export function followStream<T>(
   void (async () => {
     while (active) {
       controller = new AbortController();
+      const seen = generation;
       let failure: unknown;
       let opened = false;
       try {
@@ -59,6 +103,11 @@ export function followStream<T>(
           onFrame(frame);
         }
       } catch (cause) {
+        const paused = waitForSpaceChange(cause, seen, controller.signal);
+        if (paused) {
+          await paused;
+          continue;
+        }
         failure = cause;
       } finally {
         if (opened) streamObserver?.streamClosed();

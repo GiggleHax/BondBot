@@ -51,24 +51,41 @@ export function remountShellForSpace(commit: () => boolean): void {
   const root = document.documentElement;
   activeTransitions += 1;
   root.classList.add(SWITCHING_CLASS);
-  const transition = document.startViewTransition(async () => {
-    let resolveReady = () => {};
-    const ready = new Promise<void>((resolve) => {
-      resolveReady = resolve;
-      window.setTimeout(resolve, READY_TIMEOUT_MS);
-    });
-    shellReady = resolveReady;
-    let remounted = false;
-    flushSync(() => {
-      remounted = remount();
-    });
-    if (remounted) await ready;
-    if (shellReady === resolveReady) shellReady = null;
-  });
   const release = () => {
-    activeTransitions -= 1;
+    activeTransitions = Math.max(0, activeTransitions - 1);
     if (activeTransitions === 0) root.classList.remove(SWITCHING_CLASS);
   };
+  let transition: ViewTransition;
+  try {
+    transition = document.startViewTransition(async () => {
+      let resolveReady = () => {};
+      let timeoutId: number | undefined;
+      const ready = new Promise<void>((resolve) => {
+        resolveReady = () => {
+          if (timeoutId !== undefined) {
+            (window.clearTimeout ?? globalThis.clearTimeout)(timeoutId);
+            timeoutId = undefined;
+          }
+          resolve();
+        };
+        timeoutId = window.setTimeout(resolveReady, READY_TIMEOUT_MS);
+      });
+      // Release any previous interrupted switch before replacing shellReady.
+      shellReady?.();
+      shellReady = resolveReady;
+      let remounted = false;
+      flushSync(() => {
+        remounted = remount();
+      });
+      if (remounted) await ready;
+      else resolveReady();
+      if (shellReady === resolveReady) shellReady = null;
+    });
+  } catch {
+    release();
+    remount();
+    return;
+  }
   // Skipped or interrupted transitions (a hidden tab) reject; release without an unhandled rejection.
   transition.ready.catch(() => {});
   void transition.finished.then(release, release);

@@ -1,3 +1,6 @@
+export { useAppConnectAccount, useOAuthClientSignIn } from "./app-connect-account.js";
+export { usePageRoutineConfirmation } from "./page-routine-action.js";
+
 import type { ListSearchOptions } from "@rakazo/core";
 import { listSearch } from "@rakazo/core";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -104,15 +107,15 @@ export function useTypedText(text: string, enabled: boolean): string {
   const [shown, setShown] = useState(() => (animate ? 0 : text.length));
   const textRef = useRef(text);
   textRef.current = text;
+  const lastTickRef = useRef(Number.NEGATIVE_INFINITY);
   const length = text.length;
   const visibleCount = Math.min(shown, length);
   const typing = animate && visibleCount < length;
   useEffect(() => {
     if (!typing) return;
-    let last = Number.NEGATIVE_INFINITY;
     let frame = requestAnimationFrame(function step(now) {
-      if (now - last >= TYPING_STEP_MS) {
-        last = now;
+      if (now - lastTickRef.current >= TYPING_STEP_MS) {
+        lastTickRef.current = now;
         const current = textRef.current;
         setShown((count) => nextTypedCount(current, Math.min(count, current.length)));
       }

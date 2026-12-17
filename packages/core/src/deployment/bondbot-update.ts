@@ -11,8 +11,8 @@ export const RAKAZO_GITHUB_OWNER = "elie222";
 export const RAKAZO_GITHUB_REPO = "rakazo";
 export const RAKAZO_GITHUB_BRANCH = "main";
 export const RAKAZO_REPO_URL = `https://github.com/${RAKAZO_GITHUB_OWNER}/${RAKAZO_GITHUB_REPO}`;
-export const RAKAZO_BASE_COMMIT = "c7d372a1eecb8a2ae468d109695ff21eb3648fab";
-export const RAKAZO_BASE_VERSION = "0.24.0";
+export const RAKAZO_BASE_COMMIT = "5983b009d17b377a0b4979a10c5472637abb0740";
+export const RAKAZO_BASE_VERSION = "0.32.0";
 /** Upstream moves fast, so only a few weeks of unmerged work is worth telling the admin about. */
 export const RAKAZO_SIGNIFICANT_AHEAD_COMMITS = 1000;
 
@@ -46,22 +46,30 @@ export function parseBondbotVersionFile(source: string): string | null {
   return normalizeSemverTag(match?.[1]);
 }
 
-/** Compare two semantic versions (`major.minor.patch`); returns -1, 0, or 1. */
+/** Compare two semantic versions (`major.minor.patch[-pre]`); returns -1, 0, or 1. */
 export function compareBondbotSemver(left: string, right: string): number {
   const a = parseSemverTuple(left);
   const b = parseSemverTuple(right);
   if (!a || !b) return left.localeCompare(right);
   for (let i = 0; i < 3; i += 1) {
-    if (a[i]! > b[i]!) return 1;
-    if (a[i]! < b[i]!) return -1;
+    if (a.nums[i]! > b.nums[i]!) return 1;
+    if (a.nums[i]! < b.nums[i]!) return -1;
   }
-  return 0;
+  if (!a.pre && !b.pre) return 0;
+  if (!a.pre) return 1;
+  if (!b.pre) return -1;
+  return a.pre.localeCompare(b.pre);
 }
 
-function parseSemverTuple(raw: string): [number, number, number] | null {
+function parseSemverTuple(
+  raw: string,
+): { nums: [number, number, number]; pre: string | null } | null {
   const match = SEMVER_PARTS.exec(raw.trim());
   if (!match) return null;
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
+  return {
+    nums: [Number(match[1]), Number(match[2]), Number(match[3])],
+    pre: match[4] ?? null,
+  };
 }
 
 /** Determine whether remote versions on GitHub are newer than the currently running build. */

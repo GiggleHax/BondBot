@@ -1,13 +1,33 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { BotAvatarSet, ComputerMode, Space, ThinkingLevel } from "@rakazo/contracts";
-import { BOT_AVATAR_SET_LIST, BOT_COLORS, BOT_NAME_MAX_LENGTH } from "@rakazo/contracts";
-import type { NewBotLook } from "@rakazo/core";
+import type {
+  BotAvatarSet,
+  ComputerMode,
+  ComputerStorageOverview,
+  Space,
+  ThinkingLevel,
+} from "@rakazo/contracts";
+import {
+  BOT_AVATAR_SET_LIST,
+  BOT_COLORS,
+  BOT_NAME_MAX_LENGTH,
+  COMPUTER_DISK_BYTES_PER_GIB,
+  COMPUTER_DISK_DEFAULT_GB,
+  COMPUTER_DISK_MAX_GB,
+  COMPUTER_DISK_MIN_GB,
+  formatStorageBytes,
+  isIllustratedSet,
+  parseWardrobe,
+  wardrobeValue,
+} from "@rakazo/contracts";
+import type { ExistingBotLook, NewBotLook } from "@rakazo/core";
 import {
   botModelState,
   chooseSpaceId,
+  existingBotsForSpace,
   newBotLook,
   newBotLookInput,
   newBotPreviewIdentity,
+  reseedBotLook,
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
@@ -24,20 +44,25 @@ import {
   FieldLabel,
   Input,
   OptionSelect,
+  Slider,
   Switch,
 } from "@rakazo/ui-web";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Notice } from "../../../components/Notice";
 import type { NewBotVpnChoice } from "../../../components/vpn/CreateBotVpnField";
 import { CreateBotVpnField } from "../../../components/vpn/CreateBotVpnField";
 import { primeBotCreateAudio } from "../../../lib/fx/bot-create-sounds";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import type { RpcClient } from "../../../lib/query/rpc";
+import { rpc, rpcForSpace } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
 import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import { ChatModelPicker } from "../chat/chat-model-picker";
+import { StoragePieChart } from "../computers/computer-storage-visuals";
 import type { ComputerVpnController } from "../use-computer-vpn";
+import { AvatarDownloadMenu } from "./avatar-download-menu";
 
 const CREATE_BOT_MAX_QUANTITY = 4;
 const QUANTITIES = [1, 2, 3, 4] as const;
@@ -55,6 +80,8 @@ export interface CreateBotDialogInput {
   spaceId?: string;
   /** Set to "dedicated" for Own computer or "team" for shared computer. */
   computerMode?: ComputerMode;
+  /** Requested storage allowance in GiB when creating a computer (1-15 GiB). */
+  diskLimitGb?: number;
   /** Optional model override; omitted when following the Space default. */
   modelProvider?: string;
   modelId?: string;
@@ -103,11 +130,11 @@ function autoBotName(base: string, index: number): string {
   return head ? `${head}${suffix}` : `${index + 1}`;
 }
 
-function makeInitialRows(): BotDraftRow[] {
+function makeInitialRows(existingBots: readonly ExistingBotLook[]): BotDraftRow[] {
   const rows: BotDraftRow[] = [];
   const usedColors = new Set<string>();
   for (let i = 0; i < CREATE_BOT_MAX_QUANTITY; i += 1) {
-    const base = newBotLook();
+    const base = i === 0 ? newBotLook(existingBots) : newBotLook();
     const color = i === 0 ? base.color : pickDistinctColor(usedColors);
     usedColors.add(color.toLowerCase());
     rows.push({
@@ -123,6 +150,7 @@ function makeInitialRows(): BotDraftRow[] {
 /** Mounted only while open; the parent unmounts it from `onCancel` or after `onCreate`. */
 export function CreateBotDialog({
   avatarSet: accountSet,
+  bots = [],
   spaces = [],
   currentSpaceId = null,
   vpn,
@@ -131,6 +159,7 @@ export function CreateBotDialog({
 }: {
   /** The account's set: the new bot takes it unless another is picked here. */
   avatarSet: BotAvatarSet;
+  bots?: readonly ExistingBotLook[];
   spaces?: readonly Space[];
   currentSpaceId?: string | null;
   vpn?: ComputerVpnController;
@@ -151,11 +180,45 @@ export function CreateBotDialog({
     if (spaces.length === 0) return;
     setSpaceId((current) => chooseSpaceId(current, spaces, currentSpaceId));
   }, [spaces, currentSpaceId]);
+  const targetBots = existingBotsForSpace(
+    spaceId,
+    spaces,
+    !spaceId || spaceId === currentSpaceId ? bots : undefined,
+  );
   const [quantity, setQuantity] = useState<(typeof QUANTITIES)[number]>(1);
-  const [rows, setRows] = useState<BotDraftRow[]>(makeInitialRows);
+  const [rows, setRows] = useState<BotDraftRow[]>(() => makeInitialRows(targetBots));
+  const userPickedLook = useRef(false);
+  const lookSpace = useRef(spaceId);
+  const hadBots = useRef(targetBots.length > 0);
+  useEffect(() => {
+    if (userPickedLook.current) return;
+    const spaceChanged = spaceId !== lookSpace.current;
+    const botsArrived = !hadBots.current && targetBots.length > 0;
+    if (!spaceChanged && !botsArrived) return;
+    lookSpace.current = spaceId;
+    hadBots.current = targetBots.length > 0;
+    setRows((current) => {
+      const first = current[0];
+      if (!first || first.created) return current;
+      const reseeded = reseedBotLook(first.look, targetBots);
+      const used = new Set<string>([reseeded.color.toLowerCase()]);
+      return current.map((row, index) => {
+        if (index === 0) return { ...row, look: reseeded };
+        const currentColor = row.look.color.toLowerCase();
+        if (!row.created && used.has(currentColor)) {
+          const replacement = pickDistinctColor(used);
+          used.add(replacement.toLowerCase());
+          return { ...row, look: { ...row.look, color: replacement } };
+        }
+        used.add(currentColor);
+        return row;
+      });
+    });
+  }, [spaceId, targetBots]);
   const [pickedSet, setPickedSet] = useState<BotAvatarSet>();
   const avatarSet = pickedSet ?? accountSet;
   const [ownComputer, setOwnComputer] = useState(false);
+  const [diskLimitGb, setDiskLimitGb] = useState(COMPUTER_DISK_DEFAULT_GB);
   const [vpnAutoOwnComputer, setVpnAutoOwnComputer] = useState(false);
   const [vpnChoice, setVpnChoice] = useState<NewBotVpnChoice>({ profile: null, locked: false });
   const [modelOverride, setModelOverride] = useState<ModelOverride>({});
@@ -183,9 +246,27 @@ export function CreateBotDialog({
     .map((row, index) => ({ row, index }))
     .filter(({ row }) => !row.created);
 
+  const [storageOverview, setStorageOverview] = useState<ComputerStorageOverview | null>(null);
+  const effectiveOwnComputer = ownComputer || Boolean(vpnChoice.profile);
+  const teamAlreadyExists =
+    !effectiveOwnComputer && storageOverview?.teamComputerLimitBytes != null;
+  const newComputerCount = effectiveOwnComputer ? pendingRows.length : teamAlreadyExists ? 0 : 1;
+  const requestedNewBytes = newComputerCount * diskLimitGb * COMPUTER_DISK_BYTES_PER_GIB;
+  const driveFreeBytes = storageOverview?.driveFreeBytes ?? null;
+  const exceedsDrive =
+    newComputerCount > 0 && driveFreeBytes !== null && requestedNewBytes > driveFreeBytes;
+  const overcommitted =
+    !exceedsDrive &&
+    newComputerCount > 0 &&
+    driveFreeBytes !== null &&
+    storageOverview !== null &&
+    storageOverview.allocatedBytes + requestedNewBytes >
+      driveFreeBytes + storageOverview.botsUsedBytes;
+
   const canSubmit =
     !submitting &&
     !botsLocked &&
+    !exceedsDrive &&
     pendingRows.length > 0 &&
     (quantity === 1
       ? baseName.trim().length > 0
@@ -213,6 +294,7 @@ export function CreateBotDialog({
   }
 
   function handlePrimaryColorChange(color: string) {
+    userPickedLook.current = true;
     setRows((current) => {
       const next = current.map((row, index) =>
         index === 0 && !row.created ? { ...row, look: { ...row.look, color } } : row,
@@ -234,6 +316,7 @@ export function CreateBotDialog({
   }
 
   function handleRowColorCycle(index: number) {
+    if (index === 0) userPickedLook.current = true;
     setRows((current) =>
       current.map((row, idx) =>
         idx === index && !row.created
@@ -275,6 +358,7 @@ export function CreateBotDialog({
         ...(avatarSet === accountSet ? {} : { chosenAvatarSet: avatarSet }),
         ...(spaceId && spaceId !== currentSpaceId ? { spaceId } : {}),
         computerMode,
+        ...(newComputerCount > 0 ? { diskLimitGb } : {}),
         ...(modelOverride.modelProvider && modelOverride.modelId
           ? {
               modelProvider: modelOverride.modelProvider,
@@ -313,7 +397,15 @@ export function CreateBotDialog({
         icon: (
           <span className="inline-flex size-4.5 shrink-0 items-center justify-center overflow-hidden [&_svg]:size-full">
             <BotAvatar
-              color={primaryRow.look.color}
+              color={
+                isIllustratedSet(set.id) && !parseWardrobe(primaryRow.look.color)
+                  ? wardrobeValue(primaryRow.look.color, {
+                      prop: "mail",
+                      hat: "none",
+                      outfit: "pilot",
+                    })
+                  : primaryRow.look.color
+              }
               avatarSet={set.id}
               identity={newBotPreviewIdentity(set.id, primaryRow.look)}
               activity="idle"
@@ -336,7 +428,7 @@ export function CreateBotDialog({
         showCloseButton={false}
         aria-describedby={undefined}
         initialFocus={nameRef}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-md"
         data-testid="create-bot-dialog"
       >
         <form
@@ -351,15 +443,16 @@ export function CreateBotDialog({
               <Trans>New bot</Trans>
             </DialogTitle>
           </DialogHeader>
-
           <div className="flex flex-wrap items-center justify-center gap-3 py-1">
             {quantity === 1 ? (
-              <BotAvatar
-                color={primaryRow.look.color}
-                identity={primaryIdentity}
-                size={84}
-                avatarSet={avatarSet}
-              />
+              <AvatarDownloadMenu name={baseName}>
+                <BotAvatar
+                  color={primaryRow.look.color}
+                  identity={primaryIdentity}
+                  size={84}
+                  avatarSet={avatarSet}
+                />
+              </AvatarDownloadMenu>
             ) : (
               activeRows.map((row, index) => (
                 <button
@@ -494,7 +587,6 @@ export function CreateBotDialog({
               {error}
             </p>
           ) : null}
-
           <div className="min-w-0 space-y-3">
             <Field>
               <FieldLabel htmlFor="create-bot-style-select">
@@ -543,6 +635,12 @@ export function CreateBotDialog({
 
           <div className="min-w-0 space-y-3 border-t border-border/60 pt-3">
             {hasQueryClient ? (
+              <CreateBotStorageOverviewSync
+                spaceId={spaceId ?? currentSpaceId}
+                onLoaded={setStorageOverview}
+              />
+            ) : null}
+            {hasQueryClient ? (
               <CreateBotModelFields disabled={submitting} onChange={setModelOverride} />
             ) : null}
 
@@ -569,11 +667,117 @@ export function CreateBotDialog({
               ) : null}
             </div>
 
+            <div className="space-y-2.5 rounded-xl border border-border/60 p-3">
+              <div className="flex items-center justify-between gap-2 text-body">
+                <span className="font-medium text-foreground">
+                  {teamAlreadyExists ? (
+                    <Trans>Shared team storage</Trans>
+                  ) : newComputerCount > 1 ? (
+                    <Trans>Space per bot</Trans>
+                  ) : (
+                    <Trans>Computer space</Trans>
+                  )}
+                </span>
+                <span className="font-medium tabular-nums text-foreground">
+                  {teamAlreadyExists && storageOverview?.teamComputerLimitBytes != null ? (
+                    storageOverview.teamComputerUsedBytes !== null ? (
+                      <Trans>
+                        {formatStorageBytes(storageOverview.teamComputerUsedBytes)} /{" "}
+                        {formatStorageBytes(storageOverview.teamComputerLimitBytes)}
+                      </Trans>
+                    ) : (
+                      formatStorageBytes(storageOverview.teamComputerLimitBytes)
+                    )
+                  ) : newComputerCount > 1 ? (
+                    <Trans>
+                      {diskLimitGb} GB each ({newComputerCount * diskLimitGb} GB total)
+                    </Trans>
+                  ) : (
+                    `${diskLimitGb} GB`
+                  )}
+                </span>
+              </div>
+
+              {!teamAlreadyExists ? (
+                <div className="space-y-1">
+                  <Slider
+                    aria-label={t`Computer space`}
+                    data-testid="create-bot-storage-slider"
+                    min={storageOverview?.minGb ?? COMPUTER_DISK_MIN_GB}
+                    max={storageOverview?.maxGb ?? COMPUTER_DISK_MAX_GB}
+                    step={1}
+                    value={diskLimitGb}
+                    disabled={submitting}
+                    onValueChange={(next) => {
+                      const value = Array.isArray(next) ? next[0] : next;
+                      if (typeof value === "number") setDiskLimitGb(value);
+                    }}
+                  />
+                  <div className="flex justify-between text-caption text-muted-foreground tabular-nums">
+                    <span>{storageOverview?.minGb ?? COMPUTER_DISK_MIN_GB} GB</span>
+                    <span>
+                      <Trans>{COMPUTER_DISK_DEFAULT_GB} GB default</Trans>
+                    </span>
+                    <span>{storageOverview?.maxGb ?? COMPUTER_DISK_MAX_GB} GB</span>
+                  </div>
+                </div>
+              ) : null}
+
+              <StoragePieChart
+                driveTotalBytes={storageOverview?.driveTotalBytes ?? null}
+                driveFreeBytes={driveFreeBytes}
+                driveUsedBytes={storageOverview?.driveUsedBytes ?? null}
+                otherBotsBytes={
+                  teamAlreadyExists
+                    ? Math.max(
+                        0,
+                        (storageOverview?.botsUsedBytes ?? 0) -
+                          (storageOverview?.teamComputerUsedBytes ?? 0),
+                      )
+                    : (storageOverview?.botsUsedBytes ?? 0)
+                }
+                selectedBytes={
+                  teamAlreadyExists
+                    ? (storageOverview?.teamComputerUsedBytes ?? 0)
+                    : requestedNewBytes
+                }
+                selectedExistingBytes={
+                  teamAlreadyExists ? (storageOverview?.teamComputerUsedBytes ?? 0) : 0
+                }
+                selectedLabel={
+                  teamAlreadyExists
+                    ? t`Team computer`
+                    : newComputerCount > 1
+                      ? t`These ${newComputerCount} bots`
+                      : t`This new bot`
+                }
+                selectedColor={primaryRow.look.color}
+                overBudget={exceedsDrive}
+              />
+
+              {exceedsDrive && driveFreeBytes !== null ? (
+                <Notice tone="error">
+                  <Trans>
+                    Not enough free drive space. Only {formatStorageBytes(driveFreeBytes)} is free,
+                    so {formatStorageBytes(requestedNewBytes)} cannot fit. Lower space or create
+                    fewer bots.
+                  </Trans>
+                </Notice>
+              ) : overcommitted && driveFreeBytes !== null && storageOverview ? (
+                <Notice tone="warning">
+                  <Trans>
+                    Promised bot space (
+                    {formatStorageBytes(storageOverview.allocatedBytes + requestedNewBytes)}) is
+                    more than the {formatStorageBytes(driveFreeBytes)} free on your drive.
+                  </Trans>
+                </Notice>
+              ) : null}
+            </div>
+
             {vpn ? (
               <CreateBotVpnField vpn={vpn} value={vpnChoice} onChange={handleVpnChange} />
             ) : null}
           </div>
-
           <DialogFooter>
             <Button type="button" variant="outline" disabled={submitting} onClick={onCancel}>
               <Trans>Cancel</Trans>
@@ -679,4 +883,27 @@ function CreateBotModelFields({
       ) : null}
     </div>
   );
+}
+
+function CreateBotStorageOverviewSync({
+  spaceId,
+  onLoaded,
+}: {
+  spaceId: string | null;
+  onLoaded: (overview: ComputerStorageOverview | null) => void;
+}) {
+  const query = useQuery<ComputerStorageOverview | null>({
+    queryKey: ["computer", "storageOverview", spaceId ?? "current"],
+    queryFn: async () => {
+      const targetRpc = spaceId ? rpcForSpace(spaceId) : rpc;
+      return (await targetRpc.computer?.storageOverview?.()) ?? null;
+    },
+    staleTime: 10_000,
+  });
+
+  useEffect(() => {
+    onLoaded(query.data ?? null);
+  }, [query.data, onLoaded]);
+
+  return null;
 }

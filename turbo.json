@@ -4,7 +4,15 @@
   "globalDependencies": ["scripts/build-server.mjs", "tsconfig.base.json"],
   "tasks": {
     "generate": {
-      "cache": false
+      "inputs": [
+        "prisma/schema.prisma",
+        "prisma.config.*",
+        "src/**",
+        "!src/generated/**",
+        "!src/tokens.css",
+        "package.json"
+      ],
+      "outputs": ["src/generated/**", "src/tokens.css"]
     },
     "build": {
       "dependsOn": ["^build", "^generate"],
@@ -15,7 +23,8 @@
         "GIT_SHA",
         "PUBLIC_CRISP_WEBSITE_ID",
         "PUBLIC_POSTHOG_HOST",
-        "PUBLIC_POSTHOG_KEY"
+        "PUBLIC_POSTHOG_KEY",
+        "RAKAZO_DESKTOP_PUSH"
       ],
       "outputs": ["dist/**", "src/generated/**"]
     },

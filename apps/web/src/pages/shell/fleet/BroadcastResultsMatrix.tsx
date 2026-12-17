@@ -192,7 +192,7 @@ export function BroadcastResultsMatrix({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="broadcast-results-matrix"
-        className="flex max-h-[88vh] flex-col overflow-hidden sm:max-w-5xl"
+        className="flex max-h-[88dvh] flex-col overflow-hidden sm:max-w-5xl"
       >
         <DialogHeader>
           <div className="flex flex-wrap items-center justify-between gap-2 pe-6">

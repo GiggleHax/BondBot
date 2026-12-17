@@ -31,7 +31,11 @@ function setup(statusAfterRace: string) {
   } as unknown as VoiceNoteDeps;
   const notes = { process: vi.fn() } as unknown as ReturnType<typeof createVoiceNotes>;
   const app = new Hono();
-  mountVoiceNoteRoutes(app, deps, notes, async () => actor);
+  mountVoiceNoteRoutes(app, deps, notes, async () => actor, {
+    webOrigin: "https://app.example.test",
+    apiUrl: "https://api.example.test",
+    authUrl: "https://api.example.test",
+  });
   return { app, updateMany, notes, publishSpaceChange };
 }
 
@@ -46,4 +50,25 @@ it("does not queue or process a note again when another complete already claimed
   });
   expect(notes.process).not.toHaveBeenCalled();
   expect(publishSpaceChange).not.toHaveBeenCalled();
+});
+
+it("rejects cross-site cookie requests to voice-note routes with 403", async () => {
+  const { app } = setup("transcribing");
+  const postRes = await app.request("/api/voice-notes/client-0001/complete", {
+    method: "POST",
+    headers: {
+      cookie: "session=abc",
+      origin: "https://evil.example.test",
+    },
+  });
+  expect(postRes.status).toBe(403);
+
+  const getRes = await app.request("/api/voice-notes", {
+    method: "GET",
+    headers: {
+      cookie: "session=abc",
+      "sec-fetch-site": "cross-site",
+    },
+  });
+  expect(getRes.status).toBe(403);
 });

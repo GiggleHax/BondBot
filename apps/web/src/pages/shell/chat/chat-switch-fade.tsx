@@ -40,7 +40,7 @@ function leaveChat(chat: HTMLElement, column: HTMLElement): HTMLElement {
   ghost.removeAttribute("data-testid");
   ghost.setAttribute("aria-hidden", "true");
   ghost.inert = true;
-  ghost.dataset.motionGhost = "";
+  ghost.dataset.motionGhost = "chat";
   Object.assign(ghost.style, {
     position: "absolute",
     display: "block",
@@ -53,8 +53,10 @@ function leaveChat(chat: HTMLElement, column: HTMLElement): HTMLElement {
     pointerEvents: "none",
   });
   for (const row of chat.children) {
+    if (!(row instanceof HTMLElement)) continue;
     const rect = row.getBoundingClientRect();
-    if (!(row instanceof HTMLElement) || rect.bottom < view.top || rect.top > view.bottom) continue;
+    if (rect.top > view.bottom) break;
+    if (rect.bottom < view.top) continue;
     const copy = lifelessCopy(row);
     Object.assign(copy.style, {
       left: `${rect.left - view.left}px`,
@@ -64,7 +66,8 @@ function leaveChat(chat: HTMLElement, column: HTMLElement): HTMLElement {
     });
     ghost.append(copy);
   }
-  column.querySelector(":scope > [data-motion-ghost]")?.remove();
+  for (const stale of column.querySelectorAll(':scope > [data-motion-ghost="chat"]'))
+    stale.remove();
   column.append(ghost);
   return dismissGhost(ghost, [{ opacity: 1 }, { opacity: 0 }], 130);
 }
