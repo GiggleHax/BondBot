@@ -11,8 +11,8 @@ export const RAKAZO_GITHUB_OWNER = "elie222";
 export const RAKAZO_GITHUB_REPO = "rakazo";
 export const RAKAZO_GITHUB_BRANCH = "main";
 export const RAKAZO_REPO_URL = `https://github.com/${RAKAZO_GITHUB_OWNER}/${RAKAZO_GITHUB_REPO}`;
-export const RAKAZO_BASE_COMMIT = "c7d372a1eecb8a2ae468d109695ff21eb3648fab";
-export const RAKAZO_BASE_VERSION = "0.24.0";
+export const RAKAZO_BASE_COMMIT = "5983b009d17b377a0b4979a10c5472637abb0740";
+export const RAKAZO_BASE_VERSION = "0.32.0";
 /** Upstream moves fast, so only a few weeks of unmerged work is worth telling the admin about. */
 export const RAKAZO_SIGNIFICANT_AHEAD_COMMITS = 1000;
 

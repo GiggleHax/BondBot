@@ -113,8 +113,11 @@ export function ShellChatArea({
   setFindOpen,
   findInputRef,
   focusComposer,
-  call,
-  openCall,
+  onCallBack,
+  voiceCall,
+  voiceReady,
+  phoneCallsEnabled,
+  dictationTranscribe,
   toggleMultiview,
   screenDockActive,
   showNewBotPrompt,
@@ -179,8 +182,11 @@ export function ShellChatArea({
   setFindOpen: (open: boolean) => void;
   findInputRef: ComponentProps<typeof ChatColumn>["findInputRef"];
   focusComposer: () => void;
-  call: ReturnType<typeof useBotCall>["call"];
-  openCall: ReturnType<typeof useBotCall>["openCall"];
+  onCallBack: ReturnType<typeof useBotCall>["onCallBack"];
+  voiceCall: ReturnType<typeof useBotCall>["voiceCall"];
+  voiceReady: boolean;
+  phoneCallsEnabled: boolean;
+  dictationTranscribe: boolean;
   toggleMultiview: () => void;
   multiview: MultiviewTiles;
   screenDockActive: boolean;
@@ -272,14 +278,9 @@ export function ShellChatArea({
                 active={active}
                 activeGroup={activeGroup}
                 activeSnapshot={activeSnapshot}
-                phoneCallsEnabled={false}
-                meetingsEnabled={Boolean(bootstrapMe?.meetingsEnabled)}
-                voiceReady={false}
-                inCall={Boolean(active) && call?.botId === active?.id}
                 panelOpen={chatPanelOpen}
                 onOpenNavigation={() => setMobileSidebarOpen(true)}
                 onTogglePanel={toggleChatPanel}
-                onCall={openCall}
                 vpn={vpn}
                 screenDocked={screenDockActive}
                 onToggleScreenDock={
@@ -332,8 +333,9 @@ export function ShellChatArea({
               onBotSaved={(updated) =>
                 setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot)))
               }
-              phoneCallsEnabled={false}
-              dictationTranscribe={false}
+              phoneCallsEnabled={phoneCallsEnabled}
+              voiceCall={voiceCall}
+              dictationTranscribe={dictationTranscribe}
               artifactTarget={view.artifactTarget}
               mentionTargets={composerMentionTargets}
               agentSkills={agentSkills}
@@ -371,7 +373,7 @@ export function ShellChatArea({
                 loadingOlder={loadingOlder}
                 userBubble={userBubble}
                 botBubble={botBubble}
-                onCallBack={undefined}
+                onCallBack={onCallBack}
                 onLoadOlder={loadOlder}
                 onOpenBot={openBot}
                 onAnswer={composer.answerMessage}
@@ -385,7 +387,7 @@ export function ShellChatArea({
                 onRefresh={refreshActiveThread}
                 onBotChanged={refreshBots}
                 onAddRoutine={addSkillRoutine}
-                voiceReady={false}
+                voiceReady={voiceReady}
                 speakingMessageId={speakingMessageId}
                 callHoldsSpeaker={callHoldsSpeaker}
                 onSpeak={speakMessage}

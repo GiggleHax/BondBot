@@ -40,6 +40,21 @@ const processes: string[] = JSON.parse(
 // stay isolated too. Database runs give every file its own database, so they never share.
 const mutatesSharedState =
   /vi\.(mock|doMock|resetModules)\(|globalThis\.\w+ *=[^=]|(globalThis|global|window)\[[^\]]+\] *=[^=]|process\.env(\.\w+|\[[^\]]+\]) *=[^=]|delete process\.env|defineProperty\((globalThis|global|window|document|navigator|process)|process\.chdir|@vitest-environment|\.prototype\.\w+ *=[^=]|stubEnv\(\s*["'`](RAKAZO_LOCAL_|RAKAZO_OPENAI_COMPATIBLE|PI_)|@hono\/node-server/;
+// Opt-in database, canary, live-E2E, and backup suites skip every test unless their env flag is
+// set. Excluding them up front avoids transforming and importing 250+ heavy suites during offline
+// unit runs.
+const skippedSuites = [
+  ...(process.env.VERIFY_DATABASE === "1" || process.env.COPY_TEST_DATABASE === "1"
+    ? []
+    : [
+        "**/*.postgres.test.*",
+        "packages/testkit/src/product/{journeys,authorization,attachments,voice,search,executor-lifecycle,connections,bot-secrets}.test.ts",
+      ]),
+  ...(process.env.VERIFY_PROVIDERS ? [] : ["**/*.canary.test.*"]),
+  ...(process.env.RUN_COMPUTER_E2E === "1" ? [] : ["**/*.e2e.test.*"]),
+  ...(process.env.VERIFY_COMPOSE_BACKUP === "1" ? [] : ["**/*.backup.test.*"]),
+];
+
 type IsolationCacheEntry = { mtimeMs: number; size: number; isolated: boolean };
 type IsolationCache = { pattern: string; entries: Record<string, IsolationCacheEntry> };
 
@@ -85,7 +100,7 @@ function classifyIsolatedFiles(files: string[]): string[] {
 }
 
 const isolated = classifyIsolatedFiles(
-  include.flatMap((pattern) => globSync(pattern, { cwd: root })),
+  include.flatMap((pattern) => globSync(pattern, { cwd: root, exclude: skippedSuites })),
 );
 
 export default defineConfig({
@@ -100,6 +115,12 @@ export default defineConfig({
         replacement: createRequire(import.meta.url).resolve("@lingui/core", {
           paths: [path.join(root, "packages/testkit")],
         }),
+      },
+      {
+        // Importing Electron under Node can download its binary in every worker.
+        // Tests that exercise native APIs supply their own vi.mock("electron").
+        find: /^electron$/,
+        replacement: path.join(root, "apps/desktop/src/electron-test-stub.ts"),
       },
       {
         // The published dist keeps JSX inside .js files, which vite cannot parse;
@@ -173,7 +194,12 @@ export default defineConfig({
       { extends: true, test: { name: "isolated", include: isolated } },
       {
         extends: true,
-        test: { name: "shared", include, exclude: [...processes, ...isolated], isolate: false },
+        test: {
+          name: "shared",
+          include,
+          exclude: [...processes, ...isolated, ...skippedSuites],
+          isolate: false,
+        },
       },
     ],
   },

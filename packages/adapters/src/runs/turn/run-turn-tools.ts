@@ -3,7 +3,7 @@ import { getLogger } from "@rakazo/logging";
 import { isToolPauseResult } from "../../approvals/approval-effect.js";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
 import { clearRoutineBackoff } from "../../routines/routine-backoff.js";
-import { connectorStepNames } from "../../runtime/pi/tools/pi-runtime-tools.js";
+import { connectorStepNames } from "../../runtime/pi/tools/tool-activity.js";
 import { loopGuardNudgePrompt } from "../assembly/continuation.prompt.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { publishMessage, redactBlocks } from "../assembly/run-messages.js";
@@ -125,14 +125,17 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
       ? await userComputerShellStepLabel(ctx, event.args)
       : undefined;
   if (newTool) showToolStep(ctx, event, stepLabel);
-  // Text before ask_user stays pending: the run pauses next, and the question needs it.
+  // Text before ask_user stays pending: the run pauses next, and the question needs it. So does
+  // text before a group handoff, which the handoff posts (see handoff_to_bot).
   const heldNote =
-    event.name === "message_user" || event.name === "ask_user"
+    event.name === "message_user" ||
+    event.name === "ask_user" ||
+    (event.name === "handoff_to_bot" && thread.groupId)
       ? undefined
       : await publishMidTurnNarration(ctx, { timelineStep: newTool });
   // A step without a note of its own replaces the earlier one in the live view, so its status
   // lines show again.
-  if (typeof heldNote !== "string") reply.narrationStatusShowing = false;
+  if (typeof heldNote !== "string") reply.narrationStatus = undefined;
   reply.assistantTurnText = "";
   reply.textSinceLastStep = "";
   reply.assistantTurnBreakPending = true;

@@ -660,6 +660,7 @@ export default function Computer() {
           <ComputerReleaseActions
             takeoverRequested={computer?.takeoverRequested ?? false}
             onRelease={releaseComputer}
+            disabled={releasing}
           />
         ) : (
           <NativeActionButton
@@ -810,6 +811,7 @@ export default function Computer() {
                   <ComputerReleaseActions
                     takeoverRequested={computer?.takeoverRequested ?? false}
                     onRelease={releaseComputer}
+                    disabled={releasing}
                   />
                 ) : (
                   <NativeActionButton
@@ -902,9 +904,11 @@ export default function Computer() {
 function ComputerReleaseActions({
   takeoverRequested,
   onRelease,
+  disabled,
 }: {
   takeoverRequested: boolean;
   onRelease: (reason?: ComputerReleaseReason) => Promise<void>;
+  disabled: boolean;
 }) {
   const { t } = useLingui();
   const actions: Array<{ label: string; reason?: ComputerReleaseReason; primary?: boolean }> =
@@ -922,6 +926,7 @@ function ComputerReleaseActions({
           label={action.label}
           prominence={action.primary ? "primary" : "secondary"}
           fill={false}
+          disabled={disabled}
           style={{ alignSelf: "center" }}
           onPress={() => void onRelease(action.reason)}
         />

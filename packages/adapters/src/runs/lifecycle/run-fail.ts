@@ -2,6 +2,7 @@ import {
   ModelAccountError,
   ModelOutputError,
   SandboxAllowanceUsedError,
+  SandboxDiskTooLargeError,
   SandboxProviderAccountError,
   SandboxRateLimitError,
   TransientModelError,
@@ -289,7 +290,9 @@ export async function failRun(
       (error instanceof TransientModelError ||
         error instanceof ModelAccountError ||
         error instanceof ModelOutputError)) ||
-      error instanceof SandboxAllowanceUsedError)
+      error instanceof SandboxAllowanceUsedError ||
+      error instanceof SandboxDiskTooLargeError ||
+      computerNeedsRecovery(error))
   ) {
     await pauseRoutineAfterRepeatedFailures(deps, {
       routineId: run.routineId,

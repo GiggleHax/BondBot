@@ -16,13 +16,15 @@ import {
   COMPUTER_DISK_MIN_GB,
   formatStorageBytes,
 } from "@rakazo/contracts";
-import type { NewBotLook } from "@rakazo/core";
+import type { ExistingBotLook, NewBotLook } from "@rakazo/core";
 import {
   botModelState,
   chooseSpaceId,
+  existingBotsForSpace,
   newBotLook,
   newBotLookInput,
   newBotPreviewIdentity,
+  reseedBotLook,
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
@@ -57,6 +59,7 @@ import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import { ChatModelPicker } from "../chat/chat-model-picker";
 import { StoragePieChart } from "../computers/computer-storage-visuals";
 import type { ComputerVpnController } from "../use-computer-vpn";
+import { AvatarDownloadMenu } from "./avatar-download-menu";
 
 const CREATE_BOT_MAX_QUANTITY = 4;
 const QUANTITIES = [1, 2, 3, 4] as const;
@@ -124,11 +127,11 @@ function autoBotName(base: string, index: number): string {
   return head ? `${head}${suffix}` : `${index + 1}`;
 }
 
-function makeInitialRows(): BotDraftRow[] {
+function makeInitialRows(existingBots: readonly ExistingBotLook[]): BotDraftRow[] {
   const rows: BotDraftRow[] = [];
   const usedColors = new Set<string>();
   for (let i = 0; i < CREATE_BOT_MAX_QUANTITY; i += 1) {
-    const base = newBotLook();
+    const base = i === 0 ? newBotLook(existingBots) : newBotLook();
     const color = i === 0 ? base.color : pickDistinctColor(usedColors);
     usedColors.add(color.toLowerCase());
     rows.push({
@@ -144,6 +147,7 @@ function makeInitialRows(): BotDraftRow[] {
 /** Mounted only while open; the parent unmounts it from `onCancel` or after `onCreate`. */
 export function CreateBotDialog({
   avatarSet: accountSet,
+  bots = [],
   spaces = [],
   currentSpaceId = null,
   vpn,
@@ -152,6 +156,7 @@ export function CreateBotDialog({
 }: {
   /** The account's set: the new bot takes it unless another is picked here. */
   avatarSet: BotAvatarSet;
+  bots?: readonly ExistingBotLook[];
   spaces?: readonly Space[];
   currentSpaceId?: string | null;
   vpn?: ComputerVpnController;
@@ -172,8 +177,41 @@ export function CreateBotDialog({
     if (spaces.length === 0) return;
     setSpaceId((current) => chooseSpaceId(current, spaces, currentSpaceId));
   }, [spaces, currentSpaceId]);
+  const targetBots = existingBotsForSpace(
+    spaceId,
+    spaces,
+    !spaceId || spaceId === currentSpaceId ? bots : undefined,
+  );
   const [quantity, setQuantity] = useState<(typeof QUANTITIES)[number]>(1);
-  const [rows, setRows] = useState<BotDraftRow[]>(makeInitialRows);
+  const [rows, setRows] = useState<BotDraftRow[]>(() => makeInitialRows(targetBots));
+  const userPickedLook = useRef(false);
+  const lookSpace = useRef(spaceId);
+  const hadBots = useRef(targetBots.length > 0);
+  useEffect(() => {
+    if (userPickedLook.current) return;
+    const spaceChanged = spaceId !== lookSpace.current;
+    const botsArrived = !hadBots.current && targetBots.length > 0;
+    if (!spaceChanged && !botsArrived) return;
+    lookSpace.current = spaceId;
+    hadBots.current = targetBots.length > 0;
+    setRows((current) => {
+      const first = current[0];
+      if (!first || first.created) return current;
+      const reseeded = reseedBotLook(first.look, targetBots);
+      const used = new Set<string>([reseeded.color.toLowerCase()]);
+      return current.map((row, index) => {
+        if (index === 0) return { ...row, look: reseeded };
+        const currentColor = row.look.color.toLowerCase();
+        if (!row.created && used.has(currentColor)) {
+          const replacement = pickDistinctColor(used);
+          used.add(replacement.toLowerCase());
+          return { ...row, look: { ...row.look, color: replacement } };
+        }
+        used.add(currentColor);
+        return row;
+      });
+    });
+  }, [spaceId, targetBots]);
   const [pickedSet, setPickedSet] = useState<BotAvatarSet>();
   const avatarSet = pickedSet ?? accountSet;
   const [ownComputer, setOwnComputer] = useState(false);
@@ -253,6 +291,7 @@ export function CreateBotDialog({
   }
 
   function handlePrimaryColorChange(color: string) {
+    userPickedLook.current = true;
     setRows((current) => {
       const next = current.map((row, index) =>
         index === 0 && !row.created ? { ...row, look: { ...row.look, color } } : row,
@@ -274,6 +313,7 @@ export function CreateBotDialog({
   }
 
   function handleRowColorCycle(index: number) {
+    if (index === 0) userPickedLook.current = true;
     setRows((current) =>
       current.map((row, idx) =>
         idx === index && !row.created
@@ -377,7 +417,7 @@ export function CreateBotDialog({
         showCloseButton={false}
         aria-describedby={undefined}
         initialFocus={nameRef}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-md"
         data-testid="create-bot-dialog"
       >
         <form
@@ -392,15 +432,16 @@ export function CreateBotDialog({
               <Trans>New bot</Trans>
             </DialogTitle>
           </DialogHeader>
-
           <div className="flex flex-wrap items-center justify-center gap-3 py-1">
             {quantity === 1 ? (
-              <BotAvatar
-                color={primaryRow.look.color}
-                identity={primaryIdentity}
-                size={84}
-                avatarSet={avatarSet}
-              />
+              <AvatarDownloadMenu name={baseName}>
+                <BotAvatar
+                  color={primaryRow.look.color}
+                  identity={primaryIdentity}
+                  size={84}
+                  avatarSet={avatarSet}
+                />
+              </AvatarDownloadMenu>
             ) : (
               activeRows.map((row, index) => (
                 <button
@@ -535,7 +576,6 @@ export function CreateBotDialog({
               {error}
             </p>
           ) : null}
-
           <div className="min-w-0 space-y-3">
             <Field>
               <FieldLabel htmlFor="create-bot-style-select">
@@ -727,7 +767,6 @@ export function CreateBotDialog({
               <CreateBotVpnField vpn={vpn} value={vpnChoice} onChange={handleVpnChange} />
             ) : null}
           </div>
-
           <DialogFooter>
             <Button type="button" variant="outline" disabled={submitting} onClick={onCancel}>
               <Trans>Cancel</Trans>

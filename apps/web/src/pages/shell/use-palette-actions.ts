@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { Me } from "@rakazo/contracts";
 import { APPEARANCE_PREFERENCES } from "@rakazo/ui-tokens";
 import {
+  FolderPlus,
   Import,
   Keyboard,
   LayoutTemplate,
@@ -14,12 +15,7 @@ import {
 } from "lucide-react";
 import { computersAreUnavailable } from "../../lib/computers/computer-sandbox";
 import { desktopBridge } from "../../lib/platform/desktop";
-import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
-import {
-  getUiAppearancePreference,
-  setUiAppearance,
-  uiAppearancePreference,
-} from "../../lib/preferences/ui-appearance";
+import { uiAppearancePreference } from "../../lib/preferences/ui-appearance";
 import { useMemberLimits } from "../../lib/spaces/space-policy";
 import { useAppearanceLabel } from "../settings/appearance-pickers";
 import { useSettingsNavItems } from "../settings/settings-nav";
@@ -32,6 +28,7 @@ export function usePaletteActions({
   messagingEnabled,
   onNewBot,
   onNewGroup,
+  onNewSection,
   onNewSpace,
   onShortcuts,
   setOverlay,
@@ -41,6 +38,7 @@ export function usePaletteActions({
   messagingEnabled: boolean;
   onNewBot: () => void;
   onNewGroup: () => void;
+  onNewSection: () => void;
   onNewSpace: () => void;
   onShortcuts: () => void;
   setOverlay: (overlay: ShellOverlay) => void;
@@ -48,7 +46,7 @@ export function usePaletteActions({
 }): CommandPaletteAction[] {
   const { t } = useLingui();
   const appearanceLabel = useAppearanceLabel();
-  const settingsNavItems = useSettingsNavItems({
+  const { navItems } = useSettingsNavItems({
     messaging: messagingEnabled,
     wallet: Boolean(me?.paymentWalletProvider),
     computer: me?.computerSettingsEnabled === true && computersAreUnavailable(me?.sandboxProvider),
@@ -75,6 +73,12 @@ export function usePaletteActions({
       label: t`New group chat`,
       icon: Users,
       onSelect: onNewGroup,
+    },
+    {
+      id: "new-section",
+      label: t`New section`,
+      icon: FolderPlus,
+      onSelect: onNewSection,
     },
     {
       id: "new-space",
@@ -112,9 +116,10 @@ export function usePaletteActions({
       icon: ScrollText,
       onSelect: () => setOverlay({ kind: "skills" }),
     },
-    ...settingsNavItems.map(({ id, label, icon }) => ({
+    ...navItems.map(({ id, label, icon, keywords }) => ({
       id: `settings-${id}`,
       label: t`Settings: ${label}`,
+      keywords,
       icon,
       onSelect: () => openSettings(id),
     })),

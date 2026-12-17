@@ -167,6 +167,8 @@ function renderRoster({
   act(() => {
     root.render(
       <SidebarRoster
+        inbox={{ options: [], selected: undefined, labels: new Map(), spaces }}
+        setFilter={vi.fn()}
         sidebarGroups={sidebarGroups}
         collapsedSidebarSections={new Set()}
         bootstrapMe={{ spaceId: "space-1" }}

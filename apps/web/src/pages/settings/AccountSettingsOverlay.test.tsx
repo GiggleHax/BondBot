@@ -605,7 +605,8 @@ it("closes the name editor before refresh finishes and ignores a refresh failure
 
 it("keeps bot style available without a saved value and saves any style", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const onChange = vi.fn(async () => {});
+  const saving = deferred<void>();
+  const onChange = vi.fn(() => saving.promise);
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -621,6 +622,7 @@ it("keeps bot style available without a saved value and saves any style", async 
     );
     await act(async () => cipher!.click());
     expect(onChange).toHaveBeenCalledWith("hoodie");
+    await act(async () => saving.resolve());
   } finally {
     await act(async () => root.unmount());
     container.remove();

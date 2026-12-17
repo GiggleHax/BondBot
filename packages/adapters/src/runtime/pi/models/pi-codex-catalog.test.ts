@@ -1067,6 +1067,20 @@ describe("applyCodexLiveCatalog", () => {
   const liveFor = (entries: Record<string, CodexCatalogModel[]>) =>
     new Map(Object.entries(entries));
 
+  it("shows Astra once for a ChatGPT subscription that lists it", () => {
+    const id = "gpt-6.3-astra";
+    const merged = applyCodexLiveCatalog(
+      base,
+      oauthAuth,
+      liveFor({ "secret-a": [liveModel(id), liveModel(LUNA)] }),
+    );
+    const entries = merged.filter(
+      (entry) => entry.provider === CHATGPT_OAUTH_PROVIDER && entry.id === id,
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ label: "GPT-6.3 Astra", subscription: true });
+  });
+
   it("adds Spark, which the bundled catalog lacks, when the account can call it", () => {
     expect(
       base.some((entry) => entry.provider === CHATGPT_OAUTH_PROVIDER && entry.id === SPARK),

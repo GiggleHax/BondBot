@@ -12,6 +12,7 @@ import {
   catalogItemKey,
   catalogWithOrganizationConnections,
   connectCatalogItem,
+  connectedAppMarks,
   isCatalogItemConnected,
 } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
@@ -49,11 +50,13 @@ export function usePluginConnections({
   activeBotId,
   detailKey,
   closeDetail,
+  onConnectedAppsChange,
 }: {
   activeBotId?: string;
   /** The app whose page is open; its tools load while it is. */
   detailKey: { connectorId: string; slug: string } | null;
-  closeDetail: () => void;
+  closeDetail: (item?: ConnectionCatalogItem) => void;
+  onConnectedAppsChange?: (apps: ReturnType<typeof connectedAppMarks>) => void;
 }) {
   const { t } = useLingui();
   // Only accounts whose label is being edited; the rest follow the saved name.
@@ -166,6 +169,10 @@ export function usePluginConnections({
     return () => connectionAttempt.current?.abort();
   }, []);
 
+  useEffect(() => {
+    if (catalogLoaded) onConnectedAppsChange?.(connectedAppMarks(catalog, connections));
+  }, [catalog, catalogLoaded, connections, onConnectedAppsChange]);
+
   function itemConnected(item: ConnectionCatalogItem) {
     return isCatalogItemConnected(connections, item);
   }
@@ -232,7 +239,7 @@ export function usePluginConnections({
       }
     },
     stale,
-    onSaved: closeDetail,
+    onSaved: (_result, item) => closeDetail(item),
     onFailed: () => bestEffort("refresh app connections after a failed uninstall", refresh()),
   });
   const renameSave = useSave({

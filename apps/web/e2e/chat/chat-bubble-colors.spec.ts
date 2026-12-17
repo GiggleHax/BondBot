@@ -40,7 +40,6 @@ test("user bubbles keep one universal colour and bot bubbles stay neutral whatev
     await expect(send).toBeDisabled();
     await expect(send).not.toHaveCSS("background-color", tint);
     await captureScreenshot(page, testInfo, `chat-bubble-avatar-color-${theme}`);
-    // ...and wears the bubble's color once there is something to send.
     await composer.fill("And the week after.");
     await expect(send).toHaveCSS("background-color", tint);
     await expect(send).toHaveCSS("color", "rgb(255, 255, 255)");

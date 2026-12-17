@@ -21,7 +21,7 @@ import type { Logger } from "@rakazo/logging";
 import { requestLogging } from "@rakazo/logging/hono";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { mountAccountImportRoute } from "../account/account-import.js";
+import { mountAccountImportRoute } from "../account/account-import-route.js";
 import { mountExportRoutes } from "../account/export-routes.js";
 import { mountAuthCapabilities } from "../auth/auth-capabilities.js";
 import { emptyAuthBodyAsJson, withAuthLibraryFailures } from "../auth/auth-library-failures.js";
@@ -201,8 +201,7 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     pluginSubmissionRoutes({
       prisma,
       email,
-      adminEmails: env.adminEmails,
-      webOrigin: env.webOrigin,
+      env,
       clientIp: requestClientIp,
       onEmailError,
     }),

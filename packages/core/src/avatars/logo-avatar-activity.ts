@@ -197,6 +197,7 @@ export function reduceLogoAvatarSignals(
   }
   if (event.type === "thread.progress") {
     if (typeof event.payload.reasoning === "string") return next;
+    if (typeof event.payload.thinkingDelta === "string") return next;
     const text = event.payload.delta ?? event.payload.text;
     return {
       ...next,

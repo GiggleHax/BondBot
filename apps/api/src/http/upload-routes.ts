@@ -26,7 +26,7 @@ import {
 import type { AppEnv } from "../env.js";
 import { assertShownThread } from "../threads/chat-moved.js";
 import { mountDesktopDownloadRoutes } from "./desktop-downloads.js";
-import { startHourlySweep } from "./hourly-sweep.js";
+import { startPeriodicSweep } from "./periodic-sweep.js";
 import { requestBodyLimit } from "./request-body-limit.js";
 import { crossSiteCookieGet, crossSiteCookieRequest } from "./rpc-route.js";
 
@@ -70,9 +70,9 @@ function mountUploadRoutes(app: Hono, deps: FileRouteDeps, sessionActor: Session
 
   // The timer does not hold the process open, and a sweep cut short only leaves files for the next.
   if (uploads.maxBytes > 0) {
-    startHourlySweep(
+    startPeriodicSweep(
       () => sweepLargeUploads(uploads),
-      (error) => getLogger().error("large upload sweep failed", error),
+      (error: unknown) => getLogger().error("large upload sweep failed", error),
     );
   }
 

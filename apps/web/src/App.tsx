@@ -27,6 +27,7 @@ import { playServerSwitchFx } from "./components/ServerSwitchFx";
 import { SignedOutRedirect } from "./components/SignedOutRedirect";
 import { isAddingAccount } from "./lib/auth/account-switching";
 import { authClient } from "./lib/auth/auth";
+import { fetchAuthCapabilities } from "./lib/auth/auth-capabilities";
 import { readRememberMePreference, writeLastLoginEmail } from "./lib/auth/remember-login";
 import { hasSignedInBefore, rememberSignedIn } from "./lib/auth/returning-user";
 import {
@@ -137,6 +138,11 @@ const AdminPage = lazyComponent(() =>
 const AdminPluginsPage = lazyComponent(() =>
   import("./pages/plugins/AdminPluginsPage").then((module) => module.AdminPluginsPage),
 );
+const AdminBotTemplatesPage = lazyComponent(() =>
+  import("./pages/bot-templates/AdminBotTemplatesPage").then(
+    (module) => module.AdminBotTemplatesPage,
+  ),
+);
 const AdminSignedOutAccessPage = lazyComponent(() =>
   import("./pages/auth/AdminSignedOutAccessPage").then((module) => module.AdminSignedOutAccessPage),
 );
@@ -202,7 +208,9 @@ export function App() {
           {window.location.pathname === SSO_CALLBACK_PATH ? (
             <SsoCallbackPage />
           ) : window.location.pathname === "/integrations/callback" ? (
-            <IntegrationCallbackPage />
+            <Suspense fallback={<PageLoading />}>
+              <IntegrationCallbackPage />
+            </Suspense>
           ) : (
             <SessionApp />
           )}
@@ -303,11 +311,7 @@ function SessionApp() {
                 <Route
                   path="/"
                   element={
-                    user ? (
-                      <Navigate to="/app" replace />
-                    ) : (
-                      <SignedOutRedirect to={hasSignedInBefore() ? "/sign-in" : "/sign-up"} />
-                    )
+                    user ? <Navigate to="/app" replace /> : <DefaultAuthRedirect next={next} />
                   }
                 />
                 {["/sign-in", "/sign-in/email"].map((path) => (
@@ -493,6 +497,16 @@ function SessionApp() {
                   }
                 />
                 <Route
+                  path="/admin/templates"
+                  element={
+                    user ? (
+                      <AdminBotTemplatesPage />
+                    ) : (
+                      <SignedOutRedirect to="/sign-in?next=/admin/templates" />
+                    )
+                  }
+                />
+                <Route
                   path="/join/:invitationId"
                   element={
                     user ? (
@@ -518,9 +532,7 @@ function SessionApp() {
                     user ? (
                       <RedeemPage key={pathname} />
                     ) : (
-                      <SignedOutRedirect
-                        to={`${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname)}`}
-                      />
+                      <DefaultAuthRedirect next={pathname} keepNextWhenOpen />
                     )
                   }
                 />
@@ -621,6 +633,39 @@ function SessionApp() {
       </MarkdownLinkPrompt>
     </QueryUserProvider>
   );
+}
+
+function DefaultAuthRedirect({
+  next,
+  keepNextWhenOpen = false,
+}: {
+  next: string | null;
+  keepNextWhenOpen?: boolean;
+}) {
+  const returning = hasSignedInBefore();
+  const [registrationClosed, setRegistrationClosed] = useState<boolean>();
+  useEffect(() => {
+    if (returning) return;
+    let active = true;
+    void fetchAuthCapabilities().then(
+      (capabilities) => {
+        if (active) setRegistrationClosed(capabilities.registrationOpen === false);
+      },
+      () => {
+        // Keep the usual destination so the auth page can retry its capabilities lookup.
+        if (active) setRegistrationClosed(false);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [returning]);
+
+  if (!returning && registrationClosed === undefined) return <PageLoading />;
+  const path = returning || registrationClosed ? "/sign-in" : "/sign-up";
+  const query =
+    next && (keepNextWhenOpen || registrationClosed) ? `?next=${encodeURIComponent(next)}` : "";
+  return <SignedOutRedirect to={path + query} />;
 }
 
 /**

@@ -30,8 +30,9 @@ import * as z from "zod";
 import { loadVoiceCredential, voiceContext, voiceProviderFor } from "./calls/voice.js";
 import { deleteArtifactFamily, storeOwnedArtifact } from "./content/artifacts.js";
 import { readBoundedBody, readBoundedBytes } from "./http/http-body.js";
+import { sendThreadMessage } from "./threads/thread-dispatch.js";
 import type { ThreadTarget } from "./threads/thread-target.js";
-import { resolveThreadTarget, sendThreadMessage } from "./threads/thread-target.js";
+import { resolveThreadTarget } from "./threads/thread-target.js";
 import { createSttModelEnsurer, transcribeWithEnsurer } from "./voice/ensure-stt-model.js";
 import {
   NoTranscriberError,

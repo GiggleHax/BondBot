@@ -33,6 +33,7 @@ import type { BulkDialogState } from "./sidebar/bulk-bot-dialogs";
 import type { BulkBotSelection } from "./sidebar/use-bulk-bot-selection";
 import type { useSpaceRoster } from "./sidebar/use-space-roster";
 import { TimezonePrompt, withSavedTimezone } from "./timezone-prompt";
+import type { useBotCall } from "./use-bot-call";
 import type { ComputerVpnController } from "./use-computer-vpn";
 
 const ExpandComputerStorageDialog = lazyComponent(() =>
@@ -95,6 +96,7 @@ export function ShellModalsHost({
   setBulkDialog,
   bulk,
   voiceTranscribe,
+  voice,
   shortcutsOpen,
   setShortcutsOpen,
   composerModelPicker,
@@ -155,6 +157,7 @@ export function ShellModalsHost({
   setBulkDialog: (dialog: BulkDialogState) => void;
   bulk: BulkBotSelection;
   voiceTranscribe: boolean;
+  voice: ReturnType<typeof useBotCall>["voice"];
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
   composerModelPicker: boolean;
@@ -196,8 +199,10 @@ export function ShellModalsHost({
       <PageViewHost />
       <GlobalVpnSwitchPrompts vpn={vpn} botNames={botNames} activeBotId={active?.id} />
       <IncomingCall
-        bots={[]}
-        transcribe={false}
+        bots={bots}
+        ready={voice.ready}
+        deviceVoice={voice.deviceVoice}
+        transcribe={voiceTranscribe}
         onAnswered={(botId) => navigate(`/app/${botId}`)}
       />
       <TeamComputerVpnChoice vpn={vpn} choice={teamVpnChoice} onClose={onCloseTeamVpnChoice} />

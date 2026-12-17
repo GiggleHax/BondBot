@@ -2,8 +2,9 @@ import type { BotAvatarSet, BotColorDef } from "@rakazo/contracts";
 import {
   BOT_COLOR_LIST,
   BOT_COLORS,
-  isBotAvatarFileUrl,
   isCharacterBotAvatarSet,
+  isIllustratedSet,
+  parseBotAvatarValue,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import type { AvatarEyes, LogoAvatarActivity } from "@rakazo/core";
@@ -27,7 +28,7 @@ import {
   shippedBotAvatarShapePath,
 } from "@rakazo/core";
 import type { ComponentProps, CSSProperties } from "react";
-import { memo, useLayoutEffect, useMemo, useState } from "react";
+import { lazy, memo, Suspense, useLayoutEffect, useMemo, useState } from "react";
 import { useBotAvatarActivity } from "./bot-avatar-activity.js";
 import { CharacterAvatar } from "./character-avatar.js";
 import { useAvatarGaze } from "./hooks/use-avatar-gaze.js";
@@ -36,6 +37,14 @@ import { syncAvatarAnimations } from "./lib/sync-avatar-animations.js";
 import { cn } from "./lib/utils.js";
 import { LogoAvatar } from "./logo-avatar.js";
 import "./styles.css";
+
+const IllustratedAvatar = lazy(() =>
+  import("./illustrated-avatar.js").catch(() => ({
+    default: ({ color, identity, size }: BotAvatarProps) => (
+      <BotAvatar color={color} identity={identity} size={size} activity="idle" />
+    ),
+  })),
+);
 
 export type { BotColorDef };
 export { BOT_COLOR_LIST, BOT_COLORS, DEFAULT_BOT_AVATAR_COLOR, resolvePersonaColorDef };
@@ -59,23 +68,14 @@ export function parseBotAvatar(
   isImage: boolean;
   imageUrl?: string;
 } {
-  if (!rawColor) return { color: "#F97316", isImage: false };
-  // Arbitrary URLs would let someone track other members viewing the bot.
-  if (rawColor.startsWith("data:image/") || isBotAvatarFileUrl(rawColor)) {
-    return { color: "#F97316", isImage: true, imageUrl: rawColor };
+  const parsed = parseBotAvatarValue(rawColor);
+  if (parsed.kind === "image") {
+    return { color: "#F97316", isImage: true, imageUrl: parsed.imageUrl };
   }
-  if (rawColor.includes("::shape_")) {
-    const parts = rawColor.split("::shape_");
-    const rawShapeIdx = parts[1] ?? "0";
-    const parsedShapeIdx = /^\d+$/.test(rawShapeIdx) ? Number(rawShapeIdx) : 0;
-    const shapeIdx = Number.isSafeInteger(parsedShapeIdx) ? parsedShapeIdx : 0;
-    return {
-      color: parts[0] || "#F97316",
-      shapeIndex: shapeIdx % SHIPPED_SHAPE_KEYS.length,
-      isImage: false,
-    };
+  if (parsed.kind === "shape") {
+    return { color: parsed.color, shapeIndex: parsed.shapeIndex, isImage: false };
   }
-  return { color: rawColor, isImage: false };
+  return { color: parsed.kind === "color" ? parsed.color : rawColor || "#F97316", isImage: false };
 }
 
 const AVATAR_HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -97,7 +97,7 @@ export interface BotAvatarProps {
 }
 
 export const BotAvatar = memo(function BotAvatar({
-  color,
+  color = "#F97316",
   avatarSet,
   activity,
   size = 36,
@@ -118,6 +118,52 @@ export const BotAvatar = memo(function BotAvatar({
     [effectiveId, avatarColor],
   );
 
+  const portrait = isIllustratedSet(avatarSet) && parseBotAvatarValue(color).kind === "color";
+  const moving = portrait && size >= 32;
+  const { ref, visible, reducedMotion } = useAvatarMotionVisibility<HTMLDivElement>(moving);
+  if (portrait) {
+    return (
+      <div
+        ref={ref}
+        className={cn("rakazo-bot-avatar relative shrink-0 select-none", className)}
+        data-working={isWorking}
+        style={{ width: size, height: size }}
+      >
+        <Suspense fallback={null}>
+          <IllustratedAvatar
+            animate={moving && visible && !reducedMotion}
+            avatarSet={avatarSet}
+            color={color}
+            identity={effectiveId}
+            size={size}
+          />
+        </Suspense>
+        {isWorking ? (
+          <svg
+            className="rakazo-bot-avatar-ring rakazo-bot-avatar-ring-working absolute pointer-events-none"
+            style={{
+              inset: -4,
+              width: size + 8,
+              height: size + 8,
+            }}
+            viewBox="0 0 48 48"
+            fill="none"
+            aria-hidden="true"
+          >
+            <circle
+              cx="24"
+              cy="24"
+              r="22"
+              className="stroke-status-working"
+              strokeWidth="3.2"
+              strokeLinecap="round"
+              strokeDasharray="45 80"
+            />
+          </svg>
+        ) : null}
+      </div>
+    );
+  }
   if (imageUrl && imageUrl !== failedImage) {
     return (
       <PictureAvatar
@@ -412,12 +458,12 @@ function viewBoxWidth(viewBox: string): number {
   return Number(viewBox.split(" ")[2]);
 }
 
-function BarEyes({ eyes }: { eyes: AvatarEyes }) {
+export function BarEyes({ eyes }: { eyes: AvatarEyes }) {
   return avatarEyeRects(eyes).map((rect) => <rect key={rect.x} {...rect} />);
 }
 
 /** Eyes are cut-outs in the page color unless the body is nearly white or black. */
-function eyeFill(bodyHex: string): string {
+export function eyeFill(bodyHex: string): string {
   const tone = botEyeTone(bodyHex);
   if (tone === "dark") return "fill-foreground dark:fill-background";
   if (tone === "light") return "fill-background dark:fill-foreground";
@@ -491,7 +537,6 @@ function ShapePreviewSvg({ shapeIndex, color }: { shapeIndex: number; color: str
     </svg>
   );
 }
-
 export function Wordmark({ className }: { className?: string }) {
   return (
     <div className={cn("flex items-center gap-3", className)}>

@@ -41,20 +41,18 @@ env:
   TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX: mirror.gcr.io/
 
 jobs:
-  # Twelve light shards × two workers. page-browser and pages each get their own job below so they
-  # cannot land on the same shard and set the floor. On six shards the slowest light shard's tests
-  # took 6.3 minutes and finished after the pages job; twelve puts that work under the pages job,
-  # which is the remaining floor. Postgres boots beside checkout and install instead of inside the
-  # Playwright step via Testcontainers.
+  # Pull requests run 4 balanced smoke shards (core user journeys only) to keep CI near two minutes.
+  # Nightly runs 6 shards plus the two dedicated heavy jobs (page-browser, pages) across the full suite.
+  # Postgres boots beside checkout and install instead of inside the Playwright step via Testcontainers.
   shard:
-    name: Web E2E (${{ matrix.shard }}/${{ strategy.job-total }})
+    name: Web E2E (${{ matrix.shard }}/${{ inputs.nightly && 6 || 4 }})
     if: inputs.e2e != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        shard: ${{ fromJSON(inputs.nightly && '[1,2,3,4,5,6]' || '[1,2,3,4]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       # Boots beside pnpm install so the harness does not wait on Testcontainers after install.
@@ -68,14 +66,15 @@ jobs:
         # Skip --with-deps: GitHub ubuntu-latest already has Chromium's OS libraries,
         # and apt-get against azure.archive.ubuntu.com can stall until the job timeout.
         run: pnpm --filter @rakazo/web exec playwright install chromium
-      # Chinese, Japanese, and Korean pages render as boxes in screenshots without these fonts. The
-      # .deb is cached so a hit needs no network; no assertion depends on the glyphs, so a failed
-      # download only warns instead of failing the shard.
+      # Chinese, Japanese, and Korean pages render as boxes in screenshots without these fonts.
+      # Only nightly runs CJK/locale specs; PR smoke pins English.
       - name: CJK fonts cache key
+        if: inputs.nightly
         id: cjk-key
         # The package is frozen within an Ubuntu release, so the release alone names it.
         run: echo "key=fonts-noto-cjk-$(. /etc/os-release && echo "$VERSION_CODENAME")-$(dpkg --print-architecture)" >> "$GITHUB_OUTPUT"
       - name: Restore CJK fonts cache
+        if: inputs.nightly
         id: cjk-cache
         continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -83,6 +82,7 @@ jobs:
           path: ${{ runner.temp }}/fonts-noto-cjk
           key: ${{ steps.cjk-key.outputs.key }}
       - name: Install CJK fonts
+        if: inputs.nightly
         id: cjk-fonts
         continue-on-error: true
         timeout-minutes: 8
@@ -112,7 +112,7 @@ jobs:
             exit 1
           fi
       - name: Save CJK fonts cache
-        if: steps.cjk-cache.outputs.cache-hit != 'true' && steps.cjk-fonts.outcome == 'success'
+        if: inputs.nightly && steps.cjk-cache.outputs.cache-hit != 'true' && steps.cjk-fonts.outcome == 'success'
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -123,7 +123,7 @@ jobs:
       - name: Run Playwright tests
         id: playwright_tests
         env:
-          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          SHARD: ${{ matrix.shard }}/${{ inputs.nightly && 6 || 4 }}
           E2E_SKIP_NIGHTLY: ${{ !inputs.nightly && '1' || '' }}
           E2E_SKIP_HEAVY: "1"
         run: bash .github/scripts/with-e2e-ports.sh pnpm test:e2e -- --shard="$SHARD"
@@ -142,11 +142,11 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Long page-browser and pages specs run alone so they cannot share a machine with each other.
+  # Long page-browser and pages specs run alone on nightly so they cannot hold up pull requests.
   # page-browser keeps one worker: its helper launches a second Chromium and flakes under peer load.
   heavy:
     name: Web E2E (${{ matrix.spec }})
-    if: inputs.e2e != 'false'
+    if: inputs.e2e != 'false' && inputs.nightly
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -207,7 +207,8 @@ jobs:
     env:
       SUITES_PASSED: >-
         ${{
-          needs.shard.result == 'success' && needs.heavy.result == 'success'
+          (needs.shard.result == 'success' || (inputs.e2e == 'false' && needs.shard.result == 'skipped')) &&
+          (needs.heavy.result == 'success' || ((!inputs.nightly || inputs.e2e == 'false') && needs.heavy.result == 'skipped'))
         }}
     outputs:
       history_entry: ${{ steps.publish.outputs.history_entry }}
@@ -223,6 +224,7 @@ jobs:
           package-manager-cache: false
           check-latest: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.e2e != 'false'
         with:
           pattern: playwright-shard-*-${{ github.run_id }}-*
           path: ${{ runner.temp }}/shards
@@ -235,8 +237,8 @@ jobs:
         env:
           SHARDS: ${{ runner.temp }}/shards
           HEAVY: ${{ runner.temp }}/heavy
-          SHARD_TOTAL: 12
-          HEAVY_SPECS: page-browser pages
+          SHARD_TOTAL: ${{ inputs.nightly && '6' || '4' }}
+          HEAVY_SPECS: ${{ inputs.nightly && 'page-browser pages' || '' }}
         run: |
           set -euo pipefail
           mkdir -p blob-report apps/web/test-results

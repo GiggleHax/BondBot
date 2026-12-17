@@ -18,7 +18,7 @@ import {
   screenNetworkMode,
 } from "./context.js";
 import { ensureComputerEgress } from "./egress.js";
-import { reclaimIdleComputerNetworks } from "./networks.js";
+import { reclaimIdleComputerNetworks, watchWebPeerStarts } from "./networks.js";
 import { supervisorApp } from "./routes.js";
 import { cleanupOrphanWarmContainers, WARM_POOL_LABEL, WarmContainerPool } from "./warm-pool.js";
 
@@ -71,6 +71,9 @@ async function startSupervisor() {
     });
     warmPool.start();
   }
+  void watchWebPeerStarts().catch((error) => {
+    logger.error("web container start watch failed", error);
+  });
   const port = Number(process.env.SUPERVISOR_PORT ?? 7091);
   const hostname = process.env.SUPERVISOR_HOST ?? "127.0.0.1";
   const server = serve({ fetch: supervisorApp.fetch, hostname, port }, () => {

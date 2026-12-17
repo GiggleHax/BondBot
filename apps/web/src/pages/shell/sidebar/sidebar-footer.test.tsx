@@ -7,7 +7,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DesktopUpdatesProvider } from "../../../components/DesktopUpdates";
-import { SidebarFooter } from "./sidebar-footer";
+import { SidebarFooter, sidebarMarkCount } from "./sidebar-footer";
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -31,6 +31,7 @@ async function render(
   name = "Demo User",
   image?: string,
   workspaceApps?: readonly WorkspaceAppDescriptor[],
+  logos?: Array<{ name: string; logo?: string | null }>,
 ) {
   const email = "account@rakazo.test";
   await act(async () =>
@@ -49,6 +50,8 @@ async function render(
             email={email}
             open
             onOpenChange={() => {}}
+            logos={logos}
+            onIntegrations={logos ? () => {} : undefined}
             onSkills={vi.fn()}
             workspaceApps={workspaceApps}
             onWorkspaceApp={workspaceApps ? vi.fn() : undefined}
@@ -139,7 +142,7 @@ it("keeps the account actions and links, with no apps pill beside them", async (
     "Artifacts",
     "Mail",
     "Calendar",
-    "Board",
+    "Tasks",
     "CRM",
     "Download Windows app",
     "Docs",
@@ -154,10 +157,42 @@ it("keeps the account actions and links, with no apps pill beside them", async (
     "Account menu for Demo User",
   );
 });
+
+it("triggers onFeedback when Send feedback is clicked", async () => {
+  const onFeedback = vi.fn();
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DesktopUpdatesProvider>
+          <SidebarFooter
+            name="Demo User"
+            initials="DU"
+            open
+            onOpenChange={() => {}}
+            onIntegrations={() => {}}
+            onSkills={() => {}}
+            onArtifacts={() => {}}
+            onSettings={() => {}}
+            onFeedback={onFeedback}
+            onLogOut={() => {}}
+            signingOut={false}
+            logOutError={null}
+          />
+          <Toaster />
+        </DesktopUpdatesProvider>
+      </QueryClientProvider>,
+    ),
+  );
+  const button = [...document.querySelectorAll("button")].find(
+    (row) => row.textContent === "Send feedback",
+  )!;
+  await act(async () => button.click());
+  expect(onFeedback).toHaveBeenCalledOnce();
+});
 it("omits Board when unavailable", async () => {
   await render();
   expect(document.querySelector('[data-slot="popover-content"]')?.textContent).not.toContain(
-    "Board",
+    "Tasks",
   );
 });
 
@@ -204,6 +239,29 @@ it.each(["throw", "state"] as const)(
   },
 );
 
+it.each([
+  [-20, 0],
+  [21, 0],
+  [22, 1],
+  [40, 2],
+  [57, 2],
+  [58, 3],
+  [200, 3],
+])("fits marks into %ipx without consuming label or padding space", (width, count) => {
+  expect(sidebarMarkCount(width)).toBe(count);
+});
+
+it("keeps at most three marks with the same tile and a missing-logo fallback", async () => {
+  await render("Demo User", undefined, undefined, [
+    { name: "Gmail", logo: "https://example.test/gmail.svg" },
+    { name: "Notion" },
+    { name: "GitHub", logo: "https://example.test/github.svg" },
+    { name: "Slack" },
+  ]);
+  const tiles = [...host.querySelectorAll('span[aria-hidden="true"] > span')];
+  expect(tiles).toHaveLength(3);
+  expect(tiles[1]!.textContent).toBe("N");
+});
 const personal = {
   id: "org-personal",
   name: "Personal",
@@ -395,6 +453,7 @@ it("switches to another signed-in account or adds one from the account row", asy
 
 it("lists the desktop app's other servers even where accounts cannot be switched", async () => {
   const onSwitchServer = vi.fn();
+  const onOpenServerWindow = vi.fn();
   await act(async () =>
     root.render(
       <QueryClientProvider client={new QueryClient()}>
@@ -414,6 +473,7 @@ it("lists the desktop app's other servers even where accounts cannot be switched
             logOutError={null}
             servers={["https://rakazo.example.test"]}
             onSwitchServer={onSwitchServer}
+            onOpenServerWindow={onOpenServerWindow}
           />
         </DesktopUpdatesProvider>
       </QueryClientProvider>,
@@ -427,7 +487,11 @@ it("lists the desktop app's other servers even where accounts cannot be switched
   expect(items.map((item) => item.textContent)).toEqual([
     "Demo Useraccount@rakazo.test",
     "rakazo.example.test",
+    "",
   ]);
+  await act(async () => items[2]!.click());
+  expect(onOpenServerWindow).toHaveBeenCalledWith("https://rakazo.example.test");
+  expect(onSwitchServer).not.toHaveBeenCalled();
   await act(async () => items[1]!.click());
   expect(onSwitchServer).toHaveBeenCalledWith("https://rakazo.example.test");
 });

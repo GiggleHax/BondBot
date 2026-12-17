@@ -12,6 +12,7 @@
     "dev": "node scripts/dev.mjs",
     "setup:worktree": "node scripts/setup-worktree.mjs",
     "gallery": "pnpm --filter @rakazo/web dev --open /e2e/fixtures/gallery.html",
+    "verify:web": "node scripts/verify-web.mjs",
     "build": "turbo build",
     "bondbot:bump": "node scripts/release/bump-bondbot-version.mjs",
     "check": "turbo check",
@@ -25,12 +26,13 @@
     "sandbox:boxd-snapshot": "tsx packages/adapters/src/providers/computer/boxd/build-boxd-snapshot.ts",
     "sandbox:novita-template": "tsx packages/adapters/src/providers/computer/novita/build-novita-template.ts",
     "sandbox:e2b-template": "tsx packages/adapters/src/providers/computer/e2b/build-e2b-template.ts",
-    "test": "node --test scripts/pnpm.test.mjs scripts/setup-worktree.test.mjs scripts/release/bump-bondbot-version.test.mjs && vitest run",
+    "test": "node --test scripts/pnpm.test.mjs scripts/setup-worktree.test.mjs scripts/verify-web.test.mjs scripts/release/bump-bondbot-version.test.mjs && vitest run",
     "test:compose-smoke": "bash infra/compose/run-smokes.sh",
     "test:integration": "tsx packages/testkit/src/cli/harness.ts --integration",
     "test:e2e": "tsx packages/testkit/src/cli/harness.ts --e2e",
     "test:mobile-screenshots": "pnpm --filter @rakazo/db generate && tsx packages/testkit/src/screenshots/mobile-screenshots.ts",
     "ios:screenshots": "pnpm --filter @rakazo/db generate && tsx packages/testkit/src/screenshots/ios-app-screenshots.ts",
+    "onboarding:capture": "pnpm --filter @rakazo/db generate && tsx packages/testkit/src/screenshots/onboarding-gallery.ts",
     "test:topology": "tsx packages/testkit/src/cli/topology.ts",
     "test:canary": "tsx packages/testkit/src/cli/canary.ts",
     "test:pi": "vitest run packages/testkit/src/model-emulator.test.ts packages/testkit/src/runtime/pi-offline.test.ts",
@@ -59,9 +61,9 @@
     "cross-env": "10.1.0",
     "esbuild": "0.28.2",
     "tsrs": "7.1.0-beta.tsrs4",
-    "tsx": "4.23.15",
-    "turbo": "2.11.10",
+    "tsx": "4.23.16",
+    "turbo": "2.11.14",
     "typescript": "7.0.2",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }

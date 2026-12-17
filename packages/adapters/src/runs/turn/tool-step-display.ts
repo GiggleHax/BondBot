@@ -2,7 +2,7 @@ import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { StepCallTimes } from "@rakazo/contracts";
 import { redactKeptToolText } from "../../integrations/connector-safety.js";
 import { clipToolResultText } from "../../runtime/pi/pi-runtime-limits.js";
-import { describeToolActivity } from "../../runtime/pi/tools/pi-runtime-tools.js";
+import { describeToolActivity } from "../../runtime/pi/tools/tool-activity.js";
 import type { RuntimeEvent } from "./run-turn.js";
 
 const STEP_TITLE_LIMIT = 200;
