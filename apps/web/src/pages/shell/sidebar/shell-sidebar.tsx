@@ -395,7 +395,7 @@ export function ShellSidebar({
                   autoComplete="off"
                   name="sidebar-search-phone"
                   // off-scale: phone search field uses 16px on mobile to prevent iOS Safari auto-zoom.
-                  className="min-w-0 flex-1 bg-transparent text-base md:text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
+                  className="min-w-0 flex-1 bg-transparent text-[16px] md:text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
                 />
               </label>
             </div>
