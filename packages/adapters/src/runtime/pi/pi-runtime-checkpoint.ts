@@ -172,10 +172,12 @@ export function buildTurnCheckpoint(input: {
 export function serializeCapturedTurnCheckpoint(
   checkpoint: TurnCheckpoint,
   finishedCalls: ReadonlyMap<string, Message>,
+  includeFinishedSiblings = false,
 ): string {
   // Sequential batches publish each prior toolResult into state before the next
-  // call starts; any other unresolved call in a sequential batch is an unstarted tail.
-  if (checkpoint.executionMode === "sequential") {
+  // call starts; any other unresolved call in a sequential batch is an unstarted tail
+  // unless partial-parallel batch coordination executed siblings concurrently.
+  if (checkpoint.executionMode === "sequential" && !includeFinishedSiblings) {
     return serializeTurnCheckpoint(checkpoint);
   }
   const unresolved = new Set(unresolvedTurnCheckpointCalls(checkpoint.messages));

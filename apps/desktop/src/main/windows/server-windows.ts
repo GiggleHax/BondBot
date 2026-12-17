@@ -15,8 +15,17 @@ import { normalizeServerUrl, serversAfterSwitch } from "../setup/setup-config.js
 const windows = new Map<BrowserWindow, DesktopSetup | null>();
 export const warmWindows = new WeakSet<BrowserWindow>();
 
+function isWarmServerWindow(win: BrowserWindow): boolean {
+  for (const warm of desktop.warmServerWindows.values()) {
+    if (warm === win) return true;
+  }
+  return false;
+}
+
 export function windowForServer(url: string) {
-  return [...windows.keys()].find((win) => !win.isDestroyed() && appWindowTargets.get(win) === url);
+  return [...windows.keys()].find(
+    (win) => !win.isDestroyed() && !isWarmServerWindow(win) && appWindowTargets.get(win) === url,
+  );
 }
 
 export function openServerUrls() {
@@ -50,7 +59,9 @@ export function installPermissions(session: Session) {
 }
 
 export function hasOtherServerWindow(win: BrowserWindow) {
-  return [...windows.keys()].some((other) => other !== win && !other.isDestroyed());
+  return [...windows.keys()].some(
+    (other) => other !== win && !other.isDestroyed() && !isWarmServerWindow(other),
+  );
 }
 
 /** A pending replacement determines its own renderer even while the old window is live. */
@@ -78,14 +89,19 @@ export function commitServerWindow(
 
   const setup = desktop.currentSetup;
   const duplicate = setup && windowForServer(setup.serverUrl);
+  const isNew = !windows.has(win);
   windows.set(win, setup);
-  win.on("focus", () => reconcile());
-  win.once("closed", () => {
-    windows.delete(win);
-    if (desktop.mainWindow === win) desktop.mainWindow = null;
-    reconcile();
-    if (!desktop.quitting && windows.size > 0) onClosed(setup?.mode, appWindowTargets.get(win));
-  });
+  if (isNew) {
+    win.on("focus", () => reconcile());
+    win.once("closed", () => {
+      const closedSetup = windows.get(win);
+      windows.delete(win);
+      if (desktop.mainWindow === win) desktop.mainWindow = null;
+      reconcile();
+      if (!desktop.quitting && windows.size > 0)
+        onClosed(closedSetup?.mode, appWindowTargets.get(win));
+    });
+  }
   const previous = desktop.replacedAppWindow;
   desktop.replacedAppWindow = null;
   // A changed configuration replaces its own window only once the new one is saved.
@@ -108,7 +124,9 @@ export function restoreServerWindow(
   const previous = desktop.replacedAppWindow;
   desktop.replacedAppWindow = null;
   const failed = desktop.mainWindow;
-  const survivors = [...windows.keys()].filter((win) => win !== failed && !win.isDestroyed());
+  const survivors = [...windows.keys()].filter(
+    (win) => win !== failed && !win.isDestroyed() && !isWarmServerWindow(win),
+  );
   const restore =
     previous && !previous.isDestroyed()
       ? previous
@@ -127,9 +145,10 @@ export function restoreServerWindow(
 
 /** Keep global actions bound to the focused server, falling back to the last one used. */
 export function selectServerWindow(owner?: BrowserWindow) {
-  const live = [...windows.keys()].filter((win) => !win.isDestroyed());
+  const live = [...windows.keys()].filter((win) => !win.isDestroyed() && !isWarmServerWindow(win));
   const next = owner ?? live.find((win) => win.isFocused()) ?? desktop.mainWindow ?? live.at(-1);
-  if (!next || next === desktop.mainWindow || !windows.has(next)) return null;
+  if (!next || next === desktop.mainWindow || !windows.has(next) || isWarmServerWindow(next))
+    return null;
   const url = appWindowTargets.get(next);
   if (!url) return null;
   const setup = windows.get(next) ?? null;

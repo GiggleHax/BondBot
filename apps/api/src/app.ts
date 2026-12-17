@@ -96,7 +96,6 @@ import type { Hono } from "hono";
 import { finishStalledOrganizationDeletions } from "./account/account-deletion.js";
 import { authLibraryLogger } from "./auth/auth-library-failures.js";
 import { organizationEnrollment, scimDirectory } from "./auth/directory-route.js";
-import { requestSessions } from "./auth/request-session.js";
 import { accountLifecycleHooks } from "./auth/session-hooks.js";
 import { mobileAuthOrigins } from "./auth/trusted-origins.js";
 import { createBillingService } from "./billing/billing.js";
@@ -703,48 +702,50 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     env: routerEnv(env),
   };
   const router = createRouter(routerDeps);
-  const { app, inFlight, voiceNotes, messagingRuntime } = await mountAppHttp({
-    env,
-    logger,
-    clientIp,
-    auth,
-    prisma,
-    realtime,
-    secrets,
-    artifacts,
-    home,
-    sandbox,
-    jobs,
-    events,
-    email,
-    localEmailEmulator,
-    onEmailError,
-    billing,
-    billingProvider,
-    directory,
-    pushTokens,
-    deviceSessions,
-    meetings,
-    meetingProvider,
-    meetingMedia,
-    meetingCalendar,
-    userDeviceHub,
-    userDevices,
-    userDeviceSecret,
-    browserEgressEnabled,
-    messaging,
-    messagingInstallations,
-    messagingDelivery,
-    teamChat,
-    mcpAuth,
-    routerDeps,
-    router,
-    spaceDeletionDeps,
-    integrationProviders: [stack.composio, pipedream, connectors.digitalocean],
-  });
-  const seatWorker = await startSeatWorker(seatPool, billing, REQUEST_DRAIN_MS, seatUrl);
+  let seatWorker: Awaited<ReturnType<typeof startSeatWorker>>;
+  const { app, inFlight, voiceNotes, messagingRuntime, sessionActor, stopLargeUploadSweep } =
+    await mountAppHttp({
+      env,
+      logger,
+      clientIp,
+      auth,
+      prisma,
+      realtime,
+      secrets,
+      artifacts,
+      home,
+      sandbox,
+      jobs,
+      events,
+      email,
+      localEmailEmulator,
+      onEmailError,
+      billing,
+      billingProvider,
+      directory,
+      pushTokens,
+      deviceSessions,
+      meetings,
+      meetingProvider,
+      meetingMedia,
+      meetingCalendar,
+      userDeviceHub,
+      userDevices,
+      userDeviceSecret,
+      browserEgressEnabled,
+      messaging,
+      messagingInstallations,
+      messagingDelivery,
+      teamChat,
+      mcpAuth,
+      routerDeps,
+      router,
+      spaceDeletionDeps,
+      integrationProviders: [stack.composio, pipedream, connectors.digitalocean],
+      seatQueueDown: () => seatWorker?.down(),
+    });
+  seatWorker = await startSeatWorker(seatPool, billing, REQUEST_DRAIN_MS, seatUrl);
   app.route("/", desktopSsoRoutes(analytics));
-  const { sessionActor } = requestSessions({ auth, prisma });
   const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, sessionActor, botUserDevices);
   app.use("*", logRouteMiss);
 
@@ -788,6 +789,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await stopReferralEmails?.();
         const cacheCleanup = await stoppingHomeCleanup;
         await stopOrganizationDeletions();
+        await stopLargeUploadSweep?.();
         await reconciler?.stop();
         await oauthTokenUpgrade;
         await mcpArgsMove;

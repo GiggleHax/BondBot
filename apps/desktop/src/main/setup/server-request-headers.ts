@@ -1,6 +1,6 @@
 import type { DesktopSetup } from "@rakazo/contracts";
 import { NATIVE_DEVICE_HEADER } from "@rakazo/contracts";
-import type { Session } from "electron";
+import type { BrowserWindow, Session } from "electron";
 import type { LocalSignup } from "../this-computer/local-signup.js";
 import { applyLocalSignup } from "../this-computer/local-signup.js";
 import { serverHeadersFor } from "./setup-config.js";
@@ -21,6 +21,7 @@ export function updateWindowServerHeaders(
   value: Session,
   appContentsId: number,
   setup: DesktopSetup | null,
+  ownerWindow?: Pick<BrowserWindow, "once">,
 ) {
   const existing = sessions.get(value)?.windows.get(appContentsId);
   if (existing) {
@@ -37,7 +38,8 @@ export function updateWindowServerHeaders(
     }
     return;
   }
-  installServerHeaders(value, setup, appContentsId);
+  const remove = installServerHeaders(value, setup, appContentsId);
+  if (remove && ownerWindow) ownerWindow.once("closed", remove);
 }
 export function installServerHeaders(
   value: Session,

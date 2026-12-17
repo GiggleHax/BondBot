@@ -1,7 +1,8 @@
+import { EventEmitter } from "node:events";
 import type { DesktopSetup } from "@rakazo/contracts";
-import type { Session } from "electron";
+import type { BrowserWindow, Session } from "electron";
 import { describe, expect, it, vi } from "vitest";
-import { installServerHeaders } from "./server-request-headers.js";
+import { installServerHeaders, updateWindowServerHeaders } from "./server-request-headers.js";
 
 const setup: DesktopSetup = {
   mode: "existing",
@@ -149,5 +150,22 @@ describe("server header hook", () => {
     for (const frame of ["devtools://devtools/", "chrome-extension://example/"]) {
       expect(send("https://server.example:8443/rpc", 7, frame)).toEqual({ Accept: "*/*" });
     }
+  });
+
+  it("cleans up newly registered window headers when ownerWindow closes", () => {
+    const register = vi.fn();
+    const session = { webRequest: { onBeforeSendHeaders: register } } as unknown as Session;
+    const owner = new EventEmitter() as unknown as BrowserWindow & EventEmitter;
+    updateWindowServerHeaders(session, 9, setup, owner);
+    const handler = register.mock.calls.at(-1)?.[0];
+    expect(typeof handler).toBe("function");
+    const send = () => {
+      const callback = vi.fn();
+      handler({ webContentsId: 9, url: setup.serverUrl, requestHeaders: {} }, callback);
+      return callback.mock.calls[0]![0].requestHeaders;
+    };
+    expect(send()).toEqual(setup.headers);
+    owner.emit("closed");
+    expect(send()).toEqual({});
   });
 });

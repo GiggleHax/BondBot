@@ -2,7 +2,7 @@ import type { Bot } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { ComponentProps } from "react";
 import { Suspense } from "react";
-import { IncomingCall } from "../../components/call/IncomingCall";
+import { LazyIncomingCall } from "../../components/call/LazyIncomingCall";
 import { useComputerUpdateWatch } from "../../components/computers/use-computer-update-watch";
 import { PageViewHost } from "../../components/pages/PageViewHost";
 import { GlobalVpnSwitchPrompts } from "../../components/vpn/VpnSwitchPromptBanner";
@@ -95,6 +95,7 @@ export function ShellModalsHost({
   bulkDialog,
   setBulkDialog,
   bulk,
+  pointAskActive,
   voiceTranscribe,
   voice,
   shortcutsOpen,
@@ -156,7 +157,8 @@ export function ShellModalsHost({
   bulkDialog: BulkDialogState;
   setBulkDialog: (dialog: BulkDialogState) => void;
   bulk: BulkBotSelection;
-  voiceTranscribe: boolean;
+  pointAskActive: boolean;
+  voiceTranscribe: boolean | undefined;
   voice: ReturnType<typeof useBotCall>["voice"];
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
@@ -198,13 +200,15 @@ export function ShellModalsHost({
       ) : null}
       <PageViewHost />
       <GlobalVpnSwitchPrompts vpn={vpn} botNames={botNames} activeBotId={active?.id} />
-      <IncomingCall
-        bots={bots}
-        ready={voice.ready}
-        deviceVoice={voice.deviceVoice}
-        transcribe={voiceTranscribe}
-        onAnswered={(botId) => navigate(`/app/${botId}`)}
-      />
+      {!pointAskActive && bootstrapMe?.phoneCallsEnabled && bots.some((bot) => bot.incomingCall) ? (
+        <LazyIncomingCall
+          bots={bots}
+          ready={voice.ready}
+          deviceVoice={voice.deviceVoice}
+          transcribe={voiceTranscribe}
+          onAnswered={(botId) => navigate(`/app/${botId}`)}
+        />
+      ) : null}
       <TeamComputerVpnChoice vpn={vpn} choice={teamVpnChoice} onClose={onCloseTeamVpnChoice} />
       <Suspense fallback={null}>
         <ShellDialogs
@@ -266,7 +270,7 @@ export function ShellModalsHost({
           setPeerConversation={setPeerConversation}
           active={active}
           peerBot={peerBot}
-          openNewSpace={() => dialogs.setNewSpaceOpen(true)}
+          openNewSpace={(spaceId) => dialogs.setNewSpaceOpen({ spaceId })}
           vpn={vpn}
           botNames={botNames}
           onOpenBot={(bot) => {

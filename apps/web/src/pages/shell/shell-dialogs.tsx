@@ -233,7 +233,10 @@ export function ShellDialogs({
                 { context: { spaceId: renameTarget.chat.spaceId } },
               );
             } else {
-              await rpc.groups.update({ groupId: renameTarget.chat.id, name });
+              await rpc.groups.update(
+                { groupId: renameTarget.chat.id, name },
+                { context: { spaceId: renameTarget.chat.spaceId } },
+              );
             }
             setRenameTarget(null);
             await refreshBots();

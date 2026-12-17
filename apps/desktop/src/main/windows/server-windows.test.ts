@@ -174,3 +174,25 @@ it("keeps servers independent across focus, replacement and close", () => {
   expect(desktop.currentTargetUrl).toBe("https://two.example");
   expect(hasOtherServerWindow(second)).toBe(false);
 });
+
+it("excludes stashed warm windows from lookup and selection and avoids duplicate listeners on recommit", () => {
+  const { open } = fixture();
+  const first = open("https://one.example", false);
+  const second = open("https://two.example", true);
+
+  desktop.warmServerWindows.set("https://one.example", first);
+  try {
+    expect(windowForServer("https://one.example")).toBeUndefined();
+    expect(hasOtherServerWindow(second)).toBe(false);
+    expect(selectServerWindow(first)).toBeNull();
+  } finally {
+    desktop.warmServerWindows.delete("https://one.example");
+  }
+
+  const events = second as unknown as EventEmitter;
+  const focusBefore = events.listenerCount("focus");
+  const closedBefore = events.listenerCount("closed");
+  commitServerWindow(true, selectServerWindow, () => {});
+  expect(events.listenerCount("focus")).toBe(focusBefore);
+  expect(events.listenerCount("closed")).toBe(closedBefore);
+});

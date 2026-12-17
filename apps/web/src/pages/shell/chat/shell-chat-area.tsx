@@ -3,6 +3,7 @@ import { Button } from "@rakazo/ui-web";
 import { Plus } from "lucide-react";
 import type { ComponentProps, PointerEvent } from "react";
 import { lazy, Suspense } from "react";
+import { CallReturnBar } from "../../../components/call/CallCard";
 import { toolActivityPreference } from "../../../lib/chat/tool-activity-preference";
 import { composerEnterToSendPreference } from "../../../lib/composer/composer-enter-to-send-pref";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
@@ -207,58 +208,62 @@ export function ShellChatArea({
   return (
     <>
       {multiviewOpen ? (
-        <Suspense fallback={null}>
-          <MultiviewWorkspace
-            spaceId={bootstrapMe?.spaceId ?? shellSpaceId ?? "default"}
-            isMobile={isMobileSidebar}
-            drawerOpen={mobileSidebarOpen}
-            covered={panelCoversChat}
-            bots={bots}
-            botsRef={botsRef}
-            archivedBots={archivedBots}
-            activeBotId={active?.id}
-            rpc={rpc}
-            queries={queries}
-            meId={userId}
-            streamReplies={chatPreferences.streamReplies}
-            showToolActivity={showToolActivity}
-            sandboxProvider={bootstrapMe?.sandboxProvider}
-            vpn={vpn}
-            maximizedBotId={computerOpen ? (computerBot?.id ?? null) : null}
-            onOpenNavigation={() => setMobileSidebarOpen(true)}
-            onMaximize={(targetBotId) => void openComputer(targetBotId)}
-            onOpenFullChat={openBot}
-            onOpenBot={openBot}
-            onCreateBot={() => dialogs.setCreateBotOpen(true)}
-            onExit={() => multiviewOpenPreference.set(false)}
-            refreshBots={refreshBots}
-            onBotUpdated={(updated) =>
-              setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot)))
-            }
-            onUpgrade={() => openSettings("billing")}
-            onSeen={read.markWatchedBotRead}
-            tiles={multiview}
-            modelPicker={
-              chatPreferences.composerModelPicker
-                ? { onConnect: () => openSettings("models") }
-                : null
-            }
-            onDropFiles={(bot, files) => {
-              void composer.sendFilesToTarget(
-                {
-                  kind: "bot",
-                  id: bot.id,
-                  spaceId: bot.spaceId,
-                  name: bot.name,
-                  notifyOnFinish: bot.notifyOnFinish,
-                },
-                files,
-              );
-            }}
-          />
-        </Suspense>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <CallReturnBar />
+          <Suspense fallback={null}>
+            <MultiviewWorkspace
+              spaceId={bootstrapMe?.spaceId ?? shellSpaceId ?? "default"}
+              isMobile={isMobileSidebar}
+              drawerOpen={mobileSidebarOpen}
+              covered={panelCoversChat}
+              bots={bots}
+              botsRef={botsRef}
+              archivedBots={archivedBots}
+              activeBotId={active?.id}
+              rpc={rpc}
+              queries={queries}
+              meId={userId}
+              streamReplies={chatPreferences.streamReplies}
+              showToolActivity={showToolActivity}
+              sandboxProvider={bootstrapMe?.sandboxProvider}
+              vpn={vpn}
+              maximizedBotId={computerOpen ? (computerBot?.id ?? null) : null}
+              onOpenNavigation={() => setMobileSidebarOpen(true)}
+              onMaximize={(targetBotId) => void openComputer(targetBotId)}
+              onOpenFullChat={openBot}
+              onOpenBot={openBot}
+              onCreateBot={() => dialogs.setCreateBotOpen(true)}
+              onExit={() => multiviewOpenPreference.set(false)}
+              refreshBots={refreshBots}
+              onBotUpdated={(updated) =>
+                setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot)))
+              }
+              onUpgrade={() => openSettings("billing")}
+              onSeen={read.markWatchedBotRead}
+              tiles={multiview}
+              modelPicker={
+                chatPreferences.composerModelPicker
+                  ? { onConnect: () => openSettings("models") }
+                  : null
+              }
+              onDropFiles={(bot, files) => {
+                void composer.sendFilesToTarget(
+                  {
+                    kind: "bot",
+                    id: bot.id,
+                    spaceId: bot.spaceId,
+                    name: bot.name,
+                    notifyOnFinish: bot.notifyOnFinish,
+                  },
+                  files,
+                );
+              }}
+            />
+          </Suspense>
+        </div>
       ) : (
         <ChatColumn
+          pointAsk={composer.pointAsk}
           pinTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
           onJumpToMessage={jumpToReplyMessage}
           chatBackground={chatBackground}

@@ -29,6 +29,11 @@ import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ScrollViewInstance } from "react-native";
 import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import {
+  initialWindowMetrics,
+  SafeAreaProvider,
+  SafeAreaView,
+} from "react-native-safe-area-context";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotContextCards } from "../components/bots/bot-context-cards";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
@@ -950,48 +955,52 @@ function BotSettings() {
           presentationStyle="pageSheet"
           onRequestClose={() => setAvatarOpen(false)}
         >
-          <ScrollView
-            contentContainerStyle={{ padding: 24, gap: 16 }}
-            style={{ backgroundColor: tokens.background }}
-          >
-            <NativeActionButton label={t`Done`} onPress={() => setAvatarOpen(false)} />
-            {bot ? (
-              <View style={{ alignItems: "center" }}>
-                <BotAvatar color={color} avatarSet={avatarSet} identity={bot.id} size={92} />
-              </View>
-            ) : null}
-            {bot && botLookState(color).photo ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setColor(botLookState(bot.color).color)}
-                style={{ marginTop: 12 }}
+          <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+            <SafeAreaView style={{ flex: 1, backgroundColor: tokens.background }}>
+              <ScrollView
+                contentContainerStyle={{ padding: 24, gap: 16 }}
+                style={{ flex: 1, backgroundColor: tokens.background }}
               >
-                <Text style={{ color: tokens.mutedForeground, fontSize: 15 }}>
-                  {t`Remove photo`}
-                </Text>
-              </Pressable>
-            ) : null}
-            <MenuPicker
-              label={t`Icon set`}
-              choices={avatarSetChoices}
-              value={avatarSet}
-              onChange={(next) => {
-                setAvatarSet(resolveBotAvatarSet(next));
-                setColor((current) =>
-                  parseWardrobe(current) ? current : botLookState(current).color,
-                );
-              }}
-              plain
-            />
-            {bot ? (
-              <BotLookPicker
-                value={color}
-                identity={bot.id}
-                avatarSet={avatarSet}
-                onChange={(next) => setColor(next)}
-              />
-            ) : null}
-          </ScrollView>
+                <NativeActionButton label={t`Done`} onPress={() => setAvatarOpen(false)} />
+                {bot ? (
+                  <View style={{ alignItems: "center" }}>
+                    <BotAvatar color={color} avatarSet={avatarSet} identity={bot.id} size={92} />
+                  </View>
+                ) : null}
+                {bot && botLookState(color).photo ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setColor(botLookState(bot.color).color)}
+                    style={{ marginTop: 12 }}
+                  >
+                    <Text style={{ color: tokens.mutedForeground, fontSize: 15 }}>
+                      {t`Remove photo`}
+                    </Text>
+                  </Pressable>
+                ) : null}
+                <MenuPicker
+                  label={t`Icon set`}
+                  choices={avatarSetChoices}
+                  value={avatarSet}
+                  onChange={(next) => {
+                    setAvatarSet(resolveBotAvatarSet(next));
+                    setColor((current) =>
+                      parseWardrobe(current) ? current : botLookState(current).color,
+                    );
+                  }}
+                  plain
+                />
+                {bot ? (
+                  <BotLookPicker
+                    value={color}
+                    identity={bot.id}
+                    avatarSet={avatarSet}
+                    onChange={(next) => setColor(next)}
+                  />
+                ) : null}
+              </ScrollView>
+            </SafeAreaView>
+          </SafeAreaProvider>
         </Modal>
       ) : null}
     </>

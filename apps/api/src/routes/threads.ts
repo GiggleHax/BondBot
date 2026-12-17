@@ -365,8 +365,19 @@ export function threadsRoutes(ctx: RouterContext) {
         if (!followed.length) throw new IsolationError();
         for (const botId of refused) yield { botId };
         const forward = threadEventFilter(context.actor.userId);
+        const baseStillAuthorized = context.stillAuthorized;
+        const followedBotIds = [...new Set(followed.map(({ botId }) => botId))];
+        const stillAuthorized = async () => {
+          if (baseStillAuthorized && !(await baseStillAuthorized())) return false;
+          return runAsTenant(context.actor, async () => {
+            const allowed = await Promise.all(
+              followedBotIds.map((botId) => canViewBot(deps.prisma, context.actor, botId)),
+            );
+            return allowed.every(Boolean);
+          });
+        };
         const frames = withHeartbeats(
-          context,
+          { ...context, stillAuthorized },
           (signal) =>
             mergeStreams(
               ...followed.map(({ botId, cursor, threadId }) =>

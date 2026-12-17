@@ -17,13 +17,7 @@ vi.mock("../../../components/billing/SubscriptionGate", () => ({
   useBilling: () => ({ status: billing.status, showPlans: () => {} }),
 }));
 
-import { dictation } from "../../../lib/calls/dictation";
-import {
-  composerHoldsUnsavedWork,
-  forgetUnsavedDrafts,
-  readComposerDraft,
-  replaceComposerDraft,
-} from "../../../lib/composer/composer-draft";
+import { replaceComposerDraft } from "../../../lib/composer/composer-draft";
 import { createPageSession, PagesProvider } from "../../../lib/pages/pages";
 import { voiceNotes } from "../../../lib/voice-notes/voice-notes";
 import { Composer, LARGE_PASTE_THRESHOLD } from "./composer";
@@ -115,7 +109,24 @@ function rerenderComposer(overrides: Partial<ComponentProps<typeof Composer>>) {
   act(() => root?.render(<Composer {...composerProps} />));
 }
 
-it("switches between voice chat and sending text or attachments without hiding dictation", () => {
+function stubVoiceNotesSupported() {
+  const originalMediaDevices = navigator.mediaDevices;
+  Object.defineProperty(navigator, "mediaDevices", {
+    configurable: true,
+    value: { getUserMedia: vi.fn() },
+  });
+  vi.stubGlobal("MediaRecorder", class {});
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: originalMediaDevices,
+    });
+  });
+}
+
+it("switches between voice chat and sending text or attachments without hiding voice notes", () => {
+  stubVoiceNotesSupported();
   const open = vi.fn();
   const field = renderComposer(vi.fn(), {
     phoneCallsEnabled: true,
@@ -129,7 +140,7 @@ it("switches between voice chat and sending text or attachments without hiding d
   type(field, "hello");
   expect(call()).toBeNull();
   expect(send()?.disabled).toBe(false);
-  expect(container?.querySelector('button[aria-label="Hold to talk"]')).not.toBeNull();
+  expect(container?.querySelector('button[aria-label="Record voice note"]')).not.toBeNull();
   type(field, "");
   expect(call()).toBeTruthy();
   rerenderComposer({
@@ -165,6 +176,7 @@ it("sends a pick without a caption and renews the nonce only when the pick chang
 it.each(["pill", "panel"] as const)(
   "in the %s, shows the voice button with a pick until text is typed",
   (point) => {
+    stubVoiceNotesSupported();
     const textarea = renderComposer(async () => true, {
       draftKey: "",
       pickKeys: "first",
@@ -174,10 +186,13 @@ it.each(["pill", "panel"] as const)(
     const shown = () =>
       [...(container?.querySelectorAll<HTMLButtonElement>("button[aria-label]") ?? [])]
         .map((button) => button.getAttribute("aria-label"))
-        .filter((label) => label === "Send" || label === "Talk hands-free");
+        .filter(
+          (label) =>
+            label === "Send" || label === "Talk hands-free" || label === "Record voice note",
+        );
     expect(shown()).toEqual(["Talk hands-free"]);
     type(textarea, "why");
-    expect(shown()).toEqual(["Send"]);
+    expect(shown()).toEqual(["Record voice note", "Send"]);
   },
 );
 

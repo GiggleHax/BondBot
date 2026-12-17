@@ -1,7 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, BotAvatarSet, LabFeature, Me, Space } from "@rakazo/contracts";
 import { parseLabs, withLab } from "@rakazo/contracts";
-import type { connectedAppMarks } from "@rakazo/core";
 import { chatThreadKey } from "@rakazo/core";
 import type { ComponentProps, RefObject } from "react";
 import { Suspense } from "react";

@@ -30,9 +30,13 @@ import * as z from "zod";
 import { loadVoiceCredential, voiceContext, voiceProviderFor } from "./calls/voice.js";
 import { deleteArtifactFamily, storeOwnedArtifact } from "./content/artifacts.js";
 import { readBoundedBody, readBoundedBytes } from "./http/http-body.js";
+import { crossSiteCookieGet, crossSiteCookieRequest } from "./http/rpc-route.js";
 import { sendThreadMessage } from "./threads/thread-dispatch.js";
 import type { ThreadTarget } from "./threads/thread-target.js";
 import { resolveThreadTarget } from "./threads/thread-target.js";
+import { hasCredentialVoiceConsent } from "./voice/credential-consent.js";
+import type { DeploymentVoice } from "./voice/deployment-config.js";
+import { hasDeploymentVoiceConsent } from "./voice/deployment-consent.js";
 import { createSttModelEnsurer, transcribeWithEnsurer } from "./voice/ensure-stt-model.js";
 import {
   NoTranscriberError,
@@ -100,6 +104,7 @@ export interface VoiceNoteDeps {
     dataDir: string;
     mcpAllowPrivateEndpoint?: boolean;
     maxAttachmentsPerMessage?: number;
+    deploymentVoice?: DeploymentVoice;
     /**
      * A speech server the deployment runs for everyone (`VOICE_NOTES_STT_URL`, OpenAI-compatible):
      * tried after the member's own connections, so voice notes work before anyone connects one.
@@ -212,20 +217,48 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
       where: { userId: actor.userId },
       select: { provider: true },
     });
-    const preferred = await loadVoiceCredential(deps, actor);
-    const providers = [
-      ...(preferred ? [preferred.cred.provider] : []),
-      ...rows.map((r) => r.provider).filter((p) => p !== preferred?.cred.provider),
-    ];
+    const preferred = await loadVoiceCredential(
+      deps,
+      actor,
+      undefined,
+      undefined,
+      undefined,
+      "transcribe",
+    );
     const ready: Array<{
       provider: string;
       apiKey: string;
       adapter: Awaited<ReturnType<typeof voiceProviderFor>>;
       isFallback?: boolean;
     }> = [];
+    if (preferred?.deployment) {
+      const deployment = deps.env.deploymentVoice;
+      if (
+        deployment &&
+        (await hasDeploymentVoiceConsent(deps.prisma, actor, deployment, {
+          synthesize: false,
+          transcribe: true,
+        }))
+      ) {
+        const adapter = await voiceProviderFor(deps, preferred.cred.provider);
+        if (adapter.transcribe) {
+          ready.push({ provider: preferred.cred.provider, apiKey: preferred.apiKey, adapter });
+        }
+      }
+    }
+    const providers = [
+      ...(preferred && !preferred.deployment ? [preferred.cred.provider] : []),
+      ...rows
+        .map((r) => r.provider)
+        .filter((p) => preferred?.deployment || p !== preferred?.cred.provider),
+    ];
     for (const provider of new Set(providers)) {
-      const loaded = await loadVoiceCredential(deps, actor, provider);
+      const loaded =
+        preferred && !preferred.deployment && provider === preferred.cred.provider
+          ? preferred
+          : await loadVoiceCredential(deps, actor, provider, undefined, undefined, "transcribe");
       if (!loaded) continue;
+      if (!(await hasCredentialVoiceConsent(deps.prisma, actor, provider, loaded.apiKey))) continue;
       const adapter = await voiceProviderFor(deps, provider);
       if (adapter.transcribe) ready.push({ provider, apiKey: loaded.apiKey, adapter });
     }
@@ -715,9 +748,17 @@ export function mountVoiceNoteRoutes(
   deps: VoiceNoteDeps,
   notes: ReturnType<typeof createVoiceNotes>,
   authenticate: (c: Context) => Promise<Actor | null>,
+  env: Parameters<typeof crossSiteCookieRequest>[1],
 ) {
   const changed = (spaceId: string) => deps.events.publishSpaceChange?.(spaceId, "voiceNotes");
   const handle = (fn: (c: Context, actor: Actor) => Promise<Response>) => async (c: Context) => {
+    if (
+      c.req.method === "GET"
+        ? crossSiteCookieGet(c.req.raw, env)
+        : crossSiteCookieRequest(c.req.raw, env)
+    ) {
+      return c.json({ error: "Request origin is not allowed." }, 403);
+    }
     const actor = await authenticate(c);
     if (!actor) return c.json({ error: "Unauthorized" }, 401);
     try {

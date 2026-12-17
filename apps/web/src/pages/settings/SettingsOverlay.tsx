@@ -53,7 +53,6 @@ import { MessagingSettingsPanel } from "./MessagingSettingsPanel";
 import type { OrganizationPage } from "./OrganizationSettingsPanel";
 import { OrganizationOptionsMenu, OrganizationSettingsPanel } from "./OrganizationSettingsPanel";
 import { PaymentWalletSettingsPanel } from "./PaymentWalletSettingsPanel";
-import { revealSetting, SettingsSearch } from "./SettingsSearch";
 import { SpaceSettingsPanel } from "./SpaceSettingsPanel";
 import { SpacesSettingsPanel } from "./SpacesSettingsPanel";
 import { useSettingsNavItems } from "./settings-nav";
@@ -502,15 +501,6 @@ export function SettingsOverlay({
                 </DialogClose>
               </div>
             </div>
-
-            <SettingsSearch
-              items={navItems}
-              onPick={(next, label) => {
-                if (panelBusy) return;
-                onSectionChange(next);
-                if (label) revealSetting(label);
-              }}
-            />
 
             <SpaceRpcProvider spaceId={spaceId}>
               <div

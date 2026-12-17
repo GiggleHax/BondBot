@@ -36,7 +36,6 @@ import {
   readComposerDraft,
   readComposerDraftBindings,
   readComposerRetryNonce,
-  replaceComposerDraft,
   settleComposerDraftSubmission,
   subscribeComposerDraftAccepted,
   subscribeComposerDraftReplaced,
@@ -49,7 +48,6 @@ import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { usePageSession } from "../../../lib/pages/pages";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import { chatSounds } from "../../../lib/sounds/chat-sounds";
-import { useEventListener } from "../../../lib/use-event-listener";
 import { voiceNotes, voiceNotesSupported } from "../../../lib/voice-notes/voice-notes";
 import { ComposerReplyPreview } from "../chat/chat-context";
 import type { PendingAttachment } from "../chat/chat-shared";
@@ -101,9 +99,7 @@ const ComposerBody = memo(function Composer({
   onRemoveAttachment,
   onSend,
   onStop,
-  phoneCallsEnabled,
   voiceCall,
-  dictationTranscribe,
   replyTarget,
   replyQuotes,
   quoteActions,
@@ -360,21 +356,6 @@ const ComposerBody = memo(function Composer({
       previousReply.current = { id: replyId, quote };
     }
   }, [replyId, quote, onDraftEdited]);
-  // The words must reach the committed draft before send() reads it, so the
-  // send waits one render for the state appendDictation just queued.
-  // The due send holds the edit revision the dictation left.
-  const [dictationSendDue, setDictationSendDue] = useState<number | null>(null);
-  // A failed send can recover both automatic and review-only dictation.
-  const queuedDictation = useRef<number | null>(null);
-  // A dictation that finishes while an earlier send is in flight waits for it;
-  // any edit in the meantime cancels the automatic send. It runs after the
-  // reply effect above, so a reply armed in the same commit counts as an edit.
-  useEffect(() => {
-    if (dictationSendDue === null || sending) return;
-    setDictationSendDue(null);
-    queuedDictation.current = null;
-    if (editRevision.current === dictationSendDue) void send();
-  }, [dictationSendDue, sending]);
   const {
     textareaRef,
     onTextareaScroll,
@@ -532,30 +513,6 @@ const ComposerBody = memo(function Composer({
       return;
     }
     if (chatWasDeleted(draftKey)) return;
-    // A dictation queued behind this send, and no other edit since, joins the failed
-    // words instead of going out alone; the send's error stays.
-    if (queuedDictation.current === revision + 1 && editRevision.current === revision + 1) {
-      queuedDictation.current = null;
-      setDictationSendDue(null);
-      retryNonce.current = null;
-      const queued = compositionRef.current;
-      const words = queued.text;
-      const restored = { text: `${submitted.text} ${words}`, bindings: submitted.bindings };
-      if (mountedRef.current && draftKeyRef.current === draftKey) {
-        commitComposition(restored);
-        setSelectedSkill(selectedSkill);
-        return;
-      }
-      // Once the chat was left, a composer reopened for it owns the saved draft; only a draft
-      // still holding just these words, mentions included, is this send's to restore, and the
-      // reopened field follows it. The same spelling bound to a mention there is a newer edit.
-      if (
-        readComposerDraft(draftKey) === words &&
-        JSON.stringify(readComposerDraftBindings(draftKey)) === JSON.stringify(queued.bindings)
-      )
-        replaceComposerDraft(draftKey, restored.text, restored.bindings);
-      return;
-    }
     // Restore only an untouched draft, retaining its nonce for an unchanged retry.
     // This composer still carries the reply and attachments the send carried, so
     // the in-memory nonce is safe here; the stored one is only for plain text.
@@ -762,7 +719,7 @@ const ComposerBody = memo(function Composer({
           event.preventDefault();
           textareaRef.current?.focus({ preventScroll: true });
         }}
-        className={`@container/composer grid content-end items-center rounded-[26px] border pe-2.5 ps-3 transition-colors data-[expanded=true]:rounded-[18px] [&_button:disabled]:pointer-events-auto ${
+        className={`grid content-end items-center rounded-[26px] border pe-2.5 ps-3 transition-colors data-[expanded=true]:rounded-[18px] [&_button:disabled]:pointer-events-auto ${
           point === "pill"
             ? "point-pill border-transparent bg-transparent"
             : `border-border focus-within:border-input ${docked ? "bg-card" : point ? "bg-popover" : "bg-background dark:bg-card"}`

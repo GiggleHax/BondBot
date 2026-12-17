@@ -289,7 +289,7 @@ export const MessageView = memo(function MessageView({
     () => (showToolActivity ? workOf(message.blocks, showReasoning) : null),
     [showToolActivity, message.blocks, showReasoning],
   );
-  const visibleBlocks = renderableMessageBlocks(blocks, showToolActivity);
+  const visibleBlocks = renderableMessageBlocks(blocks, showToolActivity, showReasoning);
   // Its steps and thinking stand above the reply, not inside it.
   const bodyBlocks = showToolActivity ? withoutWork(visibleBlocks) : visibleBlocks;
   const replyAt = visibleReplyStamp(
@@ -378,8 +378,8 @@ export const MessageView = memo(function MessageView({
         <OwnSenderLabel />
       ) : null}
       {quotesOnly ? (
-        <div className="flex justify-end">
-          <div className="relative flex w-fit max-w-full justify-end [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap">
+        <div className="flex justify-start">
+          <div className="relative flex w-fit max-w-full justify-start [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap">
             <div
               data-testid="message-user-bubble"
               className={cn(
@@ -445,6 +445,25 @@ export const MessageView = memo(function MessageView({
           {timeline}
         </>
       ) : null;
+    }
+    if (bodyBlocks.every((block) => block.kind === "thinking")) {
+      return (
+        <>
+          {messageContext}
+          {timeline}
+          <div className="relative space-y-1">
+            {bodyBlocks.map((block, i) => (
+              <StandaloneThinkingActivity
+                key={i}
+                text={block.text}
+                live={isLive && i === bodyBlocks.length - 1}
+              />
+            ))}
+            {hoverActions}
+          </div>
+          {pageCards}
+        </>
+      );
     }
     return (
       <>
@@ -814,13 +833,7 @@ export const MessageView = memo(function MessageView({
               messageId: message.id,
             }));
             return (
-              <div
-                key={i}
-                className={cn(
-                  "flex flex-col gap-1",
-                  message.role === "user" ? "items-end" : "items-start",
-                )}
-              >
+              <div key={i} className="flex flex-col items-start gap-1">
                 {pictures.length === 1 ? (
                   <ArtifactImage
                     target={artifactTarget}

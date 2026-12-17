@@ -10,8 +10,18 @@ import {
   reseedBotLook,
 } from "@rakazo/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, BackHandler, ScrollView, Text, TextInput, View } from "react-native";
+import { useContext, useEffect, useRef, useState } from "react";
+import {
+  AccessibilityInfo,
+  BackHandler,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
 import { NativeActionButton } from "../components/native/native-action-button";
@@ -19,6 +29,7 @@ import { cancelHeaderOptions } from "../components/native/sheet-header";
 import { MenuPicker } from "../components/ui/menu-picker";
 import { selectedSpaceId } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
+import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import type { InboxBotOutcome } from "../lib/inbox/create-inbox-bot";
 import { askForModelBeforeFirstBot, createInboxBot } from "../lib/inbox/create-inbox-bot";
 import { openChatFromInbox } from "../lib/inbox/inbox-changes";
@@ -32,6 +43,8 @@ type NewBotInput = Parameters<typeof createInboxBot>[0]["input"];
 
 /** Names a new bot and picks its look before creating it, as web's New bot dialog does. */
 export default function NewBot() {
+  const rootAvoidsKeyboard = useContext(CallKeyboardContext);
+  const insets = useSafeAreaInsets();
   const sideInsets = useSideInsets();
   const { t } = useLingui();
   const tokens = useMobileTokens();
@@ -175,76 +188,89 @@ export default function NewBot() {
           gestureEnabled: !pending,
         }}
       />
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        style={[{ flex: 1, backgroundColor: tokens.background }, sideInsets]}
-        contentContainerStyle={{ padding: 24 }}
-        keyboardShouldPersistTaps="handled"
+      <KeyboardAvoidingView
+        enabled={!rootAvoidsKeyboard && Platform.OS === "android"}
+        behavior="height"
+        style={{ flex: 1, backgroundColor: tokens.background }}
       >
-        <View style={{ alignItems: "center", marginTop: 8, marginBottom: 24 }}>
-          <BotAvatar color={appearance.color} identity={identity} avatarSet={avatarSet} size={96} />
-        </View>
-        {spaces.length > 1 ? (
-          <View style={{ marginBottom: 20 }}>
-            <MenuPicker
-              label={t`Space`}
-              choices={spaces.map((space) => ({ key: space.id, label: space.name }))}
-              value={spaceId ?? ""}
-              onChange={setSpaceId}
-              disabled={pending}
+        <ScrollView
+          automaticallyAdjustKeyboardInsets={!rootAvoidsKeyboard}
+          contentInsetAdjustmentBehavior="automatic"
+          style={[{ flex: 1, backgroundColor: tokens.background }, sideInsets]}
+          contentContainerStyle={{ padding: 24, paddingBottom: 24 + insets.bottom }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
+          <View style={{ alignItems: "center", marginTop: 8, marginBottom: 24 }}>
+            <BotAvatar
+              color={appearance.color}
+              identity={identity}
+              avatarSet={avatarSet}
+              size={96}
             />
           </View>
-        ) : null}
-        <TextInput
-          autoFocus
-          accessibilityLabel={t`Name`}
-          value={name}
-          onChangeText={setName}
-          maxLength={BOT_NAME_MAX_LENGTH}
-          autoCapitalize="words"
-          autoCorrect={false}
-          editable={!pending}
-          placeholder={t`Name your Bot`}
-          placeholderTextColor={tokens.mutedForeground}
-          returnKeyType="done"
-          onSubmitEditing={create}
-          style={{
-            height: 56,
-            borderRadius: 11,
-            backgroundColor: native.fill,
-            color: tokens.foreground,
-            fontSize: 22,
-            fontWeight: "600",
-            textAlign: "center",
-            paddingHorizontal: 14,
-          }}
-        />
-        <View style={{ marginTop: 24 }}>
-          <BotLookPicker
-            value={appearance.color}
-            identity={identity}
-            organicIdentities={ORGANIC_PREVIEW_IDENTITIES}
-            avatarSet={avatarSet}
-            disabled={pending}
-            onChange={(color, picked) => {
-              userPickedLook.current = true;
-              setLook((current) => ({ ...current, color, identity: picked ?? current.identity }));
+          {spaces.length > 1 ? (
+            <View style={{ marginBottom: 20 }}>
+              <MenuPicker
+                label={t`Space`}
+                choices={spaces.map((space) => ({ key: space.id, label: space.name }))}
+                value={spaceId ?? ""}
+                onChange={setSpaceId}
+                disabled={pending}
+              />
+            </View>
+          ) : null}
+          <TextInput
+            autoFocus
+            accessibilityLabel={t`Name`}
+            value={name}
+            onChangeText={setName}
+            maxLength={BOT_NAME_MAX_LENGTH}
+            autoCapitalize="words"
+            autoCorrect={false}
+            editable={!pending}
+            placeholder={t`Name your Bot`}
+            placeholderTextColor={tokens.mutedForeground}
+            returnKeyType="done"
+            onSubmitEditing={create}
+            style={{
+              height: 56,
+              borderRadius: 11,
+              backgroundColor: native.fill,
+              color: tokens.foreground,
+              fontSize: 22,
+              fontWeight: "600",
+              textAlign: "center",
+              paddingHorizontal: 14,
             }}
           />
-        </View>
-        {error ? (
-          <Text accessibilityRole="alert" style={{ color: tokens.destructive, marginTop: 16 }}>
-            {error}
-          </Text>
-        ) : null}
-        <NativeActionButton
-          fill
-          label={pending ? t`Creating…` : t`Create`}
-          disabled={!trimmed || pending || !spacesReady || botsLocked}
-          onPress={create}
-          style={{ marginTop: 28, borderRadius: 28 }}
-        />
-      </ScrollView>
+          <View style={{ marginTop: 24 }}>
+            <BotLookPicker
+              value={appearance.color}
+              identity={identity}
+              organicIdentities={ORGANIC_PREVIEW_IDENTITIES}
+              avatarSet={avatarSet}
+              disabled={pending}
+              onChange={(color, picked) => {
+                userPickedLook.current = true;
+                setLook((current) => ({ ...current, color, identity: picked ?? current.identity }));
+              }}
+            />
+          </View>
+          {error ? (
+            <Text accessibilityRole="alert" style={{ color: tokens.destructive, marginTop: 16 }}>
+              {error}
+            </Text>
+          ) : null}
+          <NativeActionButton
+            fill
+            label={pending ? t`Creating…` : t`Create`}
+            disabled={!trimmed || pending || !spacesReady || botsLocked}
+            onPress={create}
+            style={{ marginTop: 28, borderRadius: 28 }}
+          />
+        </ScrollView>
+      </KeyboardAvoidingView>
     </>
   );
 }

@@ -117,6 +117,21 @@ describe("BotAvatar", () => {
     expect(stops.some((stop) => stop.getAttribute("data-stop-color") === "#ff3e51")).toBe(true);
   });
 
+  it("distinguishes an active character bot from its typing dots", () => {
+    const props = {
+      status: "running",
+      motion: "running" as const,
+      avatarSet: "hoodie" as const,
+      color: "#FF3E51",
+    };
+    const view = render(props.color, props.avatarSet, props);
+    expect(view.querySelector('[aria-label="Working"]')).not.toBeNull();
+    act(() => root?.render(<BotAvatar {...props} composing />));
+    expect(view.querySelector("svg")).toBeNull();
+    expect(view.querySelector('[aria-label="Working"]')).toBeNull();
+    expect(view.firstElementChild?.childElementCount).toBe(3);
+  });
+
   it("renders the thinking pose only while the production mobile store has a genuine marker", () => {
     mobileLogoAvatarActivity.hydrate("native-test", {
       threadId: "native-thread",

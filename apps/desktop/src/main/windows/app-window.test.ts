@@ -681,4 +681,46 @@ describe("loadAppUrl", () => {
     expect(contents.listenerCount("render-process-gone")).toBe(0);
     mountCheck.resolve("pending");
   });
+
+  it("multiplexes session.webRequest.onCompleted across concurrent loads on the same session", async () => {
+    let onCompletedHandler:
+      | ((details: { webContentsId: number; resourceType: string; statusCode: number }) => void)
+      | null = null;
+    const onCompleted = vi.fn((_filterOrNull: unknown, listener?: typeof onCompletedHandler) => {
+      onCompletedHandler = _filterOrNull === null ? null : (listener ?? null);
+    });
+    const sharedSession = { webRequest: { onCompleted } };
+    const secondLoad = deferred<void>();
+
+    const firstContents = Object.assign(new EventEmitter(), {
+      id: 101,
+      session: sharedSession,
+      loadURL: vi.fn(async () => {
+        onCompletedHandler?.({ webContentsId: 101, resourceType: "mainFrame", statusCode: 200 });
+      }),
+      isDestroyed: () => false,
+      isCrashed: () => false,
+    });
+    const secondContents = Object.assign(new EventEmitter(), {
+      id: 102,
+      session: sharedSession,
+      loadURL: vi.fn(async () => {
+        await secondLoad.promise;
+        onCompletedHandler?.({ webContentsId: 102, resourceType: "mainFrame", statusCode: 503 });
+      }),
+      isDestroyed: () => false,
+      isCrashed: () => false,
+    });
+
+    const firstPending = loadAppUrl({ webContents: firstContents } as never, TARGET, false);
+    const secondPending = loadAppUrl({ webContents: secondContents } as never, TARGET, false);
+
+    await expect(firstPending).resolves.toBe("ready");
+    // Finishing the first load must not detach the shared onCompleted listener while the second is active.
+    expect(onCompletedHandler).not.toBeNull();
+
+    secondLoad.resolve();
+    await expect(secondPending).rejects.toThrow("The server answered with HTTP 503.");
+    expect(onCompletedHandler).toBeNull();
+  });
 });

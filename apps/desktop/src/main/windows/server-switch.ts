@@ -21,6 +21,7 @@ import {
 import { revealAppWindow, syncWindowBoundsFrom } from "./app-window.js";
 import type { ParsedDeepLink } from "./deep-link.js";
 import { navigateWindowToDeepLink } from "./deep-link.js";
+import { cancelOfflineRecovery, isOfflineRecovering } from "./offline-recovery.js";
 import { revealSecondInstanceWindow } from "./second-instance.js";
 import { windowForServer } from "./server-windows.js";
 
@@ -202,6 +203,11 @@ export function activateWarmServerWindow(
 
 export function stashWarmServerWindow(previous: BrowserWindow | null) {
   if (previous === null || previous.isDestroyed() || previous === desktop.mainWindow) return;
+  if (isOfflineRecovering(previous)) {
+    cancelOfflineRecovery(previous);
+    previous.destroy();
+    return;
+  }
   const previousUrl = appWindowTargets.get(previous);
   const normalizedPrevious = previousUrl ? (normalizeServerUrl(previousUrl) ?? previousUrl) : null;
   const keepWarm =
@@ -353,7 +359,10 @@ export async function openClosedPageServer(link: ParsedDeepLink, rebuildMenu: ()
     target = await saved();
   } while (pendingServerOpen());
   if (!target || desktop.quitting) return;
-  if (!windowForServer(target.serverUrl)) await switchServer(target, rebuildMenu, true);
+  const normalizedTarget = normalizeServerUrl(target.serverUrl) ?? target.serverUrl;
+  if (!windowForServer(target.serverUrl) || desktop.warmServerWindows.has(normalizedTarget)) {
+    await switchServer(target, rebuildMenu, true);
+  }
   const win = windowForServer(target.serverUrl);
   if (win && navigateWindowToDeepLink(win, link, target.serverUrl)) revealSecondInstanceWindow(win);
 }

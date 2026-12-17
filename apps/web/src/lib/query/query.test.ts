@@ -133,7 +133,7 @@ describe("the chat a space reopens with", () => {
 });
 
 describe("the shared query client", () => {
-  it("refreshes a screen every time it opens, even right after a read", async () => {
+  it("reuses fresh data on remount within staleTime and refetches after invalidation", async () => {
     const queryFn = vi.fn(async () => "value");
     const options = { queryKey: ["screen-open-test"], queryFn };
     for (const _open of [1, 2]) {
@@ -142,6 +142,13 @@ describe("the shared query client", () => {
       await vi.waitFor(() => expect(observer.getCurrentResult().isFetching).toBe(false));
       unsubscribe();
     }
+    expect(queryFn).toHaveBeenCalledTimes(1);
+
+    await queryClient.invalidateQueries({ queryKey: ["screen-open-test"] });
+    const observer = new QueryObserver(queryClient, options);
+    const unsubscribe = observer.subscribe(() => undefined);
+    await vi.waitFor(() => expect(observer.getCurrentResult().isFetching).toBe(false));
+    unsubscribe();
     expect(queryFn).toHaveBeenCalledTimes(2);
   });
 });

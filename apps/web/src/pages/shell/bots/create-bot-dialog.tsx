@@ -15,6 +15,9 @@ import {
   COMPUTER_DISK_MAX_GB,
   COMPUTER_DISK_MIN_GB,
   formatStorageBytes,
+  isIllustratedSet,
+  parseWardrobe,
+  wardrobeValue,
 } from "@rakazo/contracts";
 import type { ExistingBotLook, NewBotLook } from "@rakazo/core";
 import {
@@ -394,7 +397,15 @@ export function CreateBotDialog({
         icon: (
           <span className="inline-flex size-4.5 shrink-0 items-center justify-center overflow-hidden [&_svg]:size-full">
             <BotAvatar
-              color={primaryRow.look.color}
+              color={
+                isIllustratedSet(set.id) && !parseWardrobe(primaryRow.look.color)
+                  ? wardrobeValue(primaryRow.look.color, {
+                      prop: "mail",
+                      hat: "none",
+                      outfit: "pilot",
+                    })
+                  : primaryRow.look.color
+              }
               avatarSet={set.id}
               identity={newBotPreviewIdentity(set.id, primaryRow.look)}
               activity="idle"

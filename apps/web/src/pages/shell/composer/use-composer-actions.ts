@@ -357,7 +357,7 @@ export function useComposerActions({
         }
       } catch {}
     },
-    [],
+    [clearReadBoundary, rpc],
   );
   const reactToMessage = useCallback(
     async (message: ThreadMessage, reaction: MessageReaction) => {
@@ -389,7 +389,7 @@ export function useComposerActions({
         setSendError(errorText(error, t`Could not update reaction`));
       }
     },
-    [t],
+    [rpc, setSendError, t],
   );
   const skipLabels = useMemo(
     () => ({
@@ -533,8 +533,13 @@ export function useComposerActions({
       setSendError(null);
       clearReadBoundary();
       setSentCount((count) => count + 1);
+      const nativeCalendarDeviceKey = groupTarget ? undefined : foregroundMacAppsDeviceKey();
       // BondBot: production sends go through the offline outbox, which draws its own bubble.
-      const usesOutbox = import.meta.env.MODE !== "test" && !plan.shouldRunRoutines;
+      const usesOutbox =
+        import.meta.env.MODE !== "test" &&
+        !plan.shouldRunRoutines &&
+        !pointSend &&
+        !nativeCalendarDeviceKey;
       const pendingText = replyTextWithComments(
         sentQuotes.map((quote) => quote.comment),
         trimmed,
@@ -626,7 +631,7 @@ export function useComposerActions({
           );
           await sendQueue.enqueue({
             clientNonce,
-            spaceId: selectedSpaceId(),
+            spaceId: spaceId ?? selectedSpaceId(),
             target: groupTarget ? { groupId: groupTarget } : { botId: botTarget! },
             text: trimmed || undefined,
             mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
@@ -637,6 +642,7 @@ export function useComposerActions({
                 : (replyToMessageId ?? replyAtSend?.id),
             replyQuotes: sentQuotes.length ? sentQuotes : undefined,
             fromPage: !reroutedToGroup && replyToMessageId ? true : undefined,
+            expectedThreadId: groupTarget ? undefined : expectedThreadId,
             files,
           });
           accepted = true;
@@ -721,7 +727,7 @@ export function useComposerActions({
           replyQuotes: sentQuotes.length ? sentQuotes : undefined,
           fromPage: !reroutedToGroup && replyToMessageId ? true : undefined,
           expectedThreadId,
-          nativeCalendarDeviceKey: groupTarget ? undefined : foregroundMacAppsDeviceKey(),
+          nativeCalendarDeviceKey,
         } as const;
         // The routines run in the same server operation as the message: both or neither.
         setPendingSendBotId(botTarget);
@@ -806,10 +812,11 @@ export function useComposerActions({
       pendingAttachments,
       pointAsk,
       bootstrapMe,
+      rpc,
+      spaceId,
       setSendError,
       t,
       i18n.locale,
-      bootstrapMe,
     ],
   );
   const stopRun = useCallback(async () => {
@@ -865,7 +872,7 @@ export function useComposerActions({
       sendingRef.current = false;
       setSending(false);
     }
-  }, [sending, t]);
+  }, [rpc, sending, setSendError, t]);
 
   function dismissComposerError() {
     // The strip shows one message at a time, so only dismiss the run failure when it is the
@@ -984,7 +991,7 @@ export function useComposerActions({
             );
             await sendQueue.enqueue({
               clientNonce,
-              spaceId: target.spaceId ?? selectedSpaceId(),
+              spaceId: target.spaceId ?? spaceId ?? selectedSpaceId(),
               target: rpcTarget,
               imageHandling: "confirm",
               files: queuedFiles,
@@ -1048,7 +1055,7 @@ export function useComposerActions({
           return false;
         }
       },
-      [bootstrapMe, flushPendingBrowserNotifications, setSendError, skipLabels, t],
+      [bootstrapMe, flushPendingBrowserNotifications, rpc, setSendError, skipLabels, spaceId, t],
     ),
   };
 }

@@ -61,6 +61,7 @@ vi.mock("react-native-svg", () => {
   return {
     default: element("svg"),
     SvgXml: () => createElement("svg"),
+    Circle: element("circle"),
     Ellipse: element("ellipse"),
     G: element("g"),
     Path: element("path"),

@@ -167,6 +167,8 @@ export function ComputerKeyboardBar({
         {
           borderTopColor: tokens.border,
           backgroundColor: tokens.background,
+          paddingLeft: Math.max(insets.left, 8),
+          paddingRight: Math.max(insets.right, 8),
           paddingBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 8),
         },
       ]}
@@ -249,7 +251,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 4,
     borderTopWidth: 1,
-    paddingHorizontal: 8,
     paddingTop: 8,
   },
   input: {

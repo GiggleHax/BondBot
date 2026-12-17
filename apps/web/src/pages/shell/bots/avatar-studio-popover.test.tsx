@@ -137,13 +137,14 @@ describe("selectable bot icon sets", () => {
     await click("Customize bot avatar");
     expect(button("No headwear").getAttribute("aria-pressed")).toBe("true");
     expect(button("No accessory").getAttribute("aria-pressed")).toBe("true");
-    const choices = document.querySelectorAll<HTMLButtonElement>(
+    const accessories = document.querySelector('[data-slot="disclosure"]')!;
+    const choices = accessories.querySelectorAll<HTMLButtonElement>(
       'button[aria-pressed="true"]:has(img)',
     );
     expect(choices).toHaveLength(2);
     for (const choice of choices) await act(async () => choice.click());
     expect(changed).not.toHaveBeenCalled();
-    const alternative = document.querySelector<HTMLButtonElement>(
+    const alternative = accessories.querySelector<HTMLButtonElement>(
       'button[aria-pressed="false"]:has(img)',
     );
     await act(async () => alternative!.click());

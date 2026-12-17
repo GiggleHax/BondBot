@@ -117,6 +117,7 @@ interface MountAppHttpParams {
   router: ReturnType<typeof createRouter>;
   spaceDeletionDeps: SpaceDeletionDeps;
   integrationProviders?: ReadonlyArray<{ describe(): { id: string } } | undefined>;
+  seatQueueDown?: () => boolean | undefined;
 }
 
 export async function mountAppHttp(params: MountAppHttpParams) {
@@ -158,6 +159,7 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     router,
     spaceDeletionDeps,
     integrationProviders = [],
+    seatQueueDown,
   } = params;
 
   const app = new Hono();
@@ -285,7 +287,11 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     env,
     (c) => sessionActor(c.req.raw),
   );
-  mountFileRoutes(app, { prisma, artifacts, events, env }, sessionActor);
+  const { stopLargeUploadSweep } = mountFileRoutes(
+    app,
+    { prisma, artifacts, events, env },
+    sessionActor,
+  );
   mountAccountImportRoute(
     app,
     { ...spaceDeletionDeps, maxArtifactBytes: env.maxUploadSizeBytes, realtime },
@@ -350,6 +356,7 @@ export async function mountAppHttp(params: MountAppHttpParams) {
         jobs: env.wakeupDriver,
         realtime: realtime.describe().id,
         secrets: secrets.describe(),
+        seatQueueDown: seatQueueDown?.(),
         degraded: secrets.describe().capabilities.degraded ?? false,
         revision: env.gitSha ?? null,
       }),
@@ -357,5 +364,5 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     ),
   );
 
-  return { app, inFlight, voiceNotes, messagingRuntime };
+  return { app, inFlight, voiceNotes, messagingRuntime, sessionActor, stopLargeUploadSweep };
 }

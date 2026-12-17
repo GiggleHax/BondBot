@@ -1035,9 +1035,15 @@ async function stopAfterCheckpoint(
   try {
     result = await stop(checkpoint === "damaged");
   } catch (error) {
+    if (isSandboxPausedError(error)) return "paused";
     if (checkpoint !== "ready" || !limitReached || isSandboxGoneError(error) || !cannotStop(error))
       throw error;
-    result = await stop(true);
+    try {
+      result = await stop(true);
+    } catch (retryError) {
+      if (isSandboxPausedError(retryError)) return "paused";
+      throw retryError;
+    }
   }
   return result === "paused" || checkpoint === "paused" ? "paused" : "stopped";
 }

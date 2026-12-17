@@ -95,7 +95,7 @@ export function useChatRead({
       if (!manuallyUnread.current.has(id)) updateBotUnread(id, false);
       return answer.unreadAfterSeq;
     },
-    [readInOrder, updateBotUnread, endBotWake],
+    [readInOrder, rpc, updateBotUnread, endBotWake],
   );
   const markBotUnread = useCallback(
     async (id: string, messageId?: string) => {
@@ -113,7 +113,7 @@ export function useChatRead({
       if (messageId && readVisit.current.visit === visit) setMarkedUnread({ visit, messageId });
       updateBotUnread(id, true);
     },
-    [readInOrder, updateBotUnread],
+    [readInOrder, rpc, updateBotUnread],
   );
   // A bot the user marked unread by hand stays unread until they open it again,
   // otherwise the auto-read below would undo the action on the next window focus.
@@ -173,7 +173,7 @@ export function useChatRead({
           readVisibleGroups.current.delete(groupId);
         });
     },
-    [readInOrder, captureReadBoundary],
+    [readInOrder, rpc, captureReadBoundary, setGroups],
   );
   /** A new bot reply in an open group is read again, once per reply. */
   const markGroupReadOnReply = useCallback(

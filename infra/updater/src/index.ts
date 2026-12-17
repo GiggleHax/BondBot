@@ -243,7 +243,7 @@ export function createUpdaterApp(
   return Object.assign(app, {
     checkAndApplyBondbotUpdate: bondbot.checkAndApplyBondbotUpdate,
     waitForActiveRun: async () => {
-      await activeRun;
+      await Promise.all([activeRun, bondbot.waitForActiveRun()]);
     },
     // In-process entry point: scheduled work cannot weaken its safeguards or choose a fork.
     applyScheduledUpdate: () =>

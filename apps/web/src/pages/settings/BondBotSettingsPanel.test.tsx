@@ -236,11 +236,16 @@ it("auditions sounds automatically on dropdown hover and click even while sounds
     expect(found).not.toBeNull();
     return found!;
   });
+  // Turning a sound off does not preview; turning it back on previews immediately.
+  await act(async () => blipsOption.click());
+  expect(previewVoiceMock).not.toHaveBeenCalled();
   await act(async () => blipsOption.click());
   expect(previewVoiceMock).toHaveBeenCalledWith(
     "thinking",
     expect.objectContaining({ id: "mainframe-blips" }),
   );
+  // Turn one off so "Select all" re-enables all 9 below.
+  await act(async () => blipsOption.click());
 
   const selectAllBtn = document.querySelector<HTMLButtonElement>(
     '[data-testid="sound-picker-all-thinking"]',

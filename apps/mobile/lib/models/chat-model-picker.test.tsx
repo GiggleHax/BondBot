@@ -116,7 +116,9 @@ const catalog = Array.from({ length: 11 }, (_, index) => ({
 vi.mock("../platform/app-version", () => ({ analyticsAppVersion: () => undefined }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("react-native-safe-area-context", () => ({
+  initialWindowMetrics: null,
   useSafeAreaInsets: () => ({ bottom: 34 }),
+  SafeAreaProvider: ({ children }: { children: ReactNode }) => createElement("div", {}, children),
   SafeAreaView: ({ children }: { children: ReactNode }) => createElement("div", {}, children),
 }));
 vi.mock("../layout/floating-header", () => ({ useFloatingHeaderInset: () => mocks.headerInset }));
@@ -1292,7 +1294,7 @@ describe("model role lists", () => {
     const main = section("Main model");
     expect([...main.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
       "1Model 1OpenRouter, High",
-      "2Model 2OpenRouter, Medium",
+      "2Model 2OpenRouter, Low",
       "Add fallback",
     ]);
     const approval = [...section("Approval model").querySelectorAll("button")];
@@ -1308,7 +1310,7 @@ describe("model role lists", () => {
     await renderModels();
     expect(
       [...section("Main model").querySelectorAll("button")].map((button) => button.textContent),
-    ).toEqual(["1Choose a model", "2Model 2OpenRouter, Medium"]);
+    ).toEqual(["1Choose a model", "2Model 2OpenRouter, Low"]);
   });
 
   it("adds a fallback from the shared picker and saves it immediately", async () => {
@@ -1975,7 +1977,7 @@ describe("several connections for one provider", () => {
     await renderModels();
     expect(
       [...section("Main model").querySelectorAll("button")].map((button) => button.textContent),
-    ).toEqual(["1Model 1OpenRouter, High", "2Model 1OpenRouter (Work), Medium", "Add fallback"]);
+    ).toEqual(["1Model 1OpenRouter, High", "2Model 1OpenRouter (Work), Low", "Add fallback"]);
     expect(
       [...section("Main model").querySelectorAll('[role="button"]')].map((button) =>
         button.getAttribute("aria-label"),

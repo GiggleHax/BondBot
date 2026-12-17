@@ -351,11 +351,13 @@ export const Transcript = memo(function Transcript({
     }
     return map;
   }, [reactionView.visibleMessages]);
+  const showReasoning = reasoningPreference.use();
   // A reply made only of quotes has no blocks of its own to show.
   const shown = useCallback(
     (message: ThreadMessage) =>
-      messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes),
-    [showToolActivity],
+      messageHasVisibleBlocks(message.blocks, showToolActivity, showReasoning) ||
+      Boolean(message.replyQuotes),
+    [showToolActivity, showReasoning],
   );
   const { visibleReceipts, items } = useMemo(() => {
     const visibleReceipts = reactionView.visibleMessages.filter(shown);
@@ -488,7 +490,6 @@ export const Transcript = memo(function Transcript({
     return { ids, lastIsOwn: previousOwn };
   }, [shownItems, meId, separatorIds, unreadDividerId]);
   const rowKey = useRowKeys(messages);
-  const showReasoning = reasoningPreference.use();
   // A bot whose steps are on show needs no second line saying that it works.
   const idleBots = useMemo(() => {
     const shownWorking = new Set(
@@ -1124,10 +1125,7 @@ export const Transcript = memo(function Transcript({
                     </div>
                   </div>
                   {!peerReceipt ? (
-                    <MessageReactionChips
-                      reactions={messageReactions}
-                      align={message.role === "user" ? "end" : "start"}
-                    />
+                    <MessageReactionChips reactions={messageReactions} align="start" />
                   ) : null}
                 </div>
               </Fragment>

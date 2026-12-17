@@ -577,7 +577,7 @@ function toAgentTool(
       },
     );
   const sequential = runsInOrder(tool);
-  if (!sequential && !viaUseTool) {
+  if (!sequential && !viaUseTool && tool.name !== "message_user") {
     host.batchCoordinator?.registerTool(exposedName, executeDirect);
   }
   const agentTool: AgentTool = {
@@ -701,9 +701,7 @@ function toAgentTool(
     },
     execute: (toolCallId, params, signal) =>
       host.batchCoordinator
-        ? host.batchCoordinator.runOrAwait(toolCallId, params, (id, p) =>
-            executeDirect(id, p, signal),
-          )
+        ? host.batchCoordinator.runOrAwait(toolCallId, params, signal, executeDirect)
         : executeDirect(toolCallId, params, signal),
   };
   // Pi runs a batch's calls at once; messages to the person still arrive in the order sent,

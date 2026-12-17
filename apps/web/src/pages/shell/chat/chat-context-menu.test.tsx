@@ -3,7 +3,7 @@
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import type { Bot, BotSection, Group, Space, SpaceBot } from "@rakazo/contracts";
-import { act, useState } from "react";
+import { act, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
@@ -31,6 +31,7 @@ const remoteRpc = vi.hoisted(() => ({
 const rpcForSpaceMock = vi.hoisted(() => vi.fn(() => remoteRpc));
 
 vi.mock("../../../lib/query/rpc", () => ({
+  rpc: {},
   rpcForSpace: rpcForSpaceMock,
 }));
 
@@ -81,6 +82,7 @@ describe("useChatMenu across spaces", () => {
       id: "bot-other",
       spaceId: "space-2",
       name: "Work Bot",
+      color: "#10B981",
       pinned: false,
       sectionId: null,
       unread: false,
@@ -132,7 +134,7 @@ describe("useChatMenu across spaces", () => {
         openChatSettings,
         openSpaceChat,
       });
-      return <>{menuState.content}</>;
+      return <Suspense fallback={null}>{menuState.content}</Suspense>;
     }
 
     const root = createRoot(container);

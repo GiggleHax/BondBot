@@ -186,6 +186,7 @@ import {
   openServerUrls,
   restoreServerWindow,
   selectServerWindow,
+  serverWindowTarget,
 } from "./windows/server-windows.js";
 import { repairInstalledWindowsShortcuts } from "./windows/win-shortcut-repair.js";
 import { registerWindowControls } from "./windows/window-controls.js";
@@ -346,29 +347,44 @@ function setupWithAccessToken(
     ? { ...setup, headers: { ...setup.headers, "Cf-Access-Token": token } }
     : setup;
 }
-function probeServerDocument(url: string, value: Session, reuseToken = true) {
+function setupForWindowOrigin(win: BrowserWindow, origin: string): DesktopSetup | null {
+  const registered = serverWindowTarget(win.webContents)?.setup;
+  if (registered && safeUrlOrigin(registered.serverUrl) === origin) return registered;
+  if (desktop.currentSetup && safeUrlOrigin(desktop.currentSetup.serverUrl) === origin) {
+    return desktop.currentSetup;
+  }
+  return desktop.savedServers.find((entry) => safeUrlOrigin(entry.serverUrl) === origin) ?? null;
+}
+function probeServerDocument(
+  url: string,
+  value: Session,
+  reuseToken = true,
+  setup: DesktopSetup | null = desktop.currentSetup,
+  allowAuthChallenge = false,
+) {
   const origin = safeUrlOrigin(url);
-  if (desktop.currentSetup?.mode !== "existing" || !origin?.startsWith("https://")) {
-    return probeDocument(url);
+  if (setup?.mode !== "existing" || !origin?.startsWith("https://")) {
+    return probeDocument(url, serverHeadersFor(url, setup), allowAuthChallenge);
   }
   return probeAccessDocument(url, {
     previousToken: reuseToken ? accessTokens.get(value)?.get(origin) : undefined,
+    allowAuthChallenge,
     signIn: signInToCloudflareAccess,
     useToken: (token) => {
       const tokens = accessTokens.get(value) ?? new Map<string, string>();
       tokens.set(origin, token);
       accessTokens.set(value, tokens);
-      const win = desktop.mainWindow;
-      if (
-        win &&
-        !win.isDestroyed() &&
-        win.webContents.session === value &&
-        safeUrlOrigin(desktop.currentSetup?.serverUrl ?? "") === origin
-      ) {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (win.isDestroyed() || win.webContents.session !== value) continue;
+        const target = appWindowTargets.get(win);
+        if (!target || safeUrlOrigin(target) !== origin) continue;
+        const winSetup = setupForWindowOrigin(win, origin) ?? setup;
+        if (winSetup?.mode !== "existing" || safeUrlOrigin(winSetup.serverUrl) !== origin) continue;
         updateWindowServerHeaders(
           value,
           win.webContents.id,
-          setupWithAccessToken(value, desktop.currentSetup),
+          setupWithAccessToken(value, winSetup),
+          win,
         );
       }
     },
@@ -378,20 +394,25 @@ function watchAccessNavigation(value: Session) {
   if (watchedAccessSessions.has(value)) return;
   watchedAccessSessions.add(value);
   value.webRequest.onHeadersReceived((details, callback) => {
-    const win = desktop.mainWindow;
+    const win = BrowserWindow.getAllWindows().find(
+      (candidate) =>
+        !candidate.isDestroyed() &&
+        candidate.webContents.session === value &&
+        candidate.webContents.id === details.webContentsId,
+    );
     const target = win && appWindowTargets.get(win);
+    const origin = target ? safeUrlOrigin(target) : null;
+    const winSetup = win && origin ? setupForWindowOrigin(win, origin) : null;
     if (
       !win ||
-      win.isDestroyed() ||
       !target ||
-      desktop.currentSetup?.mode !== "existing" ||
-      safeUrlOrigin(desktop.currentSetup.serverUrl) !== safeUrlOrigin(target) ||
-      win.webContents.session !== value ||
-      win.webContents.id !== details.webContentsId ||
+      !origin ||
+      winSetup?.mode !== "existing" ||
+      safeUrlOrigin(winSetup.serverUrl) !== origin ||
       details.resourceType !== "mainFrame" ||
       details.method !== "GET" ||
       !details.url.startsWith("https://") ||
-      safeUrlOrigin(details.url) !== safeUrlOrigin(target) ||
+      safeUrlOrigin(details.url) !== origin ||
       !isCloudflareAccessChallenge(details.responseHeaders)
     ) {
       callback({});
@@ -402,12 +423,11 @@ function watchAccessNavigation(value: Session) {
     accessRefreshes.add(win);
     const refresh = async () => {
       try {
-        const error = await probeServerDocument(details.url, value, false);
+        const error = await probeServerDocument(details.url, value, false, winSetup);
         if (error) throw error;
         if (
-          desktop.mainWindow === win &&
           !win.isDestroyed() &&
-          safeUrlOrigin(desktop.currentSetup?.serverUrl ?? "") === safeUrlOrigin(details.url)
+          safeUrlOrigin(appWindowTargets.get(win) ?? "") === safeUrlOrigin(details.url)
         )
           await win.loadURL(details.url);
       } finally {
@@ -461,6 +481,7 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
         resolved.value,
         warm.webContents.id,
         setupWithAccessToken(resolved.value, desktop.currentSetup),
+        warm,
       );
       if (mode === "alongside") revealSecondInstanceWindow(win);
     } else {
@@ -528,9 +549,10 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
     if (!switching && win !== null && !win.isDestroyed()) {
       const recoveredWindow = win;
       const recoveredTarget = target;
+      const launchSetup = desktop.currentSetup;
       const launchHeaders = serverHeadersFor(
         targetUrl,
-        setupWithAccessToken(recoveredTarget?.value, desktop.currentSetup),
+        setupWithAccessToken(recoveredTarget?.value, launchSetup),
       );
       desktop.currentTargetUrl = targetUrl;
       desktop.setupError = null;
@@ -539,7 +561,10 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
         targetUrl,
         errorDetail(error) ?? probeFailureMessage(error),
         {
-          probe: (urlToProbe) => probeDocument(urlToProbe, launchHeaders, true),
+          probe: (urlToProbe) =>
+            recoveredTarget
+              ? probeServerDocument(urlToProbe, recoveredTarget.value, true, launchSetup, true)
+              : probeDocument(urlToProbe, launchHeaders, true),
           load: (w, u) => loadAppUrl(w, u, false),
           isQuitting: () => desktop.quitting,
           canAttempt: () => !isSetupSaveInProgress() && !appOpener.busy(),
@@ -600,8 +625,6 @@ function syncHostComputerAccess() {
   installApplicationMenu();
   refreshTray?.();
 }
-const committedServerWindows = new WeakSet<BrowserWindow>();
-
 function reconcileServerWindows(owner?: BrowserWindow) {
   if (desktop.quitting || isSetupSaveInProgress() || appOpener.busy()) return;
   const target = selectServerWindow(owner);
@@ -626,11 +649,8 @@ function commitPendingAppSwitch(alongside = false) {
     // Stash the replaced window in the warm cache before commitServerWindow clears/destroys it.
     commitServerSwitchWindow();
   }
-  if (win && !committedServerWindows.has(win)) {
-    committedServerWindows.add(win);
+  if (win) {
     commitServerWindow(alongside, reconcileServerWindows, serverWindowClosed);
-  } else if (alongside) {
-    commitServerWindow(true, reconcileServerWindows, serverWindowClosed);
   }
   if (win && !isSetupSaveInProgress()) commitServerSession(win);
   syncHostComputerAccess();

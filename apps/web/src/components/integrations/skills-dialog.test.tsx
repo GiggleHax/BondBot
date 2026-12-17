@@ -29,6 +29,9 @@ const installsKey = ["capabilities", "list"];
 vi.mock("../../lib/query/query", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/query/query")>();
   const queries = {
+    me: {
+      queryOptions: () => ({ queryKey: ["me"], queryFn: async () => null }),
+    },
     marketplace: {
       catalog: {
         queryOptions: () => ({ queryKey: ["catalog"], queryFn: () => api.catalog() }),
@@ -530,14 +533,14 @@ describe("SkillsDialog installed packs", () => {
 
   it("names the skill count once for a pack outside the catalog", async () => {
     const skills = ["one", "two", "three"].map((name) => ({ name, description: name }));
+    const outsidePack = {
+      ...install,
+      source: "https://github.com/example/other",
+      config: { ...install.config, skills },
+    };
     api.catalog.mockResolvedValue(catalog);
-    api.installs.mockResolvedValue([
-      {
-        ...install,
-        source: "https://github.com/example/other",
-        config: { ...install.config, skills },
-      },
-    ]);
+    api.installs.mockResolvedValue([outsidePack]);
+    api.skills.mockResolvedValue(skills.map(({ name }) => member(outsidePack, name)));
     await render();
     const row = await vi.waitUntil(() =>
       container.querySelector('[data-testid="plugin-skill-set"]'),

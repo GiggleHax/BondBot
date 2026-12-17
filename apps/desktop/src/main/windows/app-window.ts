@@ -826,6 +826,7 @@ export function serverProbeSession() {
 
 type AccessSignIn = {
   previousToken?: string;
+  allowAuthChallenge?: boolean;
   signIn: (origin: string) => Promise<string>;
   useToken: (token: string) => void;
 };
@@ -882,7 +883,10 @@ export async function probeAccessDocument(
       }
     }
     // Allow 3xx (e.g. / → /login); reject hard HTTP errors before opening a window.
-    if (response.status >= 400) {
+    if (
+      response.status >= 400 &&
+      (!access?.allowAuthChallenge || (response.status !== 401 && response.status !== 403))
+    ) {
       return withDetail(
         new ServerUnavailable(`The server answered with HTTP ${response.status}.`),
         t("The server answered with HTTP {status}.", { status: response.status }),
@@ -894,6 +898,42 @@ export async function probeAccessDocument(
     return withDetail(new ServerUnavailable(detail), detail);
   }
 }
+const completedStatusListeners = new WeakMap<Session, Map<number, (status: number) => void>>();
+
+function subscribeMainFrameStatus(
+  targetSession: Session,
+  webContentsId: number,
+  onStatus: (status: number) => void,
+): () => void {
+  let listeners = completedStatusListeners.get(targetSession);
+  if (!listeners) {
+    listeners = new Map<number, (status: number) => void>();
+    completedStatusListeners.set(targetSession, listeners);
+  }
+  const shouldInstall = listeners.size === 0;
+  listeners.set(webContentsId, onStatus);
+  if (shouldInstall) {
+    targetSession.webRequest.onCompleted({ urls: ["*://*/*"] }, (details) => {
+      if (details.resourceType === "mainFrame" && details.webContentsId !== undefined) {
+        listeners?.get(details.webContentsId)?.(details.statusCode);
+      }
+    });
+  }
+  let removed = false;
+  return () => {
+    if (removed) return;
+    removed = true;
+    const current = completedStatusListeners.get(targetSession);
+    if (current?.get(webContentsId) === onStatus) {
+      current.delete(webContentsId);
+      if (current.size === 0) {
+        completedStatusListeners.delete(targetSession);
+        targetSession.webRequest.onCompleted(null);
+      }
+    }
+  };
+}
+
 /**
  * loadURL alone treats many HTTP error documents as success. Reject main-frame
  * failures, renderer crashes during load, HTTP 4xx/5xx main-frame responses, and
@@ -908,10 +948,8 @@ export function loadAppUrl(
   const targetSession = contents.session;
   let mainStatus: number | undefined;
 
-  targetSession.webRequest.onCompleted({ urls: ["*://*/*"] }, (details) => {
-    if (details.webContentsId === contents.id && details.resourceType === "mainFrame") {
-      mainStatus = details.statusCode;
-    }
+  const unsubscribeCompleted = subscribeMainFrameStatus(targetSession, contents.id, (status) => {
+    mainStatus = status;
   });
 
   return new Promise<AppDocumentState>((resolve, reject) => {
@@ -923,7 +961,7 @@ export function loadAppUrl(
       loadSettled = true;
       contents.removeListener("did-fail-load", onFail);
       contents.removeListener("render-process-gone", onGone);
-      targetSession.webRequest.onCompleted(null);
+      unsubscribeCompleted();
       if ("error" in outcome) reject(outcome.error);
       else resolve(outcome.state);
     };
@@ -933,7 +971,7 @@ export function loadAppUrl(
       contents.removeListener("did-fail-load", onFail);
       // Keep render-process-gone until document readiness finishes so a crash
       // during mount still fails the switch.
-      targetSession.webRequest.onCompleted(null);
+      unsubscribeCompleted();
       if (error) {
         finish({ error });
         return;

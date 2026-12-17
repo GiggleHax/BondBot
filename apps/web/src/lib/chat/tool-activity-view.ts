@@ -18,12 +18,14 @@ export function shouldRenderToolCard(block: MessageBlock, showToolActivity: bool
 export function renderableMessageBlocks(
   blocks: readonly MessageBlock[],
   showToolActivity: boolean,
+  showReasoning = true,
 ): MessageBlock[] {
-  return blocks.filter((block) => isShown(block, showToolActivity));
+  return blocks.filter((block) => isShown(block, showToolActivity, showReasoning));
 }
 
-function isShown(block: MessageBlock, showToolActivity: boolean): boolean {
+function isShown(block: MessageBlock, showToolActivity: boolean, showReasoning: boolean): boolean {
   if (isRetiredImportSetup(block)) return false;
+  if (block.kind === "reasoning" && !showReasoning) return false;
   return !isToolActivityBlock(block) || shouldRenderToolCard(block, showToolActivity);
 }
 
@@ -47,10 +49,11 @@ export function isToolOnlyNarration(
 export function messageHasVisibleBlocks(
   blocks: readonly MessageBlock[],
   showToolActivity: boolean,
+  showReasoning = true,
 ): boolean {
   return blocks.some(
     (block) =>
-      isShown(block, showToolActivity) ||
+      isShown(block, showToolActivity, showReasoning) ||
       // A call that still waits for its sentence to end shows among the bot's steps already.
       (showToolActivity && block.kind === "progress" && Boolean(block.pendingToolNames?.length)),
   );

@@ -72,6 +72,7 @@ import {
   NATIVE_COMPUTER_KEYBOARD_BOOT,
 } from "../lib/computers/computer-keyboard";
 import { useComputerBoot } from "../lib/computers/use-computer-boot";
+import { useDateLocale } from "../lib/i18n/i18n";
 import { tabletopLayout } from "../lib/layout/fold-layout";
 import { useFoldRegions } from "../lib/layout/fold-regions";
 import { useSideInsets } from "../lib/layout/side-insets";
@@ -84,6 +85,7 @@ import { useSave } from "../lib/query/query";
 export default function Computer() {
   const sideInsets = useSideInsets();
   const { t } = useLingui();
+  const dateLocale = useDateLocale();
   const tokens = useMobileTokens();
   const router = useRouter();
   const windowSize = useWindowDimensions();
@@ -685,8 +687,13 @@ export default function Computer() {
             style={{ color: tokens.warning, ...(stacked ? { alignSelf: "stretch" } : { flex: 1 }) }}
           >
             {computer.lastRestartAt
-              ? `Restarted at ${new Date(computer.lastRestartAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-              : "Computer restarted"}
+              ? t`Restarted at ${ph({
+                  time: new Date(computer.lastRestartAt).toLocaleTimeString(dateLocale, {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  }),
+                })}`
+              : t`Computer restarted`}
             {computer.lastRestartReason ? `: ${computer.lastRestartReason}` : ""}
           </Text>
           <NativeActionButton

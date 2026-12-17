@@ -187,7 +187,7 @@ it("starts the collapsed bots sidebar level with the rail's first tile below the
   window.rakazoDesktop = { platform: "darwin" } as RakazoDesktop;
   await render("/app/collapsed", WORKSPACE_APPS);
   const header = host
-    .querySelector('[data-testid="restore-bots-sidebar"]')!
+    .querySelector('[data-testid="create-menu-trigger"]')!
     .closest("div.app-drag")!;
   expect(header.classList).toContain("pt-10");
 });

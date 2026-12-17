@@ -401,24 +401,25 @@ export function ComposerActions({
     : undefined;
   const callLabel = voiceCall?.active ? t`Open call` : t`Start voice chat`;
   const sendClassName = `shrink-0 rounded-full transition-transform active:scale-95 disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100 ${sendColors ? "bg-chat-user text-chat-user-foreground hover:bg-chat-user/90" : ""}`;
-  const talkControl = showTalk ? (
-    <HoldToTalkControls talk={talk} disabled={talkDisabled} />
-  ) : talkUnavailableHint ? (
-    <IconTooltip label={talkUnavailableHint}>
-      <span className="inline-flex">
-        <Button
-          variant="ghost"
-          size="icon"
-          disabled
-          aria-label={talkUnavailableHint}
-          className="rounded-full text-muted-foreground opacity-50"
-        >
-          <MicOff size={16} strokeWidth={2} aria-hidden="true" />
-        </Button>
-      </span>
-    </IconTooltip>
-  ) : null;
-  const voice = showTalk === "voice" && !talkDisabled;
+  const voice = showTalk === "voice" && !talkDisabled && !talk.recording;
+  const talkControl =
+    showTalk && !voice ? (
+      <HoldToTalkControls talk={talk} disabled={talkDisabled} />
+    ) : !showTalk && talkUnavailableHint ? (
+      <IconTooltip label={talkUnavailableHint}>
+        <span className="inline-flex">
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled
+            aria-label={talkUnavailableHint}
+            className="rounded-full text-muted-foreground opacity-50"
+          >
+            <MicOff size={16} strokeWidth={2} aria-hidden="true" />
+          </Button>
+        </span>
+      </IconTooltip>
+    ) : null;
   const sendButton = (
     <Button
       size="icon"

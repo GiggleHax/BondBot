@@ -242,3 +242,56 @@ it("shows the check what the person sent while the agent worked", async () => {
     await fixture.close();
   }
 });
+
+it("rolls back streamed/pending-final state and buffers activity clears when finish check continues", async () => {
+  const fixture = await modelFixture(
+    (n) =>
+      n === 1 ? shell("mv a b") : n === 2 ? say("Stopped partway.") : say("Completed all files."),
+    (n) =>
+      n === 1
+        ? say('{"verdict":"continue","missing":"Finish the rest."}')
+        : say('{"verdict":"done"}'),
+  );
+  try {
+    const events: AgentRuntimeEvent[] = [];
+    for await (const event of new PiAgentRuntime().run(
+      {
+        botId: "fixture-bot",
+        threadId: "fixture-thread",
+        runId: "fixture-run-rollback",
+        prompt: "Rename all files.",
+        instructions: "Fixture",
+        history: [],
+        tools: [
+          {
+            name: "shell",
+            description: "Run a command",
+            inputSchema: {
+              type: "object",
+              properties: { command: { type: "string" } },
+              required: ["command"],
+            },
+          },
+        ],
+        executeTool: async () => ({ stdout: "ok", stderr: "", code: 0 }),
+        finishCheck: { request: "Rename all files.", maxContinuations: 3, timeoutMs: 5_000 },
+        model: {
+          provider: "openai-compatible",
+          id: "fixture",
+          baseUrl: `http://127.0.0.1:${fixture.port}/v1`,
+          allowPrivateEndpoint: true,
+        },
+      },
+      { signal: AbortSignal.timeout(20_000) },
+    )) {
+      events.push(event);
+    }
+    const texts = events.flatMap((event) => (event.type === "text" ? [event.text] : []));
+    const done = events.find((event) => event.type === "done");
+    expect(texts.join("")).toBe("Completed all files.");
+    expect(done).toEqual({ type: "done", text: "Completed all files." });
+    expect(events.some((event) => event.type === "turn")).toBe(false);
+  } finally {
+    await fixture.close();
+  }
+});

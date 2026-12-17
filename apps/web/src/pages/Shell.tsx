@@ -946,7 +946,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
           openSpaceChat(targetSpaceId, path);
         }}
         multiviewOpen={multiviewOpen}
-        onToggleMultiview={toggleMultiview}
+        onToggleMultiview={multiviewEnabled ? toggleMultiview : undefined}
         bulk={bulk}
         hasSelectableBots={orderedVisibleBotIds.length > 0}
         fleetShell={fleetShell}
@@ -1015,7 +1015,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         focusComposer={focusComposer}
         onCallBack={onCallBack}
         voiceCall={voiceCall}
-        voiceReady={voice.ready}
+        voiceReady={Boolean(voiceStatus?.ready)}
         phoneCallsEnabled={Boolean(bootstrapMe?.phoneCallsEnabled)}
         dictationTranscribe={Boolean(voiceStatus?.transcribe)}
         toggleMultiview={toggleMultiview}
@@ -1115,7 +1115,8 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         bulkDialog={bulkDialog}
         setBulkDialog={setBulkDialog}
         bulk={bulk}
-        voiceTranscribe={Boolean(voiceStatus?.transcribe)}
+        pointAskActive={Boolean(pointAsk)}
+        voiceTranscribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}
         voice={voice}
         shortcutsOpen={shortcutsOpen}
         setShortcutsOpen={setShortcutsOpen}

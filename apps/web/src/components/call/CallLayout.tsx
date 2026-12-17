@@ -31,12 +31,14 @@ export function CallLayout() {
         <Outlet />
       </div>
       <CallCard onSettings={() => navigate("/app?settings=voice")} />
-      <LazyIncomingCall
-        {...voice}
-        bots={calls}
-        transcribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}
-        onAnswered={(botId) => navigate(`/app/${botId}`)}
-      />
+      {callsEnabled && calls.length > 0 ? (
+        <LazyIncomingCall
+          {...voice}
+          bots={calls}
+          transcribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}
+          onAnswered={(botId) => navigate(`/app/${botId}`)}
+        />
+      ) : null}
     </div>
   );
 }

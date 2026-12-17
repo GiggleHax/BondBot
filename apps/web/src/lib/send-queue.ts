@@ -38,6 +38,7 @@ export type SendItem = {
   replyQuote?: string;
   replyQuotes?: { messageId: string; text: string; comment?: string }[];
   fromPage?: true;
+  expectedThreadId?: string;
   files: QueuedFile[];
   createdAt: number;
   state: "pending" | "uploading" | "failed" | "confirm";
@@ -582,6 +583,7 @@ class SendQueue {
           ...(item.replyQuote ? { replyQuote: item.replyQuote } : {}),
           ...(item.replyQuotes?.length ? { replyQuotes: item.replyQuotes } : {}),
           ...(item.fromPage ? { fromPage: true as const } : {}),
+          ...(item.expectedThreadId ? { expectedThreadId: item.expectedThreadId } : {}),
         } as never);
         await this.cancel(item.clientNonce);
       } catch (error) {
@@ -633,6 +635,7 @@ class SendQueue {
             this.sample(item, base + loaded, Math.max(estimate, base + total));
           },
           signal,
+          item.expectedThreadId,
         );
         await this.write((store) => store.putSend(item));
       }
@@ -664,6 +667,7 @@ class SendQueue {
     abortKey: string,
     onProgress: (loaded: number, total: number) => void,
     signal?: AbortSignal,
+    expectedThreadId?: string,
   ): Promise<string> {
     if (file.large) {
       return uploadLargeFile({
@@ -673,6 +677,7 @@ class SendQueue {
         mimeType: file.mimeType,
         blob: file.blob,
         clientNonce: file.uploadNonce,
+        expectedThreadId: "botId" in target ? expectedThreadId : undefined,
         signal,
         onProgress,
       });
@@ -699,6 +704,7 @@ class SendQueue {
         mimeType,
         contentBase64,
         clientNonce: file.uploadNonce,
+        ...("botId" in target && expectedThreadId ? { expectedThreadId } : {}),
       },
       meta: [],
     });

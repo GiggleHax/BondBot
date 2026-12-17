@@ -29,7 +29,7 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -293,11 +293,27 @@ function PluginScreen() {
   const [noAuth, setNoAuth] = useState(new Set<string>());
   const [editingOAuthId, setEditingOAuthId] = useState<string | null>(null);
 
+  const connectAbort = useRef<AbortController | null>(null);
+
+  useEffect(
+    () => () => {
+      connectAbort.current?.abort();
+      connectAbort.current = null;
+    },
+    [],
+  );
+
   useFocusEffect(
     useCallback(() => {
+      let active = true;
       void loadLastBotId()
         .catch(() => "")
-        .then(setLastBotId);
+        .then((id) => {
+          if (active) setLastBotId(id);
+        });
+      return () => {
+        active = false;
+      };
     }, []),
   );
   const botId = lastBotId ?? "";
@@ -419,23 +435,31 @@ function PluginScreen() {
     run(
       "header",
       async (send) => {
-        const result = await connectCatalogItem(managedApp, connections, {
-          begin: (input) => send("connections/begin", input),
-          complete: (input) => send("connections/complete", input),
-          openUrl: (url) => Linking.openURL(url),
-          signal: new AbortController().signal,
-        });
-        if (result.status === "pending")
-          Alert.alert(
-            t`Connection pending`,
-            t`Finish connecting in the browser, then refresh this page.`,
-          );
-        else if (botId)
-          void send("onboarding/appConnected", {
-            botId,
-            provider: managedApp.slug,
-            connectorId: managedApp.connectorId,
-          }).catch(() => undefined);
+        connectAbort.current?.abort();
+        const controller = new AbortController();
+        connectAbort.current = controller;
+        try {
+          const result = await connectCatalogItem(managedApp, connections, {
+            begin: (input) => send("connections/begin", input),
+            complete: (input) => send("connections/complete", input),
+            openUrl: (url) => Linking.openURL(url),
+            signal: controller.signal,
+          });
+          if (controller.signal.aborted) return;
+          if (result.status === "pending")
+            Alert.alert(
+              t`Connection pending`,
+              t`Finish connecting in the browser, then refresh this page.`,
+            );
+          else if (botId)
+            void send("onboarding/appConnected", {
+              botId,
+              provider: managedApp.slug,
+              connectorId: managedApp.connectorId,
+            }).catch(() => undefined);
+        } finally {
+          if (connectAbort.current === controller) connectAbort.current = null;
+        }
       },
       t`Could not connect`,
     );

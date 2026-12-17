@@ -545,4 +545,79 @@ describe("passing a helper's result back in a shared space", () => {
     expect(h.createRun).not.toHaveBeenCalled();
     expect(h.enqueue).not.toHaveBeenCalled();
   });
+
+  it("does not re-deliver siblings already flushed by a helper-result-batch wake", async () => {
+    const earlier = new Date("2026-12-16T10:00:00.000Z");
+    const flushedAt = new Date("2026-12-16T10:00:30.000Z");
+    const createTask = vi.fn(async (_args: unknown) => ({ id: "wake-task" }));
+    const createRun = vi.fn(async (_args: unknown) => ({ id: "wake-slow" }));
+    const tx = {
+      $queryRaw: vi.fn(async () => []),
+      run: {
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        findMany: vi
+          .fn()
+          .mockResolvedValueOnce([
+            {
+              id: "helper-fast",
+              status: "completed",
+              sourceMessageId: "card-fast",
+              botOutcomeReturnedAt: earlier,
+            },
+          ])
+          .mockResolvedValueOnce([
+            {
+              delegatedFromRunId: "helper-fast",
+              clientNonce: "helper-result-batch:parent-run:deadline",
+              createdAt: flushedAt,
+            },
+          ]),
+        create: createRun,
+      },
+      message: {
+        findMany: vi.fn(async () => []),
+        findFirst: vi.fn(async () => ({
+          id: "card-slow",
+          threadId: "chat",
+          blocks: [
+            { kind: "subagent", agentId: "call-2", name: "slow", task: "t2", status: "running" },
+          ],
+        })),
+        update: vi.fn(async () => ({})),
+      },
+      spaceMember: { findUnique: vi.fn(async () => ({ id: "membership" })) },
+      bot: { findFirst: vi.fn(async () => ({ id: "bot" })) },
+      task: { create: createTask },
+    };
+    const prisma = {
+      message: { findUnique: vi.fn(async () => ({ threadId: "chat" })) },
+      $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
+    };
+    const enqueue = vi.fn(async () => undefined);
+    await returnHelperOutcome(
+      { prisma, events: { notify: vi.fn(async () => undefined) }, jobs: { enqueue } } as never,
+      {
+        id: "helper-slow",
+        spaceId: "space",
+        botId: "bot",
+        userId: "member",
+        sourceMessageId: "card-slow",
+        delegatedFromRunId: "parent-run",
+      },
+      { status: "completed", text: "slow finished" },
+    );
+    expect(createRun).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        clientNonce: "helper-result:helper-slow",
+      }),
+      select: { id: true },
+    });
+    expect(createTask).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        prompt: expect.stringContaining("slow finished"),
+      }),
+    });
+    const createdTask = createTask.mock.calls[0]?.[0] as { data?: { prompt?: string } } | undefined;
+    expect(createdTask?.data?.prompt ?? "").not.toContain("fast");
+  });
 });

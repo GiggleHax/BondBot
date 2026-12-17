@@ -247,7 +247,7 @@ export default function ServerScreen() {
           <HeaderRowsEditor
             rows={headerRows}
             onChange={(rows) => {
-              headersDirty.current = rows.length > 0;
+              headersDirty.current = true;
               setHeaderRows(rows);
               setError(null);
             }}

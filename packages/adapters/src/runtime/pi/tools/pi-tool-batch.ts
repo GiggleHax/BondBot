@@ -1,4 +1,6 @@
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { JsonValue, Message } from "@earendil-works/pi-ai";
+import { validateToolArguments } from "@earendil-works/pi-ai";
 import { bestEffort } from "@rakazo/logging";
 
 interface BatchToolCall {
@@ -11,7 +13,12 @@ type ToolBatchSegment<T extends BatchToolCall = BatchToolCall> =
   | { mode: "parallel"; calls: T[] }
   | { mode: "sequential"; call: T };
 
-const INTERACTIVE_PAUSE_TOOLS = new Set(["ask_user", "request_takeover", "request_secret"]);
+const INTERACTIVE_PAUSE_TOOLS = new Set([
+  "ask_user",
+  "request_takeover",
+  "request_secret",
+  "message_user",
+]);
 
 /**
  * Partitions a model's tool-call batch into ordered segments so parallel-safe calls
@@ -68,6 +75,12 @@ export async function executePartialParallelBatch<T extends BatchToolCall, R>(
   return results;
 }
 
+type BatchToolExecutor = (
+  toolCallId: string,
+  params: unknown,
+  signal?: AbortSignal,
+) => Promise<AgentToolResult<unknown>>;
+
 /**
  * Coordinates partial-parallel execution inside a mixed Pi tool batch where Pi itself
  * steps through calls sequentially because at least one call in the batch is sequential.
@@ -83,20 +96,32 @@ export class PartialParallelToolBatchCoordinator {
       promises: Map<string, Promise<AgentToolResult<unknown>>>;
     }
   >();
-  private readonly executors = new Map<
-    string,
-    (toolCallId: string, params: unknown) => Promise<AgentToolResult<unknown>>
-  >();
+  private readonly executors = new Map<string, BatchToolExecutor>();
+  private readonly pendingPromises = new Set<Promise<unknown>>();
+  readonly finishedCalls = new Map<string, Message>();
+  private executedParallelBatch = false;
 
-  registerTool(
-    exposedName: string,
-    executor: (toolCallId: string, params: unknown) => Promise<AgentToolResult<unknown>>,
-  ): void {
+  registerTool(exposedName: string, executor: BatchToolExecutor): void {
     this.executors.set(exposedName, executor);
+  }
+
+  hasParallelSegmentFor(toolCallId: string): boolean {
+    return this.segmentByCallId.has(toolCallId);
+  }
+
+  hasExecutedParallelBatch(): boolean {
+    return this.executedParallelBatch;
+  }
+
+  async settlePending(): Promise<void> {
+    if (this.pendingPromises.size === 0) return;
+    await Promise.allSettled([...this.pendingPromises]);
   }
 
   prepareBatch(calls: readonly BatchToolCall[], tools: readonly AgentTool[]): void {
     this.segmentByCallId.clear();
+    this.finishedCalls.clear();
+    this.executedParallelBatch = false;
     if (calls.length < 2) return;
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
     const isSequential = (name: string) => byName.get(name)?.executionMode === "sequential";
@@ -106,16 +131,30 @@ export class PartialParallelToolBatchCoordinator {
     const segments = partitionToolBatch(calls, isSequential);
     for (const segment of segments) {
       if (segment.mode !== "parallel" || segment.calls.length < 2) continue;
+      const readyCalls: BatchToolCall[] = [];
+      for (const call of segment.calls) {
+        const tool = byName.get(call.name);
+        if (!tool || !this.executors.has(call.name)) continue;
+        try {
+          const prepared = tool.prepareArguments
+            ? tool.prepareArguments(call.arguments)
+            : call.arguments;
+          const validated = tool.parameters
+            ? validateToolArguments(tool, {
+                type: "toolCall",
+                id: call.id,
+                name: call.name,
+                arguments: prepared as never,
+              })
+            : prepared;
+          readyCalls.push({ ...call, arguments: validated });
+        } catch {
+          // Leave invalid arguments to Pi's own per-call validation so it reports a normal tool error.
+        }
+      }
+      if (readyCalls.length < 2) continue;
       const group = {
-        calls: segment.calls.map((call) => {
-          const tool = byName.get(call.name);
-          return {
-            ...call,
-            arguments: tool?.prepareArguments
-              ? tool.prepareArguments(call.arguments)
-              : call.arguments,
-          };
-        }),
+        calls: readyCalls,
         started: false,
         promises: new Map<string, Promise<AgentToolResult<unknown>>>(),
       };
@@ -128,17 +167,57 @@ export class PartialParallelToolBatchCoordinator {
   async runOrAwait(
     toolCallId: string,
     params: unknown,
-    directRun: (toolCallId: string, params: unknown) => Promise<AgentToolResult<unknown>>,
+    signal: AbortSignal | undefined,
+    directRun: BatchToolExecutor,
   ): Promise<AgentToolResult<unknown>> {
     const group = this.segmentByCallId.get(toolCallId);
-    if (!group) return directRun(toolCallId, params);
+    if (!group) return directRun(toolCallId, params, signal);
     if (!group.started) {
       group.started = true;
+      this.executedParallelBatch = true;
       for (const sibling of group.calls) {
         const exec = this.executors.get(sibling.name);
         if (!exec) continue;
         const callParams = sibling.id === toolCallId ? params : sibling.arguments;
-        const promise = exec(sibling.id, callParams);
+        const promise = exec(sibling.id, callParams, signal);
+        const tracked = promise
+          .then(
+            (result) => {
+              if (!(result as { terminate?: unknown } | undefined)?.terminate) {
+                this.finishedCalls.set(sibling.id, {
+                  role: "toolResult",
+                  toolCallId: sibling.id,
+                  toolName: sibling.name,
+                  content: result.content,
+                  details: result.details as JsonValue | undefined,
+                  isError: false,
+                  timestamp: Date.now(),
+                });
+              }
+            },
+            (error) => {
+              if (!signal?.aborted) {
+                this.finishedCalls.set(sibling.id, {
+                  role: "toolResult",
+                  toolCallId: sibling.id,
+                  toolName: sibling.name,
+                  content: [
+                    {
+                      type: "text",
+                      text: error instanceof Error ? error.message : String(error),
+                    },
+                  ],
+                  details: undefined,
+                  isError: true,
+                  timestamp: Date.now(),
+                });
+              }
+            },
+          )
+          .finally(() => {
+            this.pendingPromises.delete(tracked);
+          });
+        this.pendingPromises.add(tracked);
         // Attach a rejection observer so an earlier sibling throwing does not surface an
         // unhandled rejection before Pi awaits that sibling's turn.
         void bestEffort("observe batched tool execution", promise);
@@ -151,6 +230,6 @@ export class PartialParallelToolBatchCoordinator {
       this.segmentByCallId.delete(toolCallId);
       return existing;
     }
-    return directRun(toolCallId, params);
+    return directRun(toolCallId, params, signal);
   }
 }

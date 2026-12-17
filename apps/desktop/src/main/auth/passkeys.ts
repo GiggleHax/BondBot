@@ -28,7 +28,7 @@ export function associatedPasskeyRpIds(input: {
   exists: (file: string) => boolean;
 }): string[] {
   if (input.platform !== "darwin" || !input.packaged) return [];
-  const profile = path.join(input.resourcesPath, "..", "embedded.provisionprofile");
+  const profile = path.posix.join(input.resourcesPath, "..", "embedded.provisionprofile");
   return input.exists(profile) ? [PASSKEY_RP_ID] : [];
 }
 

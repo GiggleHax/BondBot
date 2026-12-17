@@ -63,7 +63,7 @@ export function remountShellForSpace(commit: () => boolean): void {
       const ready = new Promise<void>((resolve) => {
         resolveReady = () => {
           if (timeoutId !== undefined) {
-            window.clearTimeout(timeoutId);
+            (window.clearTimeout ?? globalThis.clearTimeout)(timeoutId);
             timeoutId = undefined;
           }
           resolve();

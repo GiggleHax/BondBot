@@ -177,7 +177,11 @@ export function usePluginConnections({
     return isCatalogItemConnected(connections, item);
   }
 
-  const stale = [integrationsOptions.queryKey, queries.connections.tools.key()];
+  const stale = [
+    integrationsOptions.queryKey,
+    queries.connections.catalog.queryKey({ input: {} }),
+    queries.connections.tools.key(),
+  ];
   const connectSave = useSave({
     save: async (
       { item, target }: { item: ConnectionCatalogItem; target: CatalogConnectionTarget },

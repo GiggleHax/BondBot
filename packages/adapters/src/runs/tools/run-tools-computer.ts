@@ -7,7 +7,7 @@ import type { ComputerCommand } from "@rakazo/contracts";
 import { COMPUTER_COMMAND_OUTPUT_MAX_CHARS } from "@rakazo/contracts";
 import { redactSecrets, truncatePlainText } from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
-import { RunHistoryWriteError, releasePayment } from "@rakazo/db";
+import { RunHistoryWriteError, releasePayment, resolvePendingPromptsForComputer } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { recordPagePayment } from "../../billing/spending-gate.js";
 import { getActiveTeachingSession } from "../../bots/teaching-session.js";
@@ -876,15 +876,12 @@ export const computerTools: ToolHandlers = {
     }, call.finish);
   },
   async rotate_vpn(ctx, call) {
-    const { deps, bot, context } = ctx;
+    const { deps, context } = ctx;
     const { args } = call;
     if (!deps.sandbox.rotateVpn) {
       return call.finish({ error: "VPN rotation is not supported on this computer." });
     }
-    const computerRecord = await deps.prisma.computer.findFirst({
-      where: { bots: { some: { id: bot.id } } },
-      select: { id: true, homeKey: true },
-    });
+    const computerRecord = ctx.computer.stored;
     if (!computerRecord) {
       return call.finish({ error: "No computer is attached to this bot." });
     }
@@ -926,6 +923,14 @@ export const computerTools: ToolHandlers = {
           data: { vpnProfile: rotated.profile },
         }),
       );
+      if (deps.prisma.vpnSwitchPrompt) {
+        await bestEffort(
+          "resolve pending VPN switch prompts",
+          resolvePendingPromptsForComputer(deps.prisma, computerRecord.id, "auto_switched", {
+            resolvedProfile: rotated.profile,
+          }),
+        );
+      }
       return call.finish({
         ok: true,
         previousProfile: rotated.previousProfile,

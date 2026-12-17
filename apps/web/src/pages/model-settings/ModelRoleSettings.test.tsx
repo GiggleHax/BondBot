@@ -519,15 +519,15 @@ describe("shared role editor", () => {
         entry.id === "chat" ? { ...entry, thinkingLevels: ["off", "low", "high"] } : entry,
       ),
     );
-    saved = { primary: { ...chat, thinkingLevel: "high" }, backups: [jev] };
+    saved = { primary: { ...chat, thinkingLevel: "low" }, backups: [jev] };
     await render({ thinking: true });
-    await pickThinking("Chat", "Low");
+    await pickThinking("Chat", "High");
     expect(api.setRole).toHaveBeenLastCalledWith(
       {
         role: "main",
         expectedUserId: "user",
         scope: "account",
-        primary: { ...chat, thinkingLevel: "low" },
+        primary: { ...chat, thinkingLevel: "high" },
       },
       expect.anything(),
     );
@@ -541,17 +541,17 @@ describe("shared role editor", () => {
     saved = { primary: jev, backups: [chat] };
     await render({ thinking: true });
     const row = container.querySelector('[data-testid="model-role-row-2"]');
-    expect(row?.querySelector('button[aria-label="Thinking: High (Chat)"]')?.textContent).toBe(
-      "High",
+    expect(row?.querySelector('button[aria-label="Thinking: Low (Chat)"]')?.textContent).toBe(
+      "Low",
     );
     expect(row?.textContent).not.toContain("Default");
-    await pickThinking("Chat", "Low");
+    await pickThinking("Chat", "High");
     expect(api.setRole).toHaveBeenLastCalledWith(
       {
         role: "main",
         expectedUserId: "user",
         scope: "account",
-        backups: [{ ...chat, thinkingLevel: "low" }],
+        backups: [{ ...chat, thinkingLevel: "high" }],
       },
       expect.anything(),
     );

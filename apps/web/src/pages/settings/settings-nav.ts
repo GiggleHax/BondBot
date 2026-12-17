@@ -52,6 +52,7 @@ export function useSettingsNavItems(available: {
       id: "bondbot",
       label: "BondBot",
       icon: Sparkles,
+      keywords: ["Themes", "Chat colors", "Sounds", "Effects", "Reasoning"],
       description: "Optional BondBot features, themes, effects and sound previews.",
     },
     {
@@ -65,6 +66,7 @@ export function useSettingsNavItems(available: {
       id: "voice",
       label: "Voice",
       icon: Mic,
+      keywords: ["Voice notes", "Microphone", "Calls", "Speech"],
       description: "Voice notes, calls and the voice your bots speak with.",
     },
     {
@@ -134,6 +136,7 @@ export function useSettingsNavItems(available: {
             id: "vpn" as const,
             label: "VPN",
             icon: Globe,
+            keywords: ["WireGuard", "Proxy", "Tunnel"],
             description: "Connect bots to the internet through your own VPN.",
           },
         ]

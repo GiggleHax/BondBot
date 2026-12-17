@@ -430,11 +430,37 @@ export async function returnHelperOutcome(
       const activeSiblings = siblings.filter((s) =>
         (ACTIVE_RUN_STATUSES as readonly string[]).includes(s.status),
       );
-      if (activeSiblings.length > 0 && deadlineMs > 0) {
-        const earliestSettledMs = siblings.reduce((min, s) => {
-          const ts = s.botOutcomeReturnedAt?.getTime();
-          return ts !== undefined ? Math.min(min, ts) : min;
-        }, now.getTime());
+      const finishedSiblingIds = siblings
+        .filter(
+          (s) => s.status !== "cancelled" && s.botOutcomeReturnedAt !== null && s.sourceMessageId,
+        )
+        .map((s) => ({
+          runId: s.id,
+          messageId: s.sourceMessageId!,
+          returnedAt: s.botOutcomeReturnedAt!,
+        }));
+      const batchNoncePrefix = `helper-result-batch:${batchId}:`;
+      const alreadyWoken = await tx.run.findMany({
+        where: {
+          spaceId: run.spaceId,
+          botId: run.botId,
+          trigger: HELPER_RESULT_TRIGGER,
+          OR: [
+            ...(finishedSiblingIds.length > 0
+              ? [{ clientNonce: { in: finishedSiblingIds.map((s) => `helper-result:${s.runId}`) } }]
+              : []),
+            { clientNonce: { startsWith: batchNoncePrefix } },
+          ],
+        },
+        select: { delegatedFromRunId: true, clientNonce: true, createdAt: true },
+      });
+      const batchWakes = alreadyWoken.filter((w) => w.clientNonce?.startsWith(batchNoncePrefix));
+      const hasBatchWake = batchWakes.length > 0;
+      if (activeSiblings.length > 0 && deadlineMs > 0 && !hasBatchWake) {
+        const earliestSettledMs = finishedSiblingIds.reduce(
+          (min, s) => Math.min(min, s.returnedAt.getTime()),
+          now.getTime(),
+        );
         if (now.getTime() - earliestSettledMs < deadlineMs) {
           return {
             threadId: card.threadId,
@@ -446,23 +472,23 @@ export async function returnHelperOutcome(
           };
         }
       }
-      if (siblings.length > 0) {
-        const finishedSiblingIds = siblings
-          .filter((s) => s.botOutcomeReturnedAt !== null && s.sourceMessageId)
-          .map((s) => ({ runId: s.id, messageId: s.sourceMessageId! }));
-        const alreadyWoken = await tx.run.findMany({
-          where: {
-            spaceId: run.spaceId,
-            botId: run.botId,
-            trigger: HELPER_RESULT_TRIGGER,
-            clientNonce: {
-              in: finishedSiblingIds.map((s) => `helper-result:${s.runId}`),
-            },
-          },
-          select: { delegatedFromRunId: true },
-        });
+      if (finishedSiblingIds.length > 0) {
         const wokenRunIds = new Set(alreadyWoken.map((w) => w.delegatedFromRunId).filter(Boolean));
-        const coalescedSiblings = finishedSiblingIds.filter((s) => !wokenRunIds.has(s.runId));
+        let latestBatchWakeMs = -1;
+        let batchWakeCoversAll = false;
+        for (const w of batchWakes) {
+          if (w.createdAt instanceof Date) {
+            latestBatchWakeMs = Math.max(latestBatchWakeMs, w.createdAt.getTime());
+          } else {
+            batchWakeCoversAll = true;
+          }
+        }
+        const coalescedSiblings = finishedSiblingIds.filter(
+          (s) =>
+            !wokenRunIds.has(s.runId) &&
+            !batchWakeCoversAll &&
+            (latestBatchWakeMs < 0 || s.returnedAt.getTime() > latestBatchWakeMs),
+        );
         if (coalescedSiblings.length > 0) {
           const siblingCards = await tx.message.findMany({
             where: {
@@ -472,23 +498,34 @@ export async function returnHelperOutcome(
             orderBy: { seq: "asc" },
             select: { id: true, blocks: true },
           });
+          const runIdByMessageId = new Map(coalescedSiblings.map((s) => [s.messageId, s.runId]));
           const entries: Array<{ name: string; status: "completed" | "failed"; result: string }> =
             [];
+          const includedRunIds: string[] = [];
           for (const siblingCard of siblingCards) {
             const sub = storedMessageBlocks(siblingCard).find(
               (block): block is HelperBlock => block.kind === "subagent",
             );
-            if (!sub || (sub.status !== "completed" && sub.status !== "failed")) continue;
+            if (
+              !sub ||
+              (sub.status !== "completed" && sub.status !== "failed") ||
+              sub.result === STOPPED_HELPER_RESULT
+            )
+              continue;
             entries.push({
               name: sub.name,
               status: sub.status,
               result: sub.result ?? "done.",
             });
+            const siblingRunId = runIdByMessageId.get(siblingCard.id);
+            if (siblingRunId) includedRunIds.push(siblingRunId);
           }
-          entries.push({ name: helper.name, status: outcome.status, result });
-          promptText = coalescedResultPrompt(entries, activeSiblings.length);
-          attachmentRunIds = [...coalescedSiblings.map((s) => s.runId), run.id];
-          wakeNonce = `helper-result-batch:${batchId}:${run.id}`;
+          if (entries.length > 0) {
+            entries.push({ name: helper.name, status: outcome.status, result });
+            promptText = coalescedResultPrompt(entries, activeSiblings.length);
+            attachmentRunIds = [...includedRunIds, run.id];
+            wakeNonce = `helper-result-batch:${batchId}:${run.id}`;
+          }
         }
       }
     }
@@ -597,7 +634,7 @@ async function flushDeferredHelperBatch(
   deps: HelperDeps,
   target: { spaceId: string; botId: string; userId: string; threadId: string; batchId: string },
 ): Promise<void> {
-  const wakeRunId = await deps.prisma.$transaction(async (tx) => {
+  const committed = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
     const alreadyWoken = await tx.run.findFirst({
       where: {
@@ -609,6 +646,37 @@ async function flushDeferredHelperBatch(
       select: { id: true },
     });
     if (alreadyWoken) return null;
+    const [thread, member, bot] = await Promise.all([
+      tx.thread.findUnique({
+        where: { id: target.threadId },
+        select: {
+          groupId: true,
+          memberUserId: true,
+          group: {
+            select: {
+              archivedAt: true,
+              members: { where: { botId: target.botId }, select: { botId: true } },
+            },
+          },
+        },
+      }),
+      tx.spaceMember.findUnique({
+        where: { spaceId_userId: { spaceId: target.spaceId, userId: target.userId } },
+        select: { id: true },
+      }),
+      tx.bot.findFirst({
+        where: { id: target.botId, spaceId: target.spaceId, archivedAt: null },
+        select: { id: true },
+      }),
+    ]);
+    if (
+      !thread ||
+      !member ||
+      !bot ||
+      (thread.group && (thread.group.archivedAt || !thread.group.members.length))
+    ) {
+      return null;
+    }
     const siblings = await tx.run.findMany({
       where: {
         spaceId: target.spaceId,
@@ -618,7 +686,9 @@ async function flushDeferredHelperBatch(
       },
       select: { id: true, status: true, sourceMessageId: true, botOutcomeReturnedAt: true },
     });
-    const settled = siblings.filter((s) => s.botOutcomeReturnedAt !== null && s.sourceMessageId);
+    const settled = siblings.filter(
+      (s) => s.status !== "cancelled" && s.botOutcomeReturnedAt !== null && s.sourceMessageId,
+    );
     if (settled.length === 0) return null;
     const activeCount = siblings.filter((s) =>
       (ACTIVE_RUN_STATUSES as readonly string[]).includes(s.status),
@@ -628,13 +698,22 @@ async function flushDeferredHelperBatch(
       orderBy: { seq: "asc" },
       select: { id: true, blocks: true },
     });
+    const runIdByMessageId = new Map(settled.map((s) => [s.sourceMessageId!, s.id]));
     const entries: Array<{ name: string; status: "completed" | "failed"; result: string }> = [];
+    const includedRunIds: string[] = [];
     for (const card of cards) {
       const sub = storedMessageBlocks(card).find(
         (block): block is HelperBlock => block.kind === "subagent",
       );
-      if (!sub || (sub.status !== "completed" && sub.status !== "failed")) continue;
+      if (
+        !sub ||
+        (sub.status !== "completed" && sub.status !== "failed") ||
+        sub.result === STOPPED_HELPER_RESULT
+      )
+        continue;
       entries.push({ name: sub.name, status: sub.status, result: sub.result ?? "done." });
+      const siblingRunId = runIdByMessageId.get(card.id);
+      if (siblingRunId) includedRunIds.push(siblingRunId);
     }
     if (entries.length === 0) return null;
     const task = await tx.task.create({
@@ -656,14 +735,57 @@ async function flushDeferredHelperBatch(
         userId: target.userId,
         status: "queued",
         trigger: HELPER_RESULT_TRIGGER,
-        delegatedFromRunId: settled[settled.length - 1]!.id,
+        delegatedFromRunId:
+          includedRunIds[includedRunIds.length - 1] ?? settled[settled.length - 1]!.id,
         clientNonce: `helper-result-batch:${target.batchId}:deadline`,
       },
       select: { id: true },
     });
-    return wake.id;
+    const replies = await tx.message.findMany({
+      where: {
+        runId: includedRunIds.length === 1 ? includedRunIds[0]! : { in: includedRunIds },
+        role: "bot",
+        threadId: { not: target.threadId },
+      },
+      orderBy: { seq: "asc" },
+      select: { id: true, blocks: true },
+    });
+    const attachments = await shownInParentChat(
+      tx,
+      { spaceId: target.spaceId, botId: target.botId, userId: target.userId },
+      {
+        groupId: thread.groupId ?? null,
+        memberUserId: thread.memberUserId ?? null,
+      },
+      replies.flatMap((reply) => storedMessageBlocks(reply)),
+    );
+    let eventSeq: number | undefined;
+    if (attachments.length) {
+      const attached = await createThreadMessageInTransaction(tx, {
+        threadId: target.threadId,
+        botId: target.botId,
+        role: "bot",
+        runId: wake.id,
+        blocks: attachments,
+      });
+      eventSeq = (
+        await appendEventInTransaction(tx, {
+          spaceId: target.spaceId,
+          threadId: target.threadId,
+          botId: target.botId,
+          runId: wake.id,
+          type: "thread.message.created",
+          payload: { messageId: attached.id, role: "bot", blocks: attachments },
+        })
+      ).seq;
+    }
+    return { wakeRunId: wake.id, eventSeq };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
-  if (wakeRunId && deps.jobs) await wakeRun(deps.jobs, wakeRunId);
+  if (!committed) return;
+  if (committed.eventSeq !== undefined) {
+    await deps.events.notify(target.threadId, committed.eventSeq);
+  }
+  if (committed.wakeRunId && deps.jobs) await wakeRun(deps.jobs, committed.wakeRunId);
 }
 
 type ShownBlock = Extract<

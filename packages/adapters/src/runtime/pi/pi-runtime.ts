@@ -50,6 +50,7 @@ import {
   sameModelTarget,
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
+import type { TurnOutputSnapshot } from "./pi-runtime-output.js";
 import { createTurnOutput } from "./pi-runtime-output.js";
 import { captureTurnTranscript } from "./pi-runtime-transcript.js";
 import { preparePiTurn } from "./pi-runtime-turn.js";
@@ -290,12 +291,12 @@ export class PiAgentRuntime implements AgentRuntime {
         const finishCheck = request.finishCheck;
         let finishContinuations = 0;
         let holdingFinishText = false;
+        let finishOutputSnapshot: TurnOutputSnapshot | undefined;
         const pendingFinishEvents: AgentRuntimeEvent[] = [];
-        let publishedFinishText = "";
         const flushFinishEvents = () => {
           holdingFinishText = false;
+          finishOutputSnapshot = undefined;
           for (const event of pendingFinishEvents.splice(0)) {
-            if (event.type === "text") publishedFinishText += event.text;
             queue.push(event);
           }
         };
@@ -303,11 +304,18 @@ export class PiAgentRuntime implements AgentRuntime {
           ? {
               ...queue,
               push(event: AgentRuntimeEvent) {
-                if (holdingFinishText && (event.type === "text" || event.type === "turn")) {
+                if (
+                  holdingFinishText &&
+                  (event.type === "text" ||
+                    event.type === "turn" ||
+                    (event.type === "progress" &&
+                      event.activity === true &&
+                      event.text === "" &&
+                      !event.modelRetry))
+                ) {
                   pendingFinishEvents.push(event);
                   return;
                 }
-                if (event.type === "text") publishedFinishText += event.text;
                 queue.push(event);
               },
             }
@@ -739,10 +747,22 @@ export class PiAgentRuntime implements AgentRuntime {
         host.captureCheckpoint = async (toolCallId, executionId) => {
           if (!request.onCheckpoint) return;
           const checkpoint = turnCheckpointAt(toolCallId);
-          await request.onCheckpoint(
-            () => serializeCapturedTurnCheckpoint(checkpoint, output.finishedCalls),
-            executionId,
-          );
+          const includeParallelSiblings =
+            host.batchCoordinator?.hasParallelSegmentFor(toolCallId) ||
+            host.batchCoordinator?.hasExecutedParallelBatch() ||
+            false;
+          await request.onCheckpoint(() => {
+            const batchFinished = host.batchCoordinator?.finishedCalls;
+            const finished =
+              batchFinished && batchFinished.size > 0
+                ? new Map([...batchFinished, ...output.finishedCalls])
+                : output.finishedCalls;
+            return serializeCapturedTurnCheckpoint(
+              checkpoint,
+              finished,
+              includeParallelSiblings || Boolean(host.batchCoordinator?.hasExecutedParallelBatch()),
+            );
+          }, executionId);
         };
 
         const onAbort = () => {
@@ -775,6 +795,7 @@ export class PiAgentRuntime implements AgentRuntime {
                 !output.joiningReply
               ) {
                 holdingFinishText = true;
+                finishOutputSnapshot = output.snapshot();
               }
             }
             if (
@@ -859,6 +880,10 @@ export class PiAgentRuntime implements AgentRuntime {
                 finishContinuations += 1;
                 pendingFinishEvents.length = 0;
                 holdingFinishText = false;
+                if (finishOutputSnapshot) {
+                  output.rollback(finishOutputSnapshot);
+                  finishOutputSnapshot = undefined;
+                }
                 agent.followUp({
                   role: "user",
                   content: finishCheckContinuationPrompt(
@@ -879,6 +904,7 @@ export class PiAgentRuntime implements AgentRuntime {
         } finally {
           try {
             await agent.waitForIdle();
+            await host.batchCoordinator?.settlePending();
           } finally {
             signal.removeEventListener("abort", onAbort);
           }
@@ -913,8 +939,7 @@ export class PiAgentRuntime implements AgentRuntime {
               );
           if (transcript) request.onTranscript(transcript);
         }
-        const doneText = finishContinuations > 0 ? publishedFinishText : streamed;
-        queue.push(doneText.trim() ? { type: "done", text: doneText } : { type: "done" });
+        queue.push(streamed.trim() ? { type: "done", text: streamed } : { type: "done" });
       } catch (error) {
         span?.setStatus({ status: "error" });
         const message = sanitizeError(error instanceof Error ? error.message : String(error));

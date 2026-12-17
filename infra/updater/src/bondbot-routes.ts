@@ -120,6 +120,7 @@ export function mountBondbotRoutes(
 ) {
   let job: BondbotUpdateJob = initialBondbotJob();
   let lastDurationSeconds: number | null = null;
+  let activeApply: Promise<void> | null = null;
   const lastRunPath = path.join(deps.config.deployDir, LAST_RUN_FILE);
 
   async function readLastDuration(): Promise<number | null> {
@@ -193,11 +194,16 @@ export function mountBondbotRoutes(
       return c.json({ error: "Another update is already in progress." }, 409);
     }
 
-    await startBondbotJob(expectedVersion);
+    if (!(await startBondbotJob(expectedVersion))) {
+      return job.running
+        ? c.json(withEta(job), 202)
+        : c.json({ error: "Another update is already in progress." }, 409);
+    }
     return c.json(withEta(job), 202);
   });
 
-  async function startBondbotJob(expectedVersion: string | null) {
+  async function startBondbotJob(expectedVersion: string | null): Promise<boolean> {
+    if (job.running || deps.isUpdateLocked()) return false;
     job = {
       jobId: randomUUID(),
       running: true,
@@ -214,8 +220,17 @@ export function mountBondbotRoutes(
       logTail: null,
     };
 
-    lastDurationSeconds = await readLastDuration();
-    void runBondbotApply();
+    const durationReady = readLastDuration().then((seconds) => {
+      lastDurationSeconds = seconds;
+    });
+    // Acquire the shared run lock synchronously before any await so no concurrent
+    // /apply, /rollback, or scheduled run can slip in before 202 is returned.
+    const active = runBondbotApply(durationReady).finally(() => {
+      if (activeApply === active) activeApply = null;
+    });
+    activeApply = active;
+    await durationReady;
+    return true;
   }
 
   /**
@@ -321,13 +336,16 @@ export function mountBondbotRoutes(
     deps.logger?.info("detected newer BondBot release on GitHub; starting background update", {
       "bondbot.target_version": targetVersion,
     });
-    await startBondbotJob(targetVersion);
+    if (!(await startBondbotJob(targetVersion))) {
+      return { started: false, targetVersion: null, reason: "busy" };
+    }
     return { started: true, targetVersion, reason: "update-available" };
   }
 
-  async function runBondbotApply() {
+  async function runBondbotApply(durationReady: Promise<void>) {
     try {
       await deps.withRunLock(async () => {
+        await durationReady;
         const sourceDir = path.join(deps.config.deployDir, SOURCE_DIR_NAME);
         const beforeVersions = await readCheckoutVersions(sourceDir);
         const expectedVersion = job.targetUiVersion;
@@ -739,7 +757,12 @@ export function mountBondbotRoutes(
     return parseBondbotVersionFile(`BONDBOT_API_VERSION = "${healthBody.version}"`) ?? null;
   }
 
-  return { checkAndApplyBondbotUpdate };
+  return {
+    checkAndApplyBondbotUpdate,
+    waitForActiveRun: async () => {
+      await activeApply;
+    },
+  };
 }
 
 function describeDowngrade(

@@ -106,18 +106,35 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
     row?.includedCalls && row.includedCalls === row.modelCalls
       ? t`In plan`
       : figure(row, "costUsd");
-  const totalsCostText = (() => {
-    const base = spend(totals);
-    if (
-      base !== t`In plan` &&
-      totals?.unpricedCalls &&
+  const totalsCostPartial = Boolean(
+    totals &&
+      !(totals.includedCalls && totals.includedCalls === totals.modelCalls) &&
       totals.costUsd != null &&
-      !base.endsWith("+")
-    ) {
-      return `${base}+`;
-    }
-    return base;
-  })();
+      (totals.unpricedCalls || totals.partial?.includes("costUsd")),
+  );
+  const totalsCostText = totalsCostPartial
+    ? figure({ ...totals, partial: [...(totals!.partial ?? []), "costUsd"] }, "costUsd")
+    : spend(totals);
+  const rowHasPlus = (
+    row: Parameters<typeof spend>[0] | undefined,
+    fields: readonly (
+      | "totalTokens"
+      | "inputTokens"
+      | "cachedTokens"
+      | "outputTokens"
+      | "costUsd"
+    )[],
+  ) =>
+    fields.some((field) =>
+      field === "costUsd" ? spend(row).endsWith("+") : figure(row, field).endsWith("+"),
+    );
+  const showsPlus =
+    totalsCostText.endsWith("+") ||
+    figure(totals, "totalTokens").endsWith("+") ||
+    models.some((row) =>
+      rowHasPlus(row, ["inputTokens", "cachedTokens", "outputTokens", "costUsd"]),
+    ) ||
+    routines.some((row) => rowHasPlus(row, ["totalTokens", "costUsd"]));
   const includedCostText = totals?.includedCostUsd
     ? figure({ costUsd: totals.includedCostUsd }, "costUsd")
     : null;
@@ -247,9 +264,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
         </p>
       ) : null}
 
-      {totals?.tokensPartial ||
-      totals?.unpricedCalls ||
-      [totals, ...models].some((row) => row?.partial?.length) ? (
+      {showsPlus ? (
         <p className="text-caption text-muted-foreground">
           <Trans>+ means some calls did not report this figure.</Trans>
         </p>

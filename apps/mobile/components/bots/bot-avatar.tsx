@@ -184,11 +184,16 @@ function ActivityBotAvatar({
         ? "writing"
         : liveActivity),
   );
-  const working = isRunWorking(status) && resolved !== "writing" && motion !== "running";
   const resolvedSet = avatarSet ? resolveBotAvatarSet(avatarSet) : undefined;
+  const character = isCharacterBotAvatarSet(resolvedSet);
+  if (character && resolved === "writing" && motion === "running") {
+    return <ActivityDots typing size={size} />;
+  }
+  const working =
+    isRunWorking(status) && resolved !== "writing" && (character || motion !== "running");
   return (
     <View style={{ width: size, height: size }}>
-      {isCharacterBotAvatarSet(resolvedSet) ? (
+      {character && isCharacterBotAvatarSet(resolvedSet) ? (
         <CharacterAvatar
           set={resolvedSet}
           color={color}

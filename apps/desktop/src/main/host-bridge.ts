@@ -159,6 +159,7 @@ function defaultExecCommand(input: {
     const child = spawn(input.command, input.args, {
       cwd: input.cwd,
       shell: false,
+      detached: process.platform !== "win32",
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -250,6 +251,8 @@ function defaultExecCommand(input: {
     });
 
     child.once("close", (code) => {
+      stdout += stdoutDecoder.end();
+      stderr += stderrDecoder.end();
       if (timedOut) {
         finish({
           ok: false,

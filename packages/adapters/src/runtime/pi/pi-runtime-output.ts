@@ -48,6 +48,16 @@ import { describeToolActivity } from "./tools/tool-activity.js";
 // that provider quirk from making a long task look complete after one step.
 const MAX_SILENT_TOOL_CONTINUATIONS = 3;
 
+export interface TurnOutputSnapshot {
+  streamed: string;
+  streamedBeforePendingFinal: number;
+  toolWorkPendingFinal: boolean;
+  currentMessageStreamed: string;
+  toolActivityShowing: boolean;
+  silentToolContinuations: number;
+  joinDropped: string;
+}
+
 export function createTurnOutput(host: ToolHost) {
   const { request, queue, signal } = host;
   let streamed = "";
@@ -467,6 +477,26 @@ export function createTurnOutput(host: ToolHost) {
     },
     expectFinalReply() {
       toolWorkPendingFinal = true;
+    },
+    snapshot(): TurnOutputSnapshot {
+      return {
+        streamed,
+        streamedBeforePendingFinal,
+        toolWorkPendingFinal,
+        currentMessageStreamed,
+        toolActivityShowing,
+        silentToolContinuations,
+        joinDropped,
+      };
+    },
+    rollback(saved: TurnOutputSnapshot) {
+      streamed = saved.streamed;
+      streamedBeforePendingFinal = saved.streamedBeforePendingFinal;
+      toolWorkPendingFinal = saved.toolWorkPendingFinal;
+      currentMessageStreamed = saved.currentMessageStreamed;
+      toolActivityShowing = saved.toolActivityShowing;
+      silentToolContinuations = saved.silentToolContinuations;
+      joinDropped = saved.joinDropped;
     },
   };
 }

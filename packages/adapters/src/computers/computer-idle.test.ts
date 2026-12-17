@@ -966,6 +966,15 @@ describe("sandbox idle", () => {
     expect(goneRuns(harness)).toEqual([harness.computer.id]);
   });
 
+  it("treats SandboxPausedError thrown by stop after checkpoint as paused", async () => {
+    const harness = idleHarness({ runningSince: new Date(Date.now() - 60_000) });
+    harness.sandbox.stop.mockRejectedValueOnce(new SandboxPausedError("already paused"));
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+    expect(harness.computer.state).toBe("suspended");
+    expect(goneRuns(harness)).toEqual([harness.computer.id]);
+    expect(harness.jobs.enqueue).not.toHaveBeenCalled();
+  });
+
   it("clears a paused guest that disappears during stop", async () => {
     const paused = new SandboxPausedError("paused");
     const harness = idleHarness({

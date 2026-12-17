@@ -34,6 +34,9 @@ const {
   askForModelBeforeFirstBot: vi.fn(),
 }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 vi.mock("../api/api", () => ({
   rpc,
   currentApiBase: () => "http://api.test",
@@ -59,6 +62,8 @@ vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
+    KeyboardAvoidingView: View,
+    Platform: { OS: "ios" },
     View,
     ScrollView: View,
     AccessibilityInfo: { announceForAccessibility: announce },

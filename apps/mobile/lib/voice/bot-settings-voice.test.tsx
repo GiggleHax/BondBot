@@ -54,6 +54,16 @@ const offered = [
 ];
 
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("react-native-safe-area-context", () => {
+  const passthrough = ({ children }: { children?: ReactNode }) =>
+    createElement("div", {}, children);
+  return {
+    initialWindowMetrics: null,
+    SafeAreaProvider: passthrough,
+    SafeAreaView: passthrough,
+    useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  };
+});
 vi.mock("./bot-voices", () => ({
   voiceLabel: (voice: { language: string; name: string }) => `${voice.name} (${voice.language})`,
   deviceVoices: mocks.deviceVoices,

@@ -66,9 +66,12 @@ function SkillEditor({ id }: { id?: string }) {
       });
       return null;
     },
+    stale: [rpcQuery("agentSkills/list").queryKey],
     onSaved: (saved) => {
-      if (saved) queryClient.setQueryData(skillRead.queryKey, saved);
-      else router.back();
+      if (saved) {
+        queryClient.setQueryData(skillRead.queryKey, saved);
+        setDraft(null);
+      } else router.back();
     },
     onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
   });

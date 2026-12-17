@@ -23,7 +23,7 @@ import { formatResetWait } from "@rakazo/i18n/billing";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BOT_TEMPLATES_SYMBOL } from "../../components/bots/bot-template-icon";
@@ -134,6 +134,7 @@ export default function Account() {
   const approvals = useApprovalSettings(ACCOUNT_SETTINGS);
   const spending = useSpendingStatus();
   const organizations = useOrganizations().data;
+  const organizationId = activeOrganization(organizations)?.id;
 
   const icon = ({ ios, android }: Icon) => (
     <NativeSymbol ios={ios} android={android} color={tokens.mutedForeground} />
@@ -173,22 +174,33 @@ export default function Account() {
     }, []),
   );
 
-  useEffect(() => {
-    void rpc("usage/summary")
-      .then(setUsage)
-      .catch(() => undefined);
-    void rpc("usage/limits", { includeUnavailable: true })
-      .then(setPlans)
-      .catch(() => undefined);
-    void rpc("billing/status")
-      .then((status) => {
-        setPlanUsage(status.planUsage);
-        setPlanEnding(status.cancelAtPeriodEnd);
-        setCreditsUsd(status.planUsage ? null : modelCreditsUsd(status));
-        setMedia(status.media);
-      })
-      .catch(() => undefined);
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void rpc("usage/summary")
+        .then((next) => {
+          if (active) setUsage(next);
+        })
+        .catch(() => undefined);
+      void rpc("usage/limits", { includeUnavailable: true })
+        .then((next) => {
+          if (active) setPlans(next);
+        })
+        .catch(() => undefined);
+      void rpc("billing/status")
+        .then((status) => {
+          if (!active) return;
+          setPlanUsage(status.planUsage);
+          setPlanEnding(status.cancelAtPeriodEnd);
+          setCreditsUsd(status.planUsage ? null : modelCreditsUsd(status));
+          setMedia(status.media);
+        })
+        .catch(() => undefined);
+      return () => {
+        active = false;
+      };
+    }, [organizationId]),
+  );
 
   // Checked on every visit, so a failed check never hides Messaging for good.
   useFocusEffect(
