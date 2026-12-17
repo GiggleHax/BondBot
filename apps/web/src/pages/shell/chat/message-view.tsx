@@ -452,19 +452,21 @@ export const MessageView = memo(function MessageView({
           {messageContext}
           {timeline}
           <div className="relative space-y-1">
-            {bodyBlocks.map((block, i) => (
-              <StandaloneThinkingActivity
-                key={i}
-                text={block.text}
-                live={isLive && i === bodyBlocks.length - 1}
-              />
-            ))}
+            <StandaloneThinkingActivity
+              items={bodyBlocks.map((block) => block.text)}
+              live={isLive}
+            />
             {hoverActions}
           </div>
           {pageCards}
         </>
       );
     }
+    const narrationThinking = bodyBlocks.flatMap((block) =>
+      block.kind === "thinking" ? [block.text] : [],
+    );
+    const firstNarrationThinking = bodyBlocks.findIndex((block) => block.kind === "thinking");
+    const lastNarrationThinking = bodyBlocks.findLastIndex((block) => block.kind === "thinking");
     return (
       <>
         {messageContext}
@@ -482,11 +484,12 @@ export const MessageView = memo(function MessageView({
             >
               {bodyBlocks.map((block, i) => {
                 if (block.kind === "thinking") {
+                  if (i !== firstNarrationThinking) return null;
                   return (
                     <ThinkingDisclosure
                       key={i}
-                      text={block.text}
-                      live={isLive && i === bodyBlocks.length - 1}
+                      items={narrationThinking}
+                      live={isLive && lastNarrationThinking === bodyBlocks.length - 1}
                     />
                   );
                 }
@@ -534,6 +537,12 @@ export const MessageView = memo(function MessageView({
       </>
     );
   }
+  const standaloneThinking = blocks.flatMap((block) =>
+    block.kind === "thinking" && shouldRenderToolCard(block, showToolActivity) ? [block.text] : [],
+  );
+  const lastStandaloneThinking = blocks.findLastIndex(
+    (block) => block.kind === "thinking" && shouldRenderToolCard(block, showToolActivity),
+  );
   return (
     <>
       {messageContext}
@@ -545,13 +554,14 @@ export const MessageView = memo(function MessageView({
       >
         {blocks.map((block, i) => {
           if (block.kind === "thinking" && shouldRenderToolCard(block, showToolActivity)) {
+            if (i !== lastStandaloneThinking) return null;
             const trailingOnlyActivity = blocks
               .slice(i + 1)
               .every((later) => later.kind === "progress" && later.activity === true);
             return (
               <StandaloneThinkingActivity
                 key={i}
-                text={block.text}
+                items={standaloneThinking}
                 live={isLive && trailingOnlyActivity}
               />
             );

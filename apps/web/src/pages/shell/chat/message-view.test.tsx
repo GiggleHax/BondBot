@@ -695,3 +695,26 @@ it("shows a point capture only as the app icon in the point panel, without hover
   expect(container.querySelector('[aria-label="Files"]')).not.toBeNull();
   expect(actions()).toBeNull();
 });
+
+it("merges multiple thinking blocks in a narration message into one expandable bubble", () => {
+  const blocks: ThreadMessage["blocks"] = [
+    { kind: "steps", steps: [{ label: "Bash", count: 1 }] },
+    { kind: "thinking", text: "First thought" },
+    { kind: "thinking", text: "Second thought" },
+    { kind: "thinking", text: "Third thought" },
+  ];
+  renderView("bot", blocks, { showToolActivity: true }, { id: "progress:thinking-merge" });
+
+  const lines = container.querySelectorAll('[data-testid="thinking-activity-line"]');
+  expect(lines).toHaveLength(1);
+  const trigger = lines[0]!.querySelector<HTMLButtonElement>("button[aria-expanded]");
+  expect(trigger?.textContent).toContain("Thinking…");
+  expect(trigger?.textContent).toContain("3 thoughts");
+  expect(container.querySelector('[data-testid="thinking-content"]')).toBeNull();
+
+  act(() => trigger?.click());
+  const content = container.querySelector('[data-testid="thinking-content"]')?.textContent ?? "";
+  expect(content).toContain("First thought");
+  expect(content).toContain("Second thought");
+  expect(content).toContain("Third thought");
+});

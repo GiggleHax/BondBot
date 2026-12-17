@@ -154,11 +154,25 @@ export function StandaloneToolActivity({
 }
 
 /**
- * Live reasoning text for the current turn, collapsed by default so the chat stays calm.
- * Expanding it reveals the model's reasoning stream along the same trace rail as tool steps.
+ * Live reasoning text for the current turn, collapsed by default into a single expandable bubble
+ * so multi-turn reasoning stays calm without spamming repeated rows.
  */
-export function ThinkingDisclosure({ text, live }: { text: string; live: boolean }) {
+export function ThinkingDisclosure({
+  text,
+  items,
+  live,
+}: {
+  text?: string;
+  items?: readonly string[];
+  live: boolean;
+}) {
   const [open, setOpen] = useState(false);
+  const entries = items
+    ? items.filter((entry) => entry.trim().length > 0)
+    : text !== undefined
+      ? [text]
+      : [];
+  if (entries.length === 0) return null;
   return (
     <Collapsible
       open={open}
@@ -168,25 +182,37 @@ export function ThinkingDisclosure({ text, live }: { text: string; live: boolean
       className="group"
     >
       <CollapsibleTrigger
-        className={`flex min-h-6 w-fit cursor-pointer list-none items-center gap-1 rounded-md py-0.5 pe-1.5 text-body-sm font-medium outline-none hover:text-foreground/75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
-          live ? "text-foreground/75" : "text-muted-foreground"
+        className={`inline-flex min-h-7 w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-xl border border-border bg-background/80 px-3 py-1 text-body-sm font-medium outline-none transition-colors hover:border-primary/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+          live ? "text-foreground/85" : "text-muted-foreground"
         }`}
       >
         <ChevronRight
           aria-hidden
           size={14}
           strokeWidth={1.8}
-          className="transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
+          className="shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
         />
         <span>{live ? <Trans>Thinking…</Trans> : <Trans>Thought</Trans>}</span>
+        {entries.length > 1 ? (
+          <span
+            data-testid="thinking-count"
+            className="rounded-full bg-secondary px-1.5 py-0.5 font-mono text-label text-secondary-foreground"
+          >
+            {entries.length} thoughts
+          </span>
+        ) : null}
       </CollapsibleTrigger>
       <CollapsibleContent>
         {open ? (
           <div
-            className="ms-[7px] mt-0.5 max-h-64 overflow-y-auto border-s border-border ps-3 text-body-sm text-muted-foreground"
+            className="mt-2 max-h-64 space-y-2.5 overflow-y-auto rounded-xl border border-border bg-card/60 p-3 text-body-sm text-muted-foreground"
             data-testid="thinking-content"
           >
-            <ChatMarkdown streaming={live}>{text}</ChatMarkdown>
+            {entries.map((entry, idx) => (
+              <div key={idx} className={idx > 0 ? "border-t border-border/60 pt-2.5" : undefined}>
+                <ChatMarkdown streaming={live && idx === entries.length - 1}>{entry}</ChatMarkdown>
+              </div>
+            ))}
           </div>
         ) : null}
       </CollapsibleContent>
@@ -194,12 +220,20 @@ export function ThinkingDisclosure({ text, live }: { text: string; live: boolean
   );
 }
 
-/** A live thinking row outside a chat bubble, matching standalone tool activity. */
-export function StandaloneThinkingActivity({ text, live }: { text: string; live: boolean }) {
+/** A live thinking bubble outside a chat bubble, matching standalone tool activity. */
+export function StandaloneThinkingActivity({
+  text,
+  items,
+  live,
+}: {
+  text?: string;
+  items?: readonly string[];
+  live: boolean;
+}) {
   return (
     <div className="flex justify-start" dir="ltr" data-testid="thinking-activity-line">
       <div className="max-w-full min-w-0 ps-1">
-        <ThinkingDisclosure text={text} live={live} />
+        <ThinkingDisclosure text={text} items={items} live={live} />
       </div>
     </div>
   );
@@ -213,6 +247,8 @@ export function ToolOnlyNarration({
   blocks: readonly ThreadMessage["blocks"][number][];
   live: boolean;
 }) {
+  const thinkingTexts = blocks.flatMap((block) => (block.kind === "thinking" ? [block.text] : []));
+  const lastThinkingIndex = blocks.findLastIndex((block) => block.kind === "thinking");
   return (
     <div className="space-y-1">
       {blocks.map((block, i) =>
@@ -224,11 +260,11 @@ export function ToolOnlyNarration({
             stepCount={toolStepCount(block.steps)}
             durationMs={block.durationMs}
           />
-        ) : block.kind === "thinking" ? (
+        ) : block.kind === "thinking" && i === lastThinkingIndex ? (
           <StandaloneThinkingActivity
             key={i}
-            text={block.text}
-            live={live && i === blocks.length - 1}
+            items={thinkingTexts}
+            live={live && lastThinkingIndex === blocks.length - 1}
           />
         ) : null,
       )}

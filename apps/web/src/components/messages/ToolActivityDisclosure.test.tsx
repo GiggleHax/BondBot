@@ -240,7 +240,7 @@ describe("ToolOnlyNarration", () => {
     expect(html).not.toMatch(OPEN_TRIGGER);
   });
 
-  it("renders live thinking rows collapsed alongside tool steps", () => {
+  it("merges multiple live thinking blocks into one collapsed disclosure alongside tool steps", () => {
     const html = renderToStaticMarkup(
       <ToolOnlyNarration
         live
@@ -251,27 +251,36 @@ describe("ToolOnlyNarration", () => {
         ]}
       />,
     );
-    expect(html.match(/data-testid="thinking-activity-line"/g)).toHaveLength(2);
-    expect(visibleText(html)).toContain("Thought");
+    expect(html.match(/data-testid="thinking-activity-line"/g)).toHaveLength(1);
     expect(visibleText(html)).toContain("Thinking…");
+    expect(visibleText(html)).toContain("2 thoughts");
+    expect(visibleText(html)).not.toContain("Thought");
   });
 });
 
 describe("ThinkingDisclosure", () => {
-  it("starts collapsed even while live and reveals reasoning when expanded", () => {
+  it("starts collapsed even while live and reveals merged reasoning when expanded", () => {
     const container = document.createElement("div");
     const root = createRoot(container);
-    flushSync(() => root.render(<ThinkingDisclosure live text="Comparing the two **guides**." />));
+    flushSync(() =>
+      root.render(
+        <ThinkingDisclosure
+          live
+          items={["Comparing the two **guides**.", "Checking **steps**."]}
+        />,
+      ),
+    );
     const trigger = container.querySelector<HTMLButtonElement>("button[aria-expanded]");
     expect(trigger?.getAttribute("aria-expanded")).toBe("false");
-    expect(trigger?.textContent).toBe("Thinking…");
+    expect(trigger?.textContent).toContain("Thinking…");
+    expect(trigger?.textContent).toContain("2 thoughts");
     expect(container.querySelector('[data-testid="thinking-content"]')).toBeNull();
 
     flushSync(() => trigger?.click());
     expect(trigger?.getAttribute("aria-expanded")).toBe("true");
-    expect(container.querySelector('[data-testid="thinking-content"]')?.innerHTML).toContain(
-      "<strong>guides</strong>",
-    );
+    const content = container.querySelector('[data-testid="thinking-content"]')?.innerHTML ?? "";
+    expect(content).toContain("<strong>guides</strong>");
+    expect(content).toContain("<strong>steps</strong>");
 
     flushSync(() =>
       root.render(<ThinkingDisclosure live={false} text="Comparing the two **guides**." />),
