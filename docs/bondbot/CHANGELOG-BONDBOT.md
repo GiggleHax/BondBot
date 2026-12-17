@@ -3,6 +3,12 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.40.0 / 1.42.0 (2026-12-17)  Upstream Rakazo v0.32.0 Sync, Bug Audit & Mobile/Desktop Optimizations
+
+- **Upstream Rakazo sync**: merged 773 upstream commits through Rakazo v0.32.0 (5983b009d1) while keeping all BondBot features, themes, sounds, avatars, VPN controls, and Fleet Mission Control.
+- **Post-merge bug audit**: hardened voice-note CSRF and AI consent checks, live thread access revocation, parallel tool batching, background helper fan-in, VPN rotation on private bots, updater graceful SIGTERM draining, desktop multi-window/offline recovery, and mobile keyboard/safe-area handling.
+- **Mobile & desktop optimizations**: parallelized desktop cold startup and deferred host-bridge startup on remote/Cloud mode, eliminated initial mobile thread-open head RPC stall, reduced mobile FlatList streaming churn and static avatar overhead, moved drag-resize updates to rAF imperative previews, raised mobile composer 2-row breakpoint, prevented iOS search auto-zoom, and migrated overlays to dynamic viewport units (dvh) with safe-area insets.
+
 ## v0.39.0 / 1.41.0 (2026-12-16)  Retro Computer Defaults, Per-Bot Sounds & Saved Mixes
 
 - **Retro computer by default**: new installs start on Retro computer with Pulsar key (you typing), Mainframe blips / Tritone / Cluster / Dead channel (thinking), Pin drop / Soft blip / Deep soft (typing), and Dungeon message (needs attention).
