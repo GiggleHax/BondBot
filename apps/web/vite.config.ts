@@ -41,6 +41,10 @@ export default defineConfig(({ command, mode }) => {
   let proxyHosts: readonly string[] | true = [];
   const proxy = apiProxy(api, () => proxyHosts);
   return {
+    resolve: {
+      // Shared workspace packages (notably @rakazo/i18n) must share the app's singletons.
+      dedupe: ["@lingui/core", "@lingui/react", "react", "react-dom", "@tanstack/react-query"],
+    },
     build: {
       sourcemap: true,
       // Sounds are fetched, and the page's content security policy refuses to fetch a data: URL,

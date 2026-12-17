@@ -1,4 +1,5 @@
 import { deferred } from "@rakazo/core/test-async";
+import { identityLabels } from "@rakazo/i18n/identity-display";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   activateUiLocale,
@@ -296,5 +297,15 @@ describe("activateUiLocale", () => {
     vi.stubGlobal("window", { rakazoDesktop: {} });
     await expect(activateUiLocale("de")).resolves.toBe("de");
     vi.unstubAllGlobals();
+  });
+
+  it("activates the @lingui/core singleton shared with @rakazo/i18n", async () => {
+    const loaders = Object.fromEntries(
+      UI_LOCALES.map((locale) => [locale, async () => ({ messages: {} })]),
+    ) as Record<UiLocale, () => Promise<{ messages: Record<string, string> }>>;
+    setCatalogLoadersForTests(loaders);
+
+    await activateUiLocale("en");
+    expect(identityLabels().bot).toBe("Bot");
   });
 });

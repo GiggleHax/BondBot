@@ -3,6 +3,10 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.40.1 / 1.42.1 (2026-12-17)  Dedupe @lingui/core Singleton in Web Bundle
+
+- **Fix missing sidebar bots on login**: added Vite `resolve.dedupe` for `@lingui/core`, `@lingui/react`, `react`, `react-dom`, and `@tanstack/react-query` so `@rakazo/i18n` shares the active Lingui instance instead of throwing an unactivated-locale error inside `bootstrap` and `spaces/list` RPC identity formatting.
+
 ## v0.40.0 / 1.42.0 (2026-12-17)  Upstream Rakazo v0.32.0 Sync, Bug Audit & Mobile/Desktop Optimizations
 
 - **Upstream Rakazo sync**: merged 773 upstream commits through Rakazo v0.32.0 (5983b009d1) while keeping all BondBot features, themes, sounds, avatars, VPN controls, and Fleet Mission Control.
