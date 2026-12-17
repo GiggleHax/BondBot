@@ -211,7 +211,7 @@ describe("avatar motion on mobile", () => {
     render(<BotAvatar color={SHAPE} identity="bot-1" size={28} status="running" composing />);
     expect(workingDot()).toBeNull();
     expect(clockStarted()).toBe(false);
-    expect(motion.springs.at(-1)?.[0]).toBe(0);
+    expect(motion.springs).toEqual([]);
   });
 
   it("leaves the working dot off the chat's working avatar, which is the sign itself", () => {

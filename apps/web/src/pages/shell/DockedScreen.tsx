@@ -99,7 +99,25 @@ export function DockedScreen({
   };
   // A refresh that never answers gives the button back.
   useTimeout(() => setRefreshing(false), refreshing ? 6000 : null);
-  const drag = useRef<{ startY: number; startHeight: number } | null>(null);
+  const drag = useRef<{
+    pointerId: number;
+    startY: number;
+    startHeight: number;
+    pendingY: number | null;
+    rafId: number | null;
+  } | null>(null);
+  const dividerRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
+  useEffect(
+    () => () => {
+      if (drag.current?.rafId != null) {
+        cancelAnimationFrame(drag.current.rafId);
+        drag.current.rafId = null;
+      }
+    },
+    [],
+  );
   // The Back gesture leaves full screen first.
   const leaveFull = () => shrinkScreen(() => setFull(false));
   useBackLayer(full, leaveFull);
@@ -202,6 +220,28 @@ export function DockedScreen({
     setPendingTap(null);
     setConfirmTakeover(false);
   }, [bot.id, showing, controlling]);
+
+  const finishDividerDrag = (clientY?: number) => {
+    const active = drag.current;
+    if (!active) return;
+    if (active.rafId !== null) {
+      cancelAnimationFrame(active.rafId);
+      active.rafId = null;
+    }
+    const finalY = clientY ?? active.pendingY;
+    const finalHeight =
+      finalY !== null
+        ? clampDockHeight(active.startHeight + (finalY - active.startY), viewportRef.current)
+        : latest.current;
+    drag.current = null;
+    latest.current = finalHeight;
+    if (viewRef.current) viewRef.current.style.height = `${finalHeight}px`;
+    if (dividerRef.current) {
+      dividerRef.current.setAttribute("aria-valuenow", String(Math.round(finalHeight)));
+    }
+    setChosen(finalHeight);
+    screenDockHeightPreference.set(finalHeight);
+  };
 
   const setHeight = useCallback(
     (next: number) => {
@@ -564,6 +604,8 @@ export function DockedScreen({
         style={{
           paddingTop: "env(safe-area-inset-top)",
           paddingBottom: "env(safe-area-inset-bottom)",
+          paddingLeft: "env(safe-area-inset-left)",
+          paddingRight: "env(safe-area-inset-right)",
         }}
       >
         <div data-screen-backdrop="" className="absolute inset-0 -z-10 bg-background" />
@@ -601,6 +643,7 @@ export function DockedScreen({
               type="button"
               variant="ghost"
               size="icon-sm"
+              className="size-9 md:size-7"
               aria-label="Close screen"
               data-testid="docked-screen-close"
               onClick={onClose}
@@ -679,13 +722,14 @@ export function DockedScreen({
               type="button"
               variant="ghost"
               size="icon-xs"
+              className="size-9 md:size-6"
               aria-label="Refresh screen"
               data-testid="docked-screen-refresh"
               disabled={refreshing}
               onClick={() => void refresh()}
             >
               <RefreshCw
-                className={`size-3.5${refreshing ? " animate-spin motion-reduce:animate-none" : ""}`}
+                className={`size-4 md:size-3.5${refreshing ? " animate-spin motion-reduce:animate-none" : ""}`}
                 aria-hidden="true"
               />
             </Button>
@@ -694,6 +738,7 @@ export function DockedScreen({
             type="button"
             variant="ghost"
             size="icon-xs"
+            className="size-9 md:size-6"
             aria-label="Full screen"
             data-testid="docked-screen-full"
             onClick={() => {
@@ -703,22 +748,24 @@ export function DockedScreen({
               requestControl();
             }}
           >
-            <Maximize2 className="size-3.5" aria-hidden="true" />
+            <Maximize2 className="size-4 md:size-3.5" aria-hidden="true" />
           </Button>
           <Button
             type="button"
             variant="ghost"
             size="icon-xs"
+            className="size-9 md:size-6"
             aria-label="Close screen"
             data-testid="docked-screen-close"
             onClick={onClose}
           >
-            <X className="size-3.5" aria-hidden="true" />
+            <X className="size-4 md:size-3.5" aria-hidden="true" />
           </Button>
         </div>
       </div>
       {/* biome-ignore lint/a11y/useSemanticElements: a draggable divider is a custom separator. */}
       <div
+        ref={dividerRef}
         role="separator"
         aria-orientation="horizontal"
         aria-label="Resize screen"
@@ -730,19 +777,51 @@ export function DockedScreen({
         style={{ height: DIVIDER_HEIGHT }}
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId);
-          drag.current = { startY: event.clientY, startHeight: height };
+          drag.current = {
+            pointerId: event.pointerId,
+            startY: event.clientY,
+            startHeight: height,
+            pendingY: null,
+            rafId: null,
+          };
         }}
         onPointerMove={(event) => {
-          if (!drag.current) return;
-          setHeight(drag.current.startHeight + (event.clientY - drag.current.startY));
+          const active = drag.current;
+          if (!active || active.pointerId !== event.pointerId) return;
+          active.pendingY = event.clientY;
+          if (active.rafId === null) {
+            active.rafId = requestAnimationFrame(() => {
+              const current = drag.current;
+              if (!current || current.pendingY === null) return;
+              current.rafId = null;
+              const clamped = clampDockHeight(
+                current.startHeight + (current.pendingY - current.startY),
+                viewportRef.current,
+              );
+              latest.current = clamped;
+              if (viewRef.current) viewRef.current.style.height = `${clamped}px`;
+              if (dividerRef.current) {
+                dividerRef.current.setAttribute("aria-valuenow", String(Math.round(clamped)));
+              }
+            });
+          }
         }}
-        onPointerUp={() => {
-          drag.current = null;
-          saveHeight();
+        onPointerUp={(event) => {
+          if (drag.current?.pointerId !== event.pointerId) return;
+          finishDividerDrag(event.clientY);
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+          }
         }}
-        onPointerCancel={() => {
-          drag.current = null;
-          saveHeight();
+        onPointerCancel={(event) => {
+          if (drag.current?.pointerId !== event.pointerId) return;
+          finishDividerDrag();
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+          }
+        }}
+        onLostPointerCapture={() => {
+          finishDividerDrag();
         }}
         onKeyDown={(event) => {
           if (event.key === "ArrowUp") setHeight(height - 20);

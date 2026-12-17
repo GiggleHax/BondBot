@@ -38,10 +38,10 @@ export function composerGrid(expanded: boolean, docked: boolean, hasModelPicker:
   const bar = `grid-cols-[auto_minmax(min(8rem,25%),1fr)_minmax(0,max-content)] ${padding}`;
   if (!hasModelPicker) return { bar, secondRow: "", field: "col-start-2" };
   return {
-    bar: `${bar} @max-[22rem]/composer:grid-cols-[auto_minmax(0,1fr)_minmax(0,max-content)] @max-[22rem]/composer:gap-x-2 @max-[22rem]/composer:gap-y-2 @max-[22rem]/composer:pt-3`,
-    secondRow: "@max-[22rem]/composer:row-start-2",
+    bar: `${bar} @max-[28rem]/composer:grid-cols-[auto_minmax(0,1fr)_minmax(0,max-content)] @max-[28rem]/composer:gap-x-2 @max-[28rem]/composer:gap-y-2 @max-[28rem]/composer:pt-3`,
+    secondRow: "@max-[28rem]/composer:row-start-2",
     field:
-      "col-start-2 @max-[22rem]/composer:col-span-3 @max-[22rem]/composer:col-start-1 @max-[22rem]/composer:row-start-1 @max-[22rem]/composer:px-1.5",
+      "col-start-2 @max-[28rem]/composer:col-span-3 @max-[28rem]/composer:col-start-1 @max-[28rem]/composer:row-start-1 @max-[28rem]/composer:px-1.5",
   };
 }
 

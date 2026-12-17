@@ -356,7 +356,7 @@ export function ComputerLogDrawer({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="computer-log-drawer"
-        className="flex max-h-[88vh] flex-col overflow-hidden sm:max-w-md"
+        className="flex max-h-[88dvh] flex-col overflow-hidden sm:max-w-md"
       >
         <DialogHeader>
           <DialogTitle>

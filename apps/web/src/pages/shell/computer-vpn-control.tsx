@@ -467,7 +467,11 @@ export function ComputerVpnPopover({
       }}
     >
       <PopoverTrigger render={trigger} />
-      <PopoverContent align={align} side={side} className="w-80 gap-3 p-3">
+      <PopoverContent
+        align={align}
+        side={side}
+        className="w-[min(20rem,calc(100vw-24px))] gap-3 p-3"
+      >
         <div className="flex items-start justify-between gap-2 border-b border-border/60 pb-2.5">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-body-sm font-semibold text-foreground">

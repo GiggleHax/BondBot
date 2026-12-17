@@ -10,6 +10,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@rakazo/ui-web";
+import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { ChevronLeft, Ellipsis, Gift, LayoutGrid, Monitor, Video } from "lucide-react";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
@@ -68,6 +69,7 @@ export function ChatHeader({
   onToggleMultiview?: () => void;
 }) {
   const { t } = useLingui();
+  const isMobile = useIsMobile();
   const referral = useBilling().status?.referral;
   const [inviteOpen, setInviteOpen] = useState(false);
   const macChrome = windowChromeKind(desktopBridge()) === "darwin";
@@ -175,7 +177,7 @@ export function ChatHeader({
             {asleep ? <AsleepMoon /> : null}
           </Button>
         ) : null}
-        {sessionUsageEnabled && !inGroup && active ? (
+        {sessionUsageEnabled && !isMobile && !inGroup && active ? (
           <SessionUsagePopover botId={active.id} modelSignature={modelSignature} />
         ) : null}
       </div>
@@ -372,8 +374,8 @@ function MobileHeaderMenu({
             botId={active.id}
             botName={active.name}
             vpn={vpn}
-            side="left"
-            align="start"
+            side="bottom"
+            align="end"
             trigger={
               <button type="button" className={row}>
                 <ComputerVpnFlagChip botVpn={vpnBot} overview={overview} iconsOnly />
@@ -386,8 +388,8 @@ function MobileHeaderMenu({
           <SessionUsagePopover
             botId={active.id}
             modelSignature={modelSignature}
-            side="left"
-            align="start"
+            side="bottom"
+            align="end"
             trigger={({ data, tokensText, costText }) => (
               <button type="button" className={row}>
                 <ContextRing percent={data.contextPercent} />

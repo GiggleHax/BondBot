@@ -88,6 +88,18 @@ import { confirmUnsentSendLoss } from "../../lib/thread/send/unsent-send-warning
 
 const ACCOUNT_SETTINGS_ACTION = "account-settings";
 
+const numberFormatCache = new Map<string, Intl.NumberFormat>();
+
+function getNumberFormat(locale: string, options?: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const key = options ? `${locale}:${options.style ?? ""}:${options.currency ?? ""}` : locale;
+  let formatter = numberFormatCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, options);
+    numberFormatCache.set(key, formatter);
+  }
+  return formatter;
+}
+
 type Icon = Pick<ComponentProps<typeof NativeSymbol>, "ios" | "android">;
 type SettingsLink = { title: string; href: Href; icon: Icon };
 
@@ -217,8 +229,9 @@ export default function Account() {
     }, []),
   );
 
-  const count = new Intl.NumberFormat(dateLocaleForUi(locale));
-  const usd = new Intl.NumberFormat(dateLocaleForUi(locale), {
+  const dateLocale = dateLocaleForUi(locale);
+  const count = getNumberFormat(dateLocale);
+  const usd = getNumberFormat(dateLocale, {
     style: "currency",
     currency: "USD",
   });
@@ -230,7 +243,7 @@ export default function Account() {
   const tokenCount = ({ totalTokens, partial }: UsageRow) =>
     totalTokens == null
       ? "—"
-      : `${formatCompactCount(totalTokens, dateLocaleForUi(locale))}${partial?.includes("totalTokens") ? "+" : ""}`;
+      : `${formatCompactCount(totalTokens, dateLocale)}${partial?.includes("totalTokens") ? "+" : ""}`;
   const cost = ({ costUsd, partial }: UsageRow) =>
     costUsd == null ? undefined : formatUsageCost(usd, costUsd, partial?.includes("costUsd"));
   // What a subscription covered entirely has no price to show: nothing was paid per call.

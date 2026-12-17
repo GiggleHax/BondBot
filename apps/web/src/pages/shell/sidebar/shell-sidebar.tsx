@@ -131,7 +131,6 @@ export function ShellSidebar({
   multiviewOpen = false,
   onToggleMultiview,
   bulk,
-  hasSelectableBots,
   fleetShell,
 }: {
   scrollRef: Ref<HTMLDivElement>;
@@ -347,7 +346,7 @@ export function ShellSidebar({
             className={
               mini
                 ? "hidden"
-                : "rk-scroll flex max-h-[40vh] shrink-0 flex-col overflow-y-auto px-2.5 pb-1"
+                : "rk-scroll flex max-h-[40dvh] shrink-0 flex-col overflow-y-auto px-2.5 pb-1"
             }
           >
             {archived}
@@ -395,8 +394,8 @@ export function ShellSidebar({
                   aria-label="Search"
                   autoComplete="off"
                   name="sidebar-search-phone"
-                  // off-scale: phone search field sized to the sidebar row.
-                  className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
+                  // off-scale: phone search field uses 16px on mobile to prevent iOS Safari auto-zoom.
+                  className="min-w-0 flex-1 bg-transparent text-base md:text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
                 />
               </label>
             </div>

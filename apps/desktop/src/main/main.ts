@@ -765,11 +765,36 @@ app.whenReady().then(async () => {
   installPermissions(session.defaultSession);
   const userDataDir = app.getPath("userData");
   const persistentDir = persistentProfileDir();
-  startDesktopLocale(
-    await readUiLocale(userDataDir, persistentDir),
-    app.getPreferredSystemLanguages()[0] ?? app.getLocale(),
-  );
-  await startAppAppearance(userDataDir);
+  const userStackDir = stackDir(userDataDir);
+  const envLocalWebUrl = process.env.RAKAZO_LOCAL_WEB_URL?.trim();
+  const isNativeEligible = nativeStackEligible({
+    platform: process.platform,
+    arch: process.arch,
+    release: os.release(),
+  });
+  const [uiLocale, , savedSetup, serverFaces, localWebUrl, serverBundle, initialStackChoice, ,] =
+    await Promise.all([
+      readUiLocale(userDataDir, persistentDir),
+      startAppAppearance(userDataDir),
+      readSavedSetup(userDataDir, persistentDir),
+      readServerFaces(userDataDir),
+      envLocalWebUrl
+        ? Promise.resolve(envLocalWebUrl)
+        : readStackWebUrl(userStackDir, LOCAL_WEB_URL),
+      isNativeEligible
+        ? readServerBundle({
+            resourcesPath: process.resourcesPath,
+            packaged: app.isPackaged,
+            override: process.env.RAKAZO_SERVER_BUNDLE,
+          })
+        : Promise.resolve(null),
+      readStackChoice(userStackDir),
+      startAppIcon(userDataDir),
+    ]);
+  startDesktopLocale(uiLocale, app.getPreferredSystemLanguages()[0] ?? app.getLocale());
+  desktop.currentSetup = savedSetup.setup;
+  desktop.savedServers = savedSetup.servers;
+  desktop.serverFaces = serverFaces;
   desktop.desktopUpdater = createDesktopUpdateController(
     updaterEnvironment,
     usesServerWindowsUpdater,
@@ -840,20 +865,11 @@ app.whenReady().then(async () => {
       });
     },
   });
-  ({ setup: desktop.currentSetup, servers: desktop.savedServers } = await readSavedSetup(
-    userDataDir,
-    persistentDir,
-  ));
-  desktop.serverFaces = await readServerFaces(userDataDir);
-  const userStackDir = stackDir(userDataDir);
   const resourceDir = stackResourceDir({
     packaged: app.isPackaged,
     resourcesPath: process.resourcesPath,
     appPath: app.getAppPath(),
   });
-  const localWebUrl =
-    process.env.RAKAZO_LOCAL_WEB_URL?.trim() ||
-    (await readStackWebUrl(userStackDir, LOCAL_WEB_URL));
   const imageTag = resolveImageTag({
     version: app.getVersion(),
     packaged: app.isPackaged,
@@ -872,17 +888,12 @@ app.whenReady().then(async () => {
     // the stop item.
     stopStackMenu.stackChanged(state.phase);
   };
-  const serverBundle = nativeStackEligible({
-    platform: process.platform,
-    arch: process.arch,
-    release: os.release(),
-  })
-    ? await readServerBundle({
-        resourcesPath: process.resourcesPath,
-        packaged: app.isPackaged,
-        override: process.env.RAKAZO_SERVER_BUNDLE,
-      })
-    : null;
+  const initialStackFacts = {
+    ...stackExists(userStackDir, existsSync),
+    // Installed but not running keeps the Docker path; no Docker at all leaves nothing to keep.
+    dockerInstalled: resolveDockerBinary(process.platform, process.env, existsSync) !== null,
+    choice: initialStackChoice,
+  };
   // Read again when the choice is settled later: Docker or either stack may have changed since.
   const stackFacts = async () => ({
     ...stackExists(userStackDir, existsSync),
@@ -892,7 +903,7 @@ app.whenReady().then(async () => {
   });
   const decideStack = async () =>
     chooseStack({ eligible: serverBundle !== null, ...(await stackFacts()) });
-  const choice = await decideStack();
+  const choice = chooseStack({ eligible: serverBundle !== null, ...initialStackFacts });
   const moveDeps = {
     stackDir: userStackDir,
     platform: process.platform,
@@ -934,35 +945,48 @@ app.whenReady().then(async () => {
       env: process.env,
       launchDockerApp: (binary) => launchDockerApp(process.platform, binary),
     });
+  let hostComputerReady: Promise<typeof desktop.hostComputer> | undefined;
+  const ensureHostComputer = (selected: StackChoice) => {
+    hostComputerReady ??= bestEffort(
+      "start the desktop computer bridge",
+      prepareHostComputer(userDataDir, selected, hostScreen),
+    ).then((bridge) => {
+      desktop.hostComputer = bridge;
+      return bridge;
+    });
+    return hostComputerReady;
+  };
   const useStack = async (selected: StackChoice) => {
     const bundle = selected === "native" ? serverBundle : null;
     const moving = bundle !== null && moveAccepted(await stackFacts());
     // The stack can still run with local computer access disabled.
-    desktop.hostComputer = await bestEffort(
-      "start the desktop computer bridge",
-      prepareHostComputer(userDataDir, bundle === null ? "docker" : "native", hostScreen),
-    );
+    await ensureHostComputer(bundle === null ? "docker" : "native");
     desktop.localStack = bundle === null ? dockerStack() : nativeStack(bundle, moving);
     prefetchForUpdate(desktop.localStack, desktop.desktopUpdater.state());
   };
-  // Setup can read the Docker controller's idle state while the move choice is pending.
-  // Opening or starting the local stack waits for that choice before preparing the bridge.
-  if (choice === "ask") desktop.localStack = dockerStack();
-  else await useStack(choice);
+  // Defer binding the host-computer bridge until a local stack is opened or started, so
+  // remote/Cloud launches do not bind a TCP server or read host-computer files on startup.
+  desktop.localStack =
+    choice === "native" && serverBundle !== null
+      ? nativeStack(serverBundle, moveAccepted(initialStackFacts))
+      : dockerStack();
+  prefetchForUpdate(desktop.localStack, desktop.desktopUpdater.state());
   const settleLocalStack = settleStackWhenNeeded(
-    choice,
+    "ask",
     async () => {
       const settled = await decideStack();
       return settled === "ask" ? offerDockerMove(userStackDir) : settled;
     },
     useStack,
   );
-  if (desktop.currentSetup?.mode === "new") await settleLocalStack();
-  const target = await savedStartupTarget(userDataDir, {
-    envUrl: process.env.RAKAZO_WEB_URL,
-    saved: desktop.currentSetup,
-    forceSetup: process.env.RAKAZO_FORCE_SETUP === "1",
-  });
+  const [target] = await Promise.all([
+    savedStartupTarget(userDataDir, {
+      envUrl: process.env.RAKAZO_WEB_URL,
+      saved: desktop.currentSetup,
+      forceSetup: process.env.RAKAZO_FORCE_SETUP === "1",
+    }),
+    desktop.currentSetup?.mode === "new" ? settleLocalStack() : Promise.resolve(),
+  ]);
   if (process.env.RAKAZO_PERFORMANCE_CLEAR_CACHE === "1") {
     const cacheSessions = new Set<Session>([session.defaultSession]);
     if (target.kind === "app") {
@@ -973,7 +997,6 @@ app.whenReady().then(async () => {
     );
     markOnce("rk:main:caches-cleared");
   }
-  await startAppIcon(userDataDir);
   installApplicationMenu();
   // Signing an MCP server in again with another account starts from an empty
   // browser: no cookies, no cached login pages, no stored site data.

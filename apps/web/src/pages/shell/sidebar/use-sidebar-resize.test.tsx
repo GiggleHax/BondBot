@@ -193,3 +193,56 @@ it("restores the starting mode and width when a snap is cancelled or capture is 
   expect(commitCollapsed).not.toHaveBeenCalled();
   expect(readBotsSidebarWidth("user")).toBe(316);
 });
+
+it("coalesces pointermove via rAF into onPreviewWidth without React re-renders during drag", async () => {
+  const frames: Array<FrameRequestCallback> = [];
+  let nextId = 1;
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    frames.push(cb);
+    return nextId++;
+  });
+  const cancelAnimationFrameMock = vi.fn();
+  vi.stubGlobal("cancelAnimationFrame", cancelAnimationFrameMock);
+
+  const previews: Array<number | null> = [];
+  let previewRenders = 0;
+  function PreviewHarness() {
+    const [collapsed, setCollapsed] = useState(false);
+    previewRenders += 1;
+    const resize = useSidebarResize({
+      userId: "user",
+      collapsed,
+      onCollapsedChange: setCollapsed,
+      onPreviewCollapsedChange: setCollapsed,
+      onPreviewWidth: (next) => previews.push(next),
+    });
+    return <hr {...resize.handleProps} aria-label="Resize bots" data-resizing={resize.resizing} />;
+  }
+
+  await act(async () => root.render(<PreviewHarness />));
+  const handle = host.querySelector("hr")!;
+  handle.setPointerCapture = vi.fn();
+  handle.hasPointerCapture = vi.fn(() => true);
+  handle.releasePointerCapture = vi.fn();
+
+  await pointer("pointerdown", 316);
+  const rendersAfterDown = previewRenders;
+  await pointer("pointermove", 360);
+  await pointer("pointermove", 390);
+  await pointer("pointermove", 420);
+  // Coalesced to a single rAF and zero React re-renders during drag.
+  expect(frames).toHaveLength(1);
+  expect(previewRenders).toBe(rendersAfterDown);
+
+  frames.shift()!(16);
+  expect(previews.at(-1)).toBe(420);
+  expect(previewRenders).toBe(rendersAfterDown);
+  expect(readBotsSidebarWidth("user")).toBe(316);
+
+  await pointer("pointermove", 440);
+  expect(frames).toHaveLength(1);
+  await pointer("pointerup", 440);
+  expect(cancelAnimationFrameMock).toHaveBeenCalled();
+  expect(previews.at(-1)).toBeNull();
+  expect(readBotsSidebarWidth("user")).toBe(440);
+});

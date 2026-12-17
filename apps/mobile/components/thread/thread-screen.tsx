@@ -1,6 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
+import type { AgentSkillCatalogEntry, BotAvatarSet } from "@rakazo/contracts";
 import {
   buildComposerMentionOptions,
   isRunWaitingOnUser,
@@ -117,6 +117,13 @@ function isActiveStatus(status: string | undefined): boolean {
 }
 
 const noAgentSkills: AgentSkillCatalogEntry[] = [];
+const emptyWorkingBots: ReadonlyArray<{
+  id: string;
+  name?: string;
+  color: string;
+  avatarSet?: BotAvatarSet;
+  status?: string;
+}> = [];
 
 /**
  * The chat screen. Hook order is effect order: the snapshot, scroll, sync and send hooks run their
@@ -376,7 +383,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   }, [inGroup, snap?.activeRuns, snap?.members, snap?.run]);
   // A bot waiting on the user (an ask card, a computer takeover) can still be stopped, but its
   // card is the state: no typing dots under it.
-  const workingGroupBots = activeGroupBots.filter((bot) => isRunWorking(bot.status));
+  const workingGroupBots = useMemo(
+    () => activeGroupBots.filter((bot) => isRunWorking(bot.status)),
+    [activeGroupBots],
+  );
 
   const speakFinishedReplyRef = useAutoSpeakReply({
     botId,
@@ -644,71 +654,109 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     selectedIds: selection.ids,
   });
 
-  const workingBots =
-    !inGroup && titleBot && isRunWorking(currentBotStatus) && !hasLiveProgress
-      ? [
-          {
-            id: titleBot.id,
-            name: titleBot.name,
-            color: titleBot.color,
-            avatarSet: titleBot.avatarSet,
-            status: currentBotStatus,
-          },
-        ]
-      : inGroup
-        ? workingGroupBots.map((bot) => ({
-            id: bot.botId,
-            name: bot.name,
-            color: bot.color,
-            avatarSet: bot.avatarSet,
-            status: bot.status,
-          }))
-        : [];
-  const workingFooter = (
-    <ThreadWorkingFooter
-      bots={workingBots.map((bot) => ({
-        ...bot,
-        composing: composingBots.split(",").includes(bot.id),
-      }))}
-      atBottom={!scroll.state.detached}
-      label={
-        activityLine ??
-        (workingRoutine ? t`Running ${ph({ name: workingRoutine })}…` : t`Thinking…`)
-      }
-    />
+  const workingBots = useMemo(() => {
+    if (!inGroup && titleBot && isRunWorking(currentBotStatus) && !hasLiveProgress) {
+      return [
+        {
+          id: titleBot.id,
+          name: titleBot.name,
+          color: titleBot.color,
+          avatarSet: titleBot.avatarSet,
+          status: currentBotStatus,
+        },
+      ];
+    }
+    if (inGroup) {
+      return workingGroupBots.map((bot) => ({
+        id: bot.botId,
+        name: bot.name,
+        color: bot.color,
+        avatarSet: bot.avatarSet,
+        status: bot.status,
+      }));
+    }
+    return emptyWorkingBots;
+  }, [inGroup, titleBot, currentBotStatus, hasLiveProgress, workingGroupBots]);
+  const workingFooterLabel =
+    activityLine ?? (workingRoutine ? t`Running ${ph({ name: workingRoutine })}…` : t`Thinking…`);
+  const workingFooter = useMemo(() => {
+    if (workingBots.length === 0) return null;
+    const composingIds = composingBots.split(",");
+    return (
+      <ThreadWorkingFooter
+        bots={workingBots.map((bot) => ({
+          ...bot,
+          composing: composingIds.includes(bot.id),
+        }))}
+        atBottom={!scroll.state.detached}
+        label={workingFooterLabel}
+      />
+    );
+  }, [workingBots, composingBots, scroll.state.detached, workingFooterLabel]);
+
+  const loadOlderRef = useRef(paging.loadOlderMessages);
+  const retrySendRef = useRef(composer.retry);
+  const discardSendRef = useRef(feedback.discard);
+  useLayoutEffect(() => {
+    loadOlderRef.current = paging.loadOlderMessages;
+    retrySendRef.current = composer.retry;
+    discardSendRef.current = feedback.discard;
+  });
+  const handleLoadEarlier = useCallback(() => {
+    void loadOlderRef.current();
+  }, []);
+  const hasOlderMessages = snap?.olderCursor != null;
+  const loadEarlierControl = useMemo(
+    () =>
+      hasOlderMessages ? (
+        <LoadEarlierButton loading={paging.loadingOlder} onPress={handleLoadEarlier} />
+      ) : null,
+    [hasOlderMessages, paging.loadingOlder, handleLoadEarlier],
   );
 
-  const loadEarlierControl =
-    snap?.olderCursor != null ? (
-      <LoadEarlierButton
-        loading={paging.loadingOlder}
-        onPress={() => void paging.loadOlderMessages()}
-      />
-    ) : null;
-
-  const failedSendBubbles = feedback.unsentSends.map((attempt) => (
-    <FailedSendBubble
-      key={attempt.clientNonce}
-      attempt={attempt}
-      needsModel={needsModel}
-      onRetry={() => composer.retry(attempt)}
-      onDelete={() => feedback.discard(attempt)}
-      userBubble={userBubble}
-    />
-  ));
+  const failedSendBubbles = useMemo(
+    () =>
+      feedback.unsentSends.length === 0
+        ? null
+        : feedback.unsentSends.map((attempt) => (
+            <FailedSendBubble
+              key={attempt.clientNonce}
+              attempt={attempt}
+              needsModel={needsModel}
+              onRetry={() => retrySendRef.current(attempt)}
+              onDelete={() => discardSendRef.current(attempt)}
+              userBubble={userBubble}
+            />
+          )),
+    [feedback.unsentSends, needsModel, userBubble],
+  );
 
   // Fetch failures stay visible at either paging edge; provider recovery belongs to the live end.
   const visibleRunError = liveEndRunError(normalizedRunError, scroll.pinnedNewerCursor);
   const visibleRetry = visibleRunError && !readOnly ? retry : null;
-  const errorNotice = (
-    <ThreadErrorNotice
-      error={null}
-      summary={visibleRunError?.summary ?? null}
-      resetAt={visibleRunError?.resetAt}
-      onDetails={() => setDetailsOpen(true)}
-      action={visibleRunError ? runErrorAction : null}
-      retry={visibleRetry}
-    />
+  const handleOpenErrorDetails = useCallback(() => setDetailsOpen(true), [setDetailsOpen]);
+  const visibleRunErrorSummary = visibleRunError?.summary ?? null;
+  const visibleRunErrorResetAt = visibleRunError?.resetAt;
+  const visibleRunErrorAction = visibleRunError ? runErrorAction : null;
+  const errorNotice = useMemo(
+    () =>
+      visibleRunErrorSummary ? (
+        <ThreadErrorNotice
+          error={null}
+          summary={visibleRunErrorSummary}
+          resetAt={visibleRunErrorResetAt}
+          onDetails={handleOpenErrorDetails}
+          action={visibleRunErrorAction}
+          retry={visibleRetry}
+        />
+      ) : null,
+    [
+      visibleRunErrorSummary,
+      visibleRunErrorResetAt,
+      handleOpenErrorDetails,
+      visibleRunErrorAction,
+      visibleRetry,
+    ],
   );
 
   return (

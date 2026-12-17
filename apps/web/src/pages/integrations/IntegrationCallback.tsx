@@ -9,7 +9,7 @@ export function IntegrationCallbackPage() {
   }, []);
 
   return (
-    <div className="grid min-h-screen place-items-center bg-background p-6 text-center text-muted-foreground">
+    <div className="grid min-h-dvh place-items-center bg-background p-6 text-center text-muted-foreground">
       <p>
         <Trans>You can close this window.</Trans>
       </p>

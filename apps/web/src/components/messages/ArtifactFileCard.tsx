@@ -218,7 +218,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
           showCloseButton={false}
           initialFocus={closeButton}
           finalFocus={previewButton}
-          className="flex h-[min(88vh,900px)] w-[min(960px,94vw)] flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
+          className="flex h-[min(88dvh,900px)] w-[min(960px,94vw)] flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
         >
           <FilePreview
             {...props}

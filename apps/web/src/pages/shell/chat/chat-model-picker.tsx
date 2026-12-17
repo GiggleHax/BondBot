@@ -234,7 +234,7 @@ export function ChatModelPicker({
             ) : null}
             <CommandList
               ref={listRef}
-              className={`min-h-0 flex-1 overflow-y-auto ${compact ? "max-h-[min(28rem,60vh)]" : "max-h-80"}`}
+              className={`min-h-0 flex-1 overflow-y-auto ${compact ? "max-h-[min(28rem,60dvh)]" : "max-h-80"}`}
             >
               <CommandEmpty>
                 <Trans>No matching models</Trans>

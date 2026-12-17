@@ -84,7 +84,7 @@ export function McpOAuthCallbackPage() {
   }, [navigate, params, t]);
   const showReturn = Boolean(error) && !window.name.startsWith(`${POPUP_NAME}:`);
   return (
-    <div className="grid min-h-screen place-items-center bg-background p-6 text-center">
+    <div className="grid min-h-dvh place-items-center bg-background p-6 text-center">
       <div>
         <div className="text-heading3 text-foreground">
           {done ? (

@@ -32,6 +32,7 @@ type FeedbackBoundary = {
   cursor: number | null;
   pending: Map<string, number>;
   ready: Promise<number | null>;
+  seed: (cursor: number) => void;
 };
 
 const FEEDBACK_HEAD_BUDGET_MS = 250;
@@ -135,13 +136,32 @@ export function useThreadLiveSubscription({
     if ((!botId && !groupId) || !foreground || !focused || readOnly || !getHapticsEnabled()) return;
     const abort = new AbortController();
     const generation = currentSessionGeneration();
+    let settled = false;
     let settleFirst!: (cursor: number | null) => void;
+    const resolveFirst = (cursor: number | null) => {
+      if (settled) return;
+      settled = true;
+      settleFirst(cursor);
+    };
+    const applyBoundaryCursor = (nextCursor: number) => {
+      boundary.cursor = nextCursor;
+      for (const seq of boundary.pending.values()) {
+        if (seq > nextCursor) hapticSuccess();
+      }
+      boundary.pending.clear();
+      resolveFirst(nextCursor);
+    };
     const boundary: FeedbackBoundary = {
       cursor: null,
       pending: new Map(),
       ready: new Promise((resolve) => {
         settleFirst = resolve;
       }),
+      seed: (seededCursor) => {
+        if (boundary.cursor !== null || !current()) return;
+        applyBoundaryCursor(seededCursor);
+        abort.abort();
+      },
     };
     feedbackBoundary.current = boundary;
     const current = () =>
@@ -165,18 +185,14 @@ export function useThreadLiveSubscription({
             requestContext: threadContext && (await threadContext()),
           });
           if (!current()) return;
-          boundary.cursor = head.cursor;
-          for (const seq of boundary.pending.values()) {
-            if (seq > head.cursor) hapticSuccess();
-          }
-          boundary.pending.clear();
+          applyBoundaryCursor(head.cursor);
           return;
         } catch (error) {
           failure = error;
-          boundary.pending.clear();
+          if (boundary.cursor === null) boundary.pending.clear();
         } finally {
           deadline?.dispose();
-          if (firstAttempt) settleFirst(boundary.cursor);
+          if (firstAttempt) resolveFirst(boundary.cursor);
           firstAttempt = false;
         }
         if (!current()) break;
@@ -189,12 +205,14 @@ export function useThreadLiveSubscription({
         await abortableDelay(retryDelayMs(failure, backoff), abort.signal);
         backoff = Math.min(backoff * 2, 5_000);
       }
+      // Keep a boundary already seeded from the initial snapshot cursor.
+      if (boundary.cursor !== null) return;
       boundary.pending.clear();
       if (feedbackBoundary.current === boundary) feedbackBoundary.current = null;
     })();
     return () => {
       abort.abort();
-      settleFirst(null);
+      resolveFirst(null);
       boundary.pending.clear();
       if (feedbackBoundary.current === boundary) feedbackBoundary.current = null;
     };
@@ -264,6 +282,11 @@ export function useThreadLiveSubscription({
       if (!resuming) {
         const boundary = feedbackBoundary.current;
         if (boundary) {
+          if (boundary.cursor === null && next?.cursor != null) {
+            // Seed directly from the already-fetched snapshot cursor so opening a chat
+            // subscribes immediately without blocking on a redundant threads/head RPC.
+            boundary.seed(next.cursor);
+          }
           const floor =
             boundary.cursor ??
             (await Promise.race([

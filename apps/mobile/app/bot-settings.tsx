@@ -26,7 +26,7 @@ import type { NativeStackNavigationProp } from "expo-router";
 import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import type { Voice } from "expo-speech";
 import type { Dispatch, SetStateAction } from "react";
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ScrollViewInstance } from "react-native";
 import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import {
@@ -62,7 +62,7 @@ import { botReadsIn, useBotSetting, useNotifyOnFinish } from "../lib/bots/bot-se
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { loadSpeechRate, speechRate } from "../lib/calls/speech-rate-preference";
 import { COMPUTER_LIFECYCLE_TIMEOUT_MS } from "../lib/computers/computer";
-import { useDateLocale } from "../lib/i18n/i18n";
+import { useDateLocale, useUiLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { connectableCliChoices, connectableCliHref } from "../lib/models/model-connection-request";
 import { native, useMobileTokens } from "../lib/native/native";
@@ -87,6 +87,7 @@ function BotSettings() {
   const sideInsets = useSideInsets();
   const tokens = useMobileTokens();
   const { t } = useLingui();
+  const locale = useUiLocale();
   const dateLocale = useDateLocale();
   const router = useRouter();
   const navigation =
@@ -223,13 +224,21 @@ function BotSettings() {
     );
   }, [botQuery.data]);
 
-  // Read each render, so model names follow a change of language.
-  const modelState = botModelState({
-    credentials,
-    catalog: catalog.map(localizeModelEntry),
-    me,
-    modelKey,
-  });
+  // Recompute when catalog or UI locale changes so model names follow a change of language.
+  const localizedCatalog = useMemo(() => {
+    void locale;
+    return catalog.map(localizeModelEntry);
+  }, [catalog, locale]);
+  const modelState = useMemo(
+    () =>
+      botModelState({
+        credentials,
+        catalog: localizedCatalog,
+        me,
+        modelKey,
+      }),
+    [credentials, localizedCatalog, me, modelKey],
+  );
   const {
     selectedModel,
     shownKey,
@@ -240,21 +249,29 @@ function BotSettings() {
     pickedModelKey,
     savedThinkingLevel,
   } = modelState;
-  const connectChoices = connectableCliChoices(connectableCliProviders);
+  const connectChoices = useMemo(() => {
+    void locale;
+    return connectableCliChoices(connectableCliProviders);
+  }, [connectableCliProviders, locale]);
 
   const lockedModel = memberLimits(useScreenQuery(rpcQuery("spacePolicy/get")).data).model;
-  const lockedModelLabel = lockedModel
-    ? (catalog
-        .map(localizeModelEntry)
-        .find(
-          (entry) => entry.provider === lockedModel.provider && entry.id === lockedModel.modelId,
-        )?.label ?? lockedModel.modelId)
-    : undefined;
+  const lockedModelLabel = useMemo(
+    () =>
+      lockedModel
+        ? (localizedCatalog.find(
+            (entry) => entry.provider === lockedModel.provider && entry.id === lockedModel.modelId,
+          )?.label ?? lockedModel.modelId)
+        : undefined,
+    [lockedModel, localizedCatalog],
+  );
 
-  const thinkingChoices: MenuPickerChoice[] = thinkingOptions.map((level) => ({
-    key: level,
-    label: thinkingLevelLabel(level),
-  }));
+  const thinkingChoices = useMemo<MenuPickerChoice[]>(() => {
+    void locale;
+    return thinkingOptions.map((level) => ({
+      key: level,
+      label: thinkingLevelLabel(level),
+    }));
+  }, [thinkingOptions, locale]);
 
   useEffect(() => {
     if (focus === "model") setAdvancedOpen(true);
@@ -544,8 +561,10 @@ function BotSettings() {
   );
 
   const canEdit = bot?.canEdit ?? true;
-  const visibleModelChoices =
-    canEdit && connectChoices.length ? [...modelChoices, ...connectChoices] : modelChoices;
+  const visibleModelChoices = useMemo(
+    () => (canEdit && connectChoices.length ? [...modelChoices, ...connectChoices] : modelChoices),
+    [canEdit, connectChoices, modelChoices],
+  );
   return (
     <>
       <Stack.Screen options={glassHeaderOptions(t`Chat settings`)} />

@@ -712,7 +712,7 @@ describe("thread foreground subscription", () => {
         run: null,
         activeRuns: [],
       } as MobileSnapshot);
-      const refresh = vi.fn(async () => snapRef.current ?? undefined);
+      const refresh = vi.fn(async () => undefined);
       const root = createRoot(document.createElement("div"));
       function Probe() {
         useThreadLiveSubscription({
@@ -825,7 +825,7 @@ describe("thread foreground subscription", () => {
       run: null,
       activeRuns: [],
     } as MobileSnapshot);
-    const refresh = vi.fn(async () => snapRef.current ?? undefined);
+    const refresh = vi.fn(async () => undefined);
     const refreshMentionBots = vi.fn(async () => {});
     const markReadIfVisible = vi.fn();
     const root = createRoot(document.createElement("div"));
@@ -878,6 +878,89 @@ describe("thread foreground subscription", () => {
       expect(subscribeThread).toHaveBeenCalledTimes(1);
       expect(rpc).toHaveBeenCalledTimes(2);
       expect(snapRef.current?.cursor).toBe(14);
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it("seeds the feedback boundary from the initial snapshot cursor without waiting on threads/head", async () => {
+    vi.useFakeTimers();
+    const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
+    vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
+    type Event = Parameters<Parameters<typeof subscribeThread>[2]>[0];
+    let deliver: (event: Event) => void = () => {};
+    vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, onEvent, signal) => {
+      deliver = onEvent;
+      await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+    });
+    const headAborted = vi.fn();
+    vi.mocked(rpc).mockImplementation(
+      (_procedure, _input, options) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener(
+            "abort",
+            () => {
+              headAborted();
+              reject(options.signal?.reason);
+            },
+            { once: true },
+          );
+        }) as never,
+    );
+    const snapRef = ref<MobileSnapshot | null>({
+      botId: "bot-1",
+      threadId: "thread-1",
+      cursor: 10,
+      olderCursor: null,
+      messages: [],
+      run: null,
+      activeRuns: [],
+    } as MobileSnapshot);
+    const refresh = vi.fn(async () => snapRef.current ?? undefined);
+    const root = createRoot(document.createElement("div"));
+    function Probe() {
+      useThreadLiveSubscription({
+        botId: "bot-1",
+        focused: true,
+        foreground: true,
+        readOnly: false,
+        sessionEpoch: 1,
+        userId: "user-1",
+        historyEpoch: ref(0),
+        expandedHistoryThread: ref("thread-1"),
+        pinnedAroundRef: ref(null),
+        jumpScrollTarget: ref(null),
+        jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
+        snapRef,
+        terminalRunIds: ref(new Set<string>()),
+        readVisibleTarget: ref(null),
+        showSavedThread: vi.fn(),
+        refresh,
+        commitSnap: (next) => {
+          snapRef.current = next;
+        },
+        setError: vi.fn(),
+        refreshMentionBots: vi.fn(async () => {}),
+        markReadIfVisible: vi.fn(),
+      });
+      return null;
+    }
+    try {
+      await act(async () => root.render(createElement(Probe)));
+      // Subscribes immediately at t=0 without waiting 250ms for threads/head.
+      expect(subscribeThread).toHaveBeenCalledExactlyOnceWith(
+        { botId: "bot-1" },
+        10,
+        expect.any(Function),
+        expect.any(AbortSignal),
+        undefined,
+      );
+      expect(headAborted).toHaveBeenCalledOnce();
+      // The seeded boundary stays active for subsequent run completions without retrying threads/head.
+      await act(async () => vi.advanceTimersByTimeAsync(1_000));
+      expect(rpc).toHaveBeenCalledTimes(1);
+      deliver({ type: "run.completed", seq: 11, runId: "live-run" });
+      expect(hapticSuccess).toHaveBeenCalledTimes(1);
     } finally {
       act(() => root.unmount());
     }

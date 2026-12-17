@@ -56,7 +56,19 @@ export function ResizableSidePanel({
   const overlay = viewportWidth - reservedLeadingPx < MIN_CHAT_WIDTH + MIN_WIDTH;
   const [dragging, setDragging] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
-  const drag = useRef<{ x: number; width: number; direction: number } | null>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
+  const handleRef = useRef<HTMLHRElement>(null);
+  const reservedLeadingRef = useRef(reservedLeadingPx);
+  reservedLeadingRef.current = reservedLeadingPx;
+  const drag = useRef<{
+    pointerId: number;
+    x: number;
+    width: number;
+    direction: number;
+    currentWidth: number;
+    pendingX: number | null;
+    rafId: number | null;
+  } | null>(null);
   const width = Math.max(MIN_WIDTH, Math.min(maxWidth, preferredWidth));
 
   const persistPreferredWidth = (next: number) => {
@@ -66,8 +78,27 @@ export function ResizableSidePanel({
       /* Storage may be disabled. */
     }
   };
-  const preferredWidthRef = useRef(preferredWidth);
-  preferredWidthRef.current = preferredWidth;
+  const clampWidth = (next: number) =>
+    Math.max(MIN_WIDTH, Math.min(maximumWidth(reservedLeadingRef.current), next));
+
+  const applyLiveWidth = (next: number) => {
+    if (panelRef.current) panelRef.current.style.setProperty("--panel-width", `${next}px`);
+    if (handleRef.current)
+      handleRef.current.setAttribute("aria-valuenow", String(Math.round(next)));
+    if (innerRef.current && window.innerWidth >= MD_BREAKPOINT) {
+      innerRef.current.style.minWidth = `${next - 1}px`;
+    }
+  };
+
+  useEffect(
+    () => () => {
+      if (drag.current?.rafId != null) {
+        cancelAnimationFrame(drag.current.rafId);
+        drag.current.rafId = null;
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     setViewportWidth(window.innerWidth);
@@ -133,16 +164,34 @@ export function ResizableSidePanel({
   }, [overlays, onOverlays]);
   useEventListener(window, "resize", () => setViewportWidth(window.innerWidth));
 
-  function stopDrag(event: PointerEvent<HTMLHRElement>) {
+  function finishDrag(clientX?: number) {
+    const active = drag.current;
+    if (!active) return;
+    if (active.rafId !== null) {
+      cancelAnimationFrame(active.rafId);
+      active.rafId = null;
+    }
+    const finalX = clientX ?? active.pendingX;
+    const finalWidth =
+      finalX !== null
+        ? clampWidth(active.width + (active.x - finalX) * active.direction)
+        : active.currentWidth;
     drag.current = null;
+    applyLiveWidth(finalWidth);
     setDragging(false);
-    persistPreferredWidth(preferredWidthRef.current);
+    setPreferredWidth(finalWidth);
+    persistPreferredWidth(finalWidth);
+  }
+
+  function stopDrag(event: PointerEvent<HTMLHRElement>, commitFromEvent: boolean) {
+    if (drag.current?.pointerId !== event.pointerId) return;
+    finishDrag(commitFromEvent ? event.clientX : undefined);
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
   }
 
   function setWidthFromUser(next: number, persist = false) {
-    const clamped = Math.max(MIN_WIDTH, Math.min(maximumWidth(reservedLeadingPx), next));
+    const clamped = clampWidth(next);
     setPreferredWidth(clamped);
     if (persist) persistPreferredWidth(clamped);
   }
@@ -159,6 +208,7 @@ export function ResizableSidePanel({
     >
       {open ? (
         <hr
+          ref={handleRef}
           tabIndex={0}
           aria-label={t`Resize panel`}
           aria-orientation="vertical"
@@ -167,28 +217,41 @@ export function ResizableSidePanel({
           aria-valuenow={Math.round(width)}
           className={`absolute inset-y-0 start-0 z-30 m-0 hidden h-full w-2 touch-none cursor-col-resize border-0 bg-transparent hover:bg-sidebar-border focus-visible:bg-sidebar-border focus-visible:outline-none ${overlay ? "" : "md:block"}`}
           onPointerDown={(event) => {
-            if (event.button !== 0) return;
+            if (event.button !== 0 || drag.current) return;
             event.preventDefault();
             event.currentTarget.setPointerCapture(event.pointerId);
             drag.current = {
+              pointerId: event.pointerId,
               x: event.clientX,
               width,
               direction: document.documentElement.dir === "rtl" ? -1 : 1,
+              currentWidth: width,
+              pendingX: null,
+              rafId: null,
             };
             setDragging(true);
           }}
           onPointerMove={(event) => {
-            if (drag.current)
-              setWidthFromUser(
-                drag.current.width + (drag.current.x - event.clientX) * drag.current.direction,
-              );
+            const active = drag.current;
+            if (!active || active.pointerId !== event.pointerId) return;
+            active.pendingX = event.clientX;
+            if (active.rafId === null) {
+              active.rafId = requestAnimationFrame(() => {
+                const current = drag.current;
+                if (!current || current.pendingX === null) return;
+                current.rafId = null;
+                const clamped = clampWidth(
+                  current.width + (current.x - current.pendingX) * current.direction,
+                );
+                current.currentWidth = clamped;
+                applyLiveWidth(clamped);
+              });
+            }
           }}
-          onPointerUp={stopDrag}
-          onPointerCancel={stopDrag}
+          onPointerUp={(event) => stopDrag(event, true)}
+          onPointerCancel={(event) => stopDrag(event, false)}
           onLostPointerCapture={() => {
-            drag.current = null;
-            setDragging(false);
-            persistPreferredWidth(preferredWidthRef.current);
+            finishDrag();
           }}
           onKeyDown={(event) => {
             const direction = document.documentElement.dir === "rtl" ? -1 : 1;
@@ -207,6 +270,7 @@ export function ResizableSidePanel({
       ) : null}
       {open || leaving ? (
         <div
+          ref={innerRef}
           inert={!open}
           className="flex min-h-0 w-full flex-1 flex-col"
           // At its full width, less the border, from the first frame: it slides, it is not squashed.

@@ -5,7 +5,7 @@ import { resolvePersonaColorDef } from "@rakazo/core";
 import type { CharacterGradient, CharacterSvgNode } from "@rakazo/core/character-avatars";
 import { CHARACTER_AVATAR_VIEWBOX, characterAvatarArt } from "@rakazo/core/character-avatars";
 import type { ReactNode } from "react";
-import { useId, useMemo } from "react";
+import { memo, useId, useMemo } from "react";
 import { View } from "react-native";
 import Svg, {
   Circle,
@@ -22,7 +22,7 @@ import Svg, {
 import { useMobileTokens } from "../../lib/native/native";
 
 /** Native renderer for the original-inspired character avatar sets. */
-export function CharacterAvatar({
+export const CharacterAvatar = memo(function CharacterAvatar({
   set,
   color,
   identity,
@@ -117,7 +117,7 @@ export function CharacterAvatar({
       </Svg>
     </View>
   );
-}
+});
 
 function GradientDef({ gradient }: { gradient: CharacterGradient }) {
   if (gradient.kind === "radial") {

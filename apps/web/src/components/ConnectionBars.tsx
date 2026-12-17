@@ -10,14 +10,6 @@ import type {
 } from "../lib/connection-status";
 import { connectionMonitor } from "../lib/connection-status";
 
-const STYLES = `
-@keyframes cxblip{0%{filter:brightness(2.2)}100%{filter:brightness(1)}}
-@keyframes cxpulse{0%,100%{opacity:1}50%{opacity:.3}}
-.cx-blip{animation:cxblip .7s ease-out}
-.cx-pulse{animation:cxpulse 1.1s ease-in-out infinite}
-@media (prefers-reduced-motion:reduce){.cx-blip,.cx-pulse{animation:none!important}}
-`;
-
 const BAR_HEIGHTS = [6, 10, 14];
 const LABEL: Record<ConnectionLevel, string> = {
   checking: "Checking…",
@@ -110,7 +102,6 @@ export function ConnectionBars({ monitor = connectionMonitor }: { monitor?: Conn
           />
         }
       >
-        <style>{STYLES}</style>
         <span
           key={snap.blips}
           aria-hidden="true"

@@ -333,6 +333,204 @@ function LegacyBotAvatar({
     settling,
     reducedMotion,
   });
+  if (clock === "still") {
+    return (
+      <StaticLegacyBotAvatar
+        parsed={parsed}
+        fillColor={fillColor}
+        eyeColor={eyeColor}
+        identity={identity}
+        size={size}
+        isWorking={isWorking}
+        muted={muted}
+        pokeable={pokeable}
+        secondaryBackground={tokens.secondary}
+      />
+    );
+  }
+  return (
+    <AnimatedLegacyBotAvatar
+      parsed={parsed}
+      color={color}
+      fillColor={fillColor}
+      eyeColor={eyeColor}
+      identity={identity}
+      size={size}
+      state={state}
+      clock={clock}
+      motion={motion}
+      isWorking={isWorking}
+      muted={muted}
+      pokeable={pokeable}
+      secondaryBackground={tokens.secondary}
+    />
+  );
+}
+
+type ParsedLegacyAvatar = ReturnType<typeof mobileBotAvatarPresentation>;
+
+/** Lightweight still renderer with zero Reanimated shared values or animated worklets. */
+function StaticLegacyBotAvatar({
+  parsed,
+  fillColor,
+  eyeColor,
+  identity,
+  size,
+  isWorking,
+  muted,
+  pokeable,
+  secondaryBackground,
+}: {
+  parsed: ParsedLegacyAvatar;
+  fillColor: string;
+  eyeColor: string;
+  identity?: string;
+  size: number;
+  isWorking: boolean;
+  muted: boolean;
+  pokeable: boolean;
+  secondaryBackground: string;
+}) {
+  const picture =
+    parsed.kind === "image" && parsed.imageUrl ? (
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          overflow: "hidden",
+          // A plain circle holds the photo's place while it loads, or if it fails to.
+          backgroundColor: secondaryBackground,
+        }}
+      >
+        <Image source={{ uri: parsed.imageUrl }} style={{ width: size, height: size }} />
+      </View>
+    ) : parsed.kind === "shape" ? (
+      <StaticShippedShapeAvatar
+        color={parsed.color}
+        eyeColor={eyeColor}
+        shapePath={parsed.shapePath}
+        size={size}
+      />
+    ) : (
+      <StaticOrganicAvatar color={fillColor} eyeColor={eyeColor} identity={identity} size={size} />
+    );
+  const avatar = (
+    <View style={{ width: size, height: size }}>
+      {picture}
+      {isWorking ? <WorkingDot size={size} muted={muted} /> : null}
+      {muted ? <MutedBadge size={size} /> : null}
+    </View>
+  );
+  return pokeable ? <Pressable accessible={false}>{avatar}</Pressable> : avatar;
+}
+
+function StaticShippedShapeAvatar({
+  color,
+  eyeColor,
+  shapePath,
+  size,
+}: {
+  color: string;
+  eyeColor: string;
+  shapePath: string;
+  size: number;
+}) {
+  const eyes = SHIPPED_BOT_AVATAR_EYES;
+  return (
+    <View style={{ width: size, height: size }}>
+      <Svg width={size} height={size} viewBox={SHIPPED_BOT_AVATAR_VIEWBOX}>
+        <Path d={shapePath} fill={color} />
+        <G fill={eyeColor}>
+          <Rect
+            x={eyes.leftCx - eyes.width / 2}
+            y={eyes.cy - eyes.height / 2}
+            width={eyes.width}
+            height={eyes.height}
+            rx={eyes.width / 2}
+          />
+          <Rect
+            x={eyes.rightCx - eyes.width / 2}
+            y={eyes.cy - eyes.height / 2}
+            width={eyes.width}
+            height={eyes.height}
+            rx={eyes.width / 2}
+          />
+        </G>
+      </Svg>
+    </View>
+  );
+}
+
+function StaticOrganicAvatar({
+  color,
+  eyeColor,
+  identity,
+  size,
+}: {
+  color: string;
+  eyeColor: string;
+  identity?: string;
+  size: number;
+}) {
+  const seed = avatarIdentitySeed(identity || color || "#8B5CF6");
+  const eyes = ORGANIC_AVATAR_EYES;
+  return (
+    <View style={{ width: size, height: size }}>
+      <Svg width={size} height={size} viewBox={ORGANIC_AVATAR_VIEWBOX}>
+        <Path d={organicAvatarPath(seed)} fill={color} />
+        <G transform={`rotate(${organicAvatarEyeTilt(seed)})`}>
+          <Rect
+            x={eyes.leftCx - eyes.width / 2}
+            y={eyes.cy - eyes.height / 2}
+            width={eyes.width}
+            height={eyes.height}
+            rx={eyes.width / 2}
+            fill={eyeColor}
+          />
+          <Rect
+            x={eyes.rightCx - eyes.width / 2}
+            y={eyes.cy - eyes.height / 2}
+            width={eyes.width}
+            height={eyes.height}
+            rx={eyes.width / 2}
+            fill={eyeColor}
+          />
+        </G>
+      </Svg>
+    </View>
+  );
+}
+
+function AnimatedLegacyBotAvatar({
+  parsed,
+  color,
+  fillColor,
+  eyeColor,
+  identity,
+  size,
+  state,
+  clock,
+  motion,
+  isWorking,
+  muted,
+  pokeable,
+  secondaryBackground,
+}: {
+  parsed: ParsedLegacyAvatar;
+  color: string;
+  fillColor: string;
+  eyeColor: string;
+  identity?: string;
+  size: number;
+  state: ReturnType<typeof avatarLifeState>;
+  clock: Exclude<ReturnType<typeof avatarClock>, "still">;
+  motion: AvatarMotionMode;
+  isWorking: boolean;
+  muted: boolean;
+  pokeable: boolean;
+  secondaryBackground: string;
+}) {
   const life = useLife(state, clock, size, motion, identity || color);
   const poke = usePoke(life, pokeable && clock === "running");
   const bodyStyle = useBodyStyle(life, size);
@@ -345,7 +543,7 @@ function LegacyBotAvatar({
           borderRadius: size / 2,
           overflow: "hidden",
           // A plain circle holds the photo's place while it loads, or if it fails to.
-          backgroundColor: tokens.secondary,
+          backgroundColor: secondaryBackground,
         }}
       >
         <Image source={{ uri: parsed.imageUrl }} style={{ width: size, height: size }} />
@@ -372,9 +570,7 @@ function LegacyBotAvatar({
   const avatar = (
     <View style={{ width: size, height: size }}>
       {picture}
-      {parsed.kind !== "image" && clock !== "still" ? (
-        <ThinkingDots color={fillColor} size={size} life={life} />
-      ) : null}
+      {parsed.kind !== "image" ? <ThinkingDots color={fillColor} size={size} life={life} /> : null}
       {isWorking ? <WorkingDot size={size} muted={muted} /> : null}
       {muted ? <MutedBadge size={size} /> : null}
     </View>

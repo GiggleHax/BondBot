@@ -1,7 +1,7 @@
 import type { ThreadItem } from "@rakazo/core";
 import { threadWindowMessages } from "@rakazo/core";
 import type { ReactElement, ReactNode } from "react";
-import { useMemo } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { ListRenderItem } from "react-native";
 import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, View } from "react-native";
 import type { MobileMessage } from "../../lib/api/mobile-types";
@@ -103,15 +103,22 @@ export function ThreadMessageList({
     }),
     [listHandlers, mediaViewport],
   );
+  const performScrollRef = useRef(scroll.performScroll);
+  useLayoutEffect(() => {
+    performScrollRef.current = scroll.performScroll;
+  });
+  const onListHeaderLayout = useCallback(() => {
+    performScrollRef.current(behavior.current.onLayout());
+  }, [behavior]);
   const listHeader = useMemo(
     () => (
-      <View onLayout={() => scroll.performScroll(behavior.current.onLayout())}>
+      <View onLayout={onListHeaderLayout}>
         {errorNotice}
         {failedSendBubbles}
         {workingFooter}
       </View>
     ),
-    [scroll, behavior, errorNotice, failedSendBubbles, workingFooter],
+    [onListHeaderLayout, errorNotice, failedSendBubbles, workingFooter],
   );
   const listContentStyle = useMemo(
     () => ({

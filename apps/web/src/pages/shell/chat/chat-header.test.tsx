@@ -12,6 +12,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const billing = vi.hoisted(() => ({ status: null as Partial<BillingStatus> | null }));
 const writeText = vi.hoisted(() => vi.fn(async () => undefined));
+const sessionUsageCalls = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
   const actual = await importOriginal<typeof UiWeb>();
@@ -37,7 +38,10 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
 vi.mock("../../../components/ConnectionBars", () => ({ ConnectionBars: () => null }));
 vi.mock("./session-usage-control", () => ({
   ContextRing: () => null,
-  SessionUsagePopover: () => null,
+  SessionUsagePopover: (props: Record<string, unknown>) => {
+    sessionUsageCalls.push(props);
+    return null;
+  },
 }));
 vi.mock("../../../components/IconTooltip", () => ({
   IconTooltip: ({ children }: { children: ReactNode }) => children,
@@ -63,8 +67,10 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   billing.status = null;
+  sessionUsageCalls.length = 0;
   writeText.mockClear();
   delete window.rakazoDesktop;
+  window.innerWidth = 1024;
   vi.unstubAllGlobals();
 });
 
@@ -150,4 +156,16 @@ it("offers the invite from the More menu on a narrow screen", () => {
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
     "Give a friend 2 weeks free",
   );
+});
+
+it("avoids mounting desktop SessionUsagePopover on mobile and aligns mobile menu sub-popover bottom/end", () => {
+  window.innerWidth = 390;
+  sessionUsageCalls.length = 0;
+  renderHeader();
+  // Desktop SessionUsagePopover is skipped on mobile; MobileHeaderMenu is closed so 0 instances mount.
+  expect(sessionUsageCalls).toHaveLength(0);
+
+  act(() => container.querySelector<HTMLButtonElement>('[aria-label="More"]')!.click());
+  expect(sessionUsageCalls).toHaveLength(1);
+  expect(sessionUsageCalls[0]).toMatchObject({ side: "bottom", align: "end" });
 });
