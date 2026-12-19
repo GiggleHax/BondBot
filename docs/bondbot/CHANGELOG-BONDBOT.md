@@ -3,6 +3,15 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.41.0 / 1.43.0 (2026-12-19)  Bot Context Control, Pause/Standby, Isolation Modes & Selective Message Deletion
+
+- **Bot Pause / Full Standby**: pause any bot individually (or in bulk) from the sidebar hover control, sidebar context menu, or Bot Settings. Pausing cancels in-flight runs and expires computer leases, blocks user sends, routines, webhooks, email, and peer triggers, dims the sidebar row with a `Paused` preview, and shows a Resume banner above the composer while letting you prune history or switch models safely.
+- **Tiered Isolation Modes (`Connected` / `Isolated` / `Chat-Only` + `Custom`)**: configure each bot's context boundaries at creation, from the sidebar `Context & Isolation` submenu, bulk menu, or Bot Settings. `Isolated` keeps only that bot's private memories and skills while hiding it from other bots and blocking shared memory, shared/plugin skills, peer messaging, fleet tools, cross-chat history, and Space boards. `Chat-Only` runs on conversation history and instructions only. Switching models across providers rotates session affinity (`contextEpoch`) for clean replay.
+- **Selective Message Deletion & Rewind**: delete an individual message, rewind with **Delete from here down**, or multi-select messages (with Shift+click range selection) from the message `...` menu or sidebar menu. Permanently removes messages and orphaned screenshots, scrubs affected compaction summaries, rotates `contextEpoch`, and syncs live across open tabs.
+- **Expanded Clear Conversation**: independent checkboxes when clearing a bot let you clear conversation history, bot private memories/scratchpad, and bot private/taught skills individually or all at once — without ever touching Space-shared memories or skills.
+- **Granular Memory & Skill Controls**: per-bot 3-way `Auto` / `Ask first` / `Off` controls for automatic memory and skill creation. `Ask first` routes proposed memories and skills to Suggestions with one-click **Save Private**, **Save Shared**, or **Decline**. Bot-created skills default to bot-private (`botId`) with one-click **Share to Space** alongside manual **+ New note** creation and Private ↔ Shared scope moves.
+- **Subtle Inline Sidebar UI (Option 1) & Mobile Parity**: keeps the chat header uncluttered by showing quiet micro-icons (`Paused`, `Isolated`, `Chat-Only`, `Custom`) beside bot names in the sidebar, plus Expo Mobile parity for pause/resume, isolation settings, selective message deletion, expanded clear, and Private/Shared suggestion approval.
+
 ## v0.40.5 / 1.42.5 (2026-12-19)  Instant Sends, Audit Bug Fixes, Color-Keeping Bot Panel & Sidebar
 
 - **Instant message sends**: removed the floating `liftSentMessage` send clone animation and published optimistic messages synchronously in `sendQueue` so bubbles appear immediately on submit.
