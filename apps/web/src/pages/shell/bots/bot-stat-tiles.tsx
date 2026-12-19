@@ -10,6 +10,8 @@ export function BotStatTiles({
   activeVpnProfile,
   onModelClick,
   onExpandDisk,
+  hideStorage = false,
+  hideTunnel = false,
 }: {
   selectedModelLabel: string | null;
   activeThinkingLabel: string | null;
@@ -18,6 +20,8 @@ export function BotStatTiles({
   activeVpnProfile?: VpnProfileInfo;
   onModelClick: () => void;
   onExpandDisk?: () => void;
+  hideStorage?: boolean;
+  hideTunnel?: boolean;
 }) {
   const { t } = useLingui();
   const controlLabel =
@@ -35,29 +39,31 @@ export function BotStatTiles({
     !computerStatus.runsOnUserMachine &&
     computerStatus.screenWidth > 0 &&
     computerStatus.screenHeight > 0;
-  const storage = computerStatus?.storage;
+  const storage = hideStorage ? null : computerStatus?.storage;
   const storageTitle = storage
     ? storage.usedBytes !== null
       ? t`${formatStorageBytes(storage.usedBytes)} of ${formatStorageBytes(storage.limitBytes)} used${storage.usedPercent !== null ? ` (${storage.usedPercent}%)` : ""}. Click to adjust storage.`
       : t`${formatStorageBytes(storage.limitBytes)} storage allowance. Click to adjust storage.`
     : undefined;
 
-  const showStatusTile = Boolean(activeVpnProfile || computerStatus?.lastRestartAt);
+  const showStatusTile = Boolean(
+    (!hideTunnel && activeVpnProfile) || computerStatus?.lastRestartAt,
+  );
   const fourTiles = Boolean(storage && showStatusTile);
 
   return (
     <div
       data-testid="bot-stat-tiles"
-      className={`grid gap-2 ${fourTiles ? "grid-cols-2" : "grid-cols-3"}`}
+      className={`grid gap-2 ${fourTiles || !storage ? "grid-cols-2" : "grid-cols-3"}`}
     >
       <button
         type="button"
         onClick={onModelClick}
         aria-label={t`Jump to model settings`}
         title={t`Jump to model settings`}
-        className="rounded-xl bg-muted/50 px-2.5 py-2 text-left transition-colors hover:bg-muted/80"
+        className="rounded-xl border-l-2 border-status-working bg-status-working/10 px-2.5 py-2 text-left transition-colors hover:bg-status-working/15"
       >
-        <div className="text-label text-muted-foreground">
+        <div className="text-label text-status-working">
           <Trans>Model</Trans>
         </div>
         <div className="mt-0.5 truncate text-body-sm font-medium text-foreground">
@@ -67,8 +73,8 @@ export function BotStatTiles({
           <div className="truncate text-label text-muted-foreground">{activeThinkingLabel}</div>
         ) : null}
       </button>
-      <div className="rounded-xl bg-muted/50 px-2.5 py-2">
-        <div className="text-label text-muted-foreground">
+      <div className="rounded-xl border-l-2 border-success bg-success/10 px-2.5 py-2">
+        <div className="text-label text-success">
           <Trans>Control</Trans>
         </div>
         <div className="mt-0.5 truncate text-body-sm font-medium text-foreground">
@@ -108,7 +114,7 @@ export function BotStatTiles({
           </div>
         </button>
       ) : null}
-      {!storage || showStatusTile ? (
+      {(!storage && !hideStorage) || (!hideTunnel && showStatusTile) ? (
         <div className="rounded-xl bg-muted/50 px-2.5 py-2">
           <div className="text-label text-muted-foreground">
             {!storage && computerStatus?.diskFullPercent !== undefined ? (

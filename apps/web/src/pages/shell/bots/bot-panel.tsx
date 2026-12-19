@@ -28,7 +28,6 @@ import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
 import { ErrorBoundary, lazyOverlay, SectionLoadFailed } from "../../../components/ErrorBoundary";
-import { Notice } from "../../../components/Notice";
 import { PagesList } from "../../../components/pages/PagesList";
 import { BotNetworkCard } from "../../../components/vpn/BotNetworkCard";
 import { VpnSwitchPromptBanner } from "../../../components/vpn/VpnSwitchPromptBanner";
@@ -43,7 +42,6 @@ import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
 import { ComputerVpnPopover } from "../computer-vpn-control";
 import { PanelHeader } from "../panel-header";
 import type { ComputerVpnController } from "../use-computer-vpn";
-import { isBotVpnBroken, vpnOutageLabel } from "../use-computer-vpn";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import { BotAccessSection } from "./bot-access-section";
 import {
@@ -593,13 +591,6 @@ export function BotSettings({
   const activeVpnProfile = botVpn?.vpnProfile
     ? vpn?.overview?.profiles.find((entry) => entry.id === botVpn.vpnProfile)
     : undefined;
-  const vpnOutage =
-    vpn?.overview?.supported && isBotVpnBroken(botVpn) && botVpn
-      ? {
-          status: botVpn,
-          label: vpnOutageLabel(botVpn, vpn.overview),
-        }
-      : null;
   const headerButtons = (
     <Button variant="floating" size="icon-lg" aria-label={t`Close panel`} onClick={onClose}>
       <X className="size-4.5" strokeWidth={1.75} />
@@ -706,7 +697,6 @@ export function BotSettings({
                   {name}
                 </span>
               )}
-              {usage}
             </div>
           </div>
           {email && (email.address || claimingEmail) ? (
@@ -718,6 +708,7 @@ export function BotSettings({
               />
             </div>
           ) : null}
+          {usage ? <div className="mt-3">{usage}</div> : null}
         </div>
         <div className="space-y-4">
           {vpn &&
@@ -728,33 +719,6 @@ export function BotSettings({
               botName={bot.name}
               vpn={vpn}
             />
-          ) : vpnOutage && vpn ? (
-            <div data-testid="bot-panel-vpn-alert" className="space-y-2">
-              <Notice tone={vpnOutage.status.state === "blocked" ? "error" : "warning"}>
-                {vpnOutage.status.state === "blocked"
-                  ? `VPN stopped working${vpnOutage.label ? ` (${vpnOutage.label})` : ""}. Kill Switch blocked internet.`
-                  : `VPN dropped${vpnOutage.label ? ` (${vpnOutage.label})` : ""}. Traffic fell back to direct connection.`}
-              </Notice>
-              <div className="flex flex-wrap gap-2">
-                <ComputerVpnPopover
-                  botId={bot.id}
-                  botName={bot.name}
-                  vpn={vpn}
-                  side="left"
-                  align="start"
-                  trigger={
-                    <Button variant="outline" size="sm">
-                      Change VPN
-                    </Button>
-                  }
-                />
-                {vpn.openVpnSettings ? (
-                  <Button variant="ghost" size="sm" onClick={vpn.openVpnSettings}>
-                    VPN settings
-                  </Button>
-                ) : null}
-              </div>
-            </div>
           ) : null}
           {/* Off in private chats, so the panel shows no computer to wake. */}
           {computer && bot.conversationMode !== "private" ? (
@@ -765,20 +729,16 @@ export function BotSettings({
               <BotNetworkCard
                 botId={bot.id}
                 vpn={vpn}
-                changeVpn={
-                  vpnOutage
-                    ? undefined
-                    : (trigger) => (
-                        <ComputerVpnPopover
-                          botId={bot.id}
-                          botName={bot.name}
-                          vpn={vpn}
-                          side="left"
-                          align="start"
-                          trigger={trigger}
-                        />
-                      )
-                }
+                changeVpn={(trigger) => (
+                  <ComputerVpnPopover
+                    botId={bot.id}
+                    botName={bot.name}
+                    vpn={vpn}
+                    side="left"
+                    align="start"
+                    trigger={trigger}
+                  />
+                )}
               />
             </PanelSection>
           ) : null}
@@ -794,6 +754,8 @@ export function BotSettings({
                 setSettingsOpen(true);
               }}
               onExpandDisk={onExpandDisk}
+              hideStorage={Boolean(usage && computerStatus?.storage)}
+              hideTunnel={Boolean(vpn && botVpn)}
             />
           ) : null}
           <PagesList botId={bot.id} preview={{ onOpenAll: () => onViewChange?.("pages") }} />

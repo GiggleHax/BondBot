@@ -260,7 +260,7 @@ export function ComputerPanel({
             </Button>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-1.5">
-            {onExpandDisk ? (
+            {onExpandDisk && !(hostLow && !botNearLimit) ? (
               <Button variant="secondary" size="sm" onClick={onExpandDisk}>
                 <Trans>Give bot more space</Trans>
               </Button>

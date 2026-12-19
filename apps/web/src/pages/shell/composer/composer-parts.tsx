@@ -262,13 +262,19 @@ export function SlashPicker({
   onAction: (action: SlashActionId) => void;
 }) {
   const { t } = useLingui();
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const active = listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    active?.scrollIntoView?.({ block: "nearest" });
+  }, [activeIndex, skills.length, actions.length]);
   return (
     <div
+      ref={listRef}
       id={listboxId}
       role="listbox"
       aria-label={t`Command menu`}
       data-testid="slash-picker"
-      className="mb-2 overflow-hidden rounded-[14px] border border-border bg-muted"
+      className="mb-2 max-h-80 overflow-y-auto rounded-[14px] border border-border bg-popover p-1.5 shadow-sm animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none"
     >
       {skills.map((skill, index) => (
         <button

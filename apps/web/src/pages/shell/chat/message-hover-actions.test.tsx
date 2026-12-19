@@ -80,7 +80,7 @@ it("reports a copied message separately and keeps the same Copy button usable", 
   expect(trigger?.contains(status)).toBe(false);
 
   await click(document.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
-  expect(menuItem("Copy")).toBeDefined();
+  expect(menuItem("Copy")).toBeUndefined();
 });
 
 it("copies the message id without showing it", async () => {
@@ -100,8 +100,7 @@ it("copies the message id without showing it", async () => {
 
 it("offers the message for manual copying when copying fails", async () => {
   stubExecCommand(() => false);
-  await click(document.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
-  await click(menuItem("Copy"));
+  await click(document.querySelector<HTMLButtonElement>('[data-testid="message-copy-button"]'));
   const field = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea');
   expect(field?.value).toBe("Answer text");
   expect(container.querySelector('[role="status"]')?.textContent).toBe("");
@@ -120,8 +119,7 @@ it("offers the text from the click when the message changes before the failure",
     configurable: true,
   });
   stubExecCommand(() => false);
-  await click(document.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
-  await click(menuItem("Copy"));
+  await click(document.querySelector<HTMLButtonElement>('[data-testid="message-copy-button"]'));
 
   const changed: ThreadMessage = { ...message, blocks: [{ kind: "text", text: "Changed text" }] };
   act(() =>
@@ -143,10 +141,9 @@ it("offers the text from the click when the message changes before the failure",
 
 it("drops the copied confirmation when the message changes before it ends", async () => {
   stubExecCommand(() => true);
-  const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+  const copyButton = document.querySelector<HTMLButtonElement>('[data-testid="message-copy-button"]');
   const status = container.querySelector('[role="status"]');
-  await click(trigger);
-  await click(menuItem("Copy"));
+  await click(copyButton);
   expect(status?.textContent).toBe("Copied");
 
   const changed: ThreadMessage = { ...message, blocks: [{ kind: "text", text: "Changed text" }] };
@@ -161,8 +158,8 @@ it("drops the copied confirmation when the message changes before it ends", asyn
     ),
   );
 
-  expect(trigger?.getAttribute("aria-label")).toBe("More");
-  expect(trigger?.querySelector(".lucide-check")).toBeNull();
+  expect(copyButton?.getAttribute("aria-label")).toBe("Copy");
+  expect(copyButton?.querySelector(".lucide-check")).toBeNull();
   expect(container.querySelector('[role="status"]')).toBe(status);
   expect(status?.textContent).toBe("");
 });

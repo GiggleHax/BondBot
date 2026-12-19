@@ -78,16 +78,33 @@ export function usageReadings(
   return readings;
 }
 
+/** Blue for RAM, emerald for CPU, emerald→amber→red for SPACE (or high pressure). */
+function barColor(label: string, share: number | null): string {
+  if (share !== null && share >= 0.85) return "bg-destructive";
+  if (share !== null && share >= 0.6) return "bg-warning";
+  if (label === "RAM") return "bg-status-working";
+  return "bg-success";
+}
+
+function labelColor(label: string, share: number | null): string {
+  if (share !== null && share >= 0.85) return "text-destructive";
+  if (share !== null && share >= 0.6) return "text-warning";
+  if (label === "RAM") return "text-status-working";
+  return "text-success";
+}
+
 /**
- * Compact inline RAM, CPU, and storage space chips shown next to the bot name, each with a
- * built-in mini usage bar and a segmented meter breakdown on hover.
+ * Full-width colored RAM, CPU, and storage space telemetry strip shown below the bot header,
+ * with crisp colored bars and a segmented meter breakdown on hover.
  */
 export function BotUsageLine({
   botId,
   computer,
+  onExpandDisk,
 }: {
   botId: string;
   computer: ComputerStatus | null;
+  onExpandDisk?: () => void;
 }) {
   const ownedComputer = computer?.botId === botId ? computer : null;
   const running = ownedComputer?.state === "running";
@@ -110,6 +127,8 @@ export function BotUsageLine({
   const ramShare = liveStats ? liveStats.memoryBytes / liveStats.memoryLimitBytes : 0;
   const cpuShare = liveStats ? liveStats.cpuPercent / 100 : 0;
   const spaceShare = storage?.usedPercent != null ? storage.usedPercent / 100 : 0;
+  const spaceLow = storage?.usedPercent != null && storage.usedPercent >= 60;
+  const spaceCritical = storage?.usedPercent != null && storage.usedPercent >= 85;
 
   const summaryParts: string[] = [];
   if (liveStats) {
@@ -127,37 +146,75 @@ export function BotUsageLine({
     <Tooltip>
       <TooltipTrigger
         render={
-          <span
+          <div
             data-testid="bot-usage"
-            title={`This bot's computer. ${summaryParts.join(", ")}.`}
-            className="inline-flex flex-wrap items-center gap-1.5 text-label tabular-nums outline-none"
+            aria-label={`This bot's computer. ${summaryParts.join(", ")}.`}
+            className={`w-full rounded-xl border px-3 py-2.5 text-label tabular-nums outline-none ${
+              spaceCritical
+                ? "border-destructive/40 bg-destructive/10"
+                : spaceLow
+                  ? "border-warning/45 bg-warning/10"
+                  : "border-border bg-muted/50"
+            }`}
           />
         }
       >
-        {readings.map((reading) => {
-          const barShare = reading.share === null ? 0 : Math.max(0, Math.min(1, reading.share));
-          const barPercent = barShare > 0 ? Math.max(2, Math.round(barShare * 100)) : 0;
-          return (
-            <span
-              key={reading.label}
-              className="inline-flex flex-col gap-0.5 rounded-md bg-muted/70 px-1.5 py-0.5 ring-1 ring-border/50"
-            >
-              <span className="inline-flex items-center gap-1 leading-tight">
-                <span className="text-muted-foreground">{reading.label}</span>
-                <span className={`font-medium ${reading.tone}`}>{reading.value}</span>
-              </span>
-              <span
-                aria-hidden="true"
-                className="h-0.5 w-full overflow-hidden rounded-full bg-foreground/15"
-              >
-                <span
-                  className={`block h-full rounded-full ${reading.share === null ? "" : segmentFill(barShare)}`}
-                  style={{ width: `${barPercent}%` }}
-                />
-              </span>
+        <div
+          className={`grid gap-2.5 ${
+            readings.length === 3
+              ? "grid-cols-3"
+              : readings.length === 2
+                ? "grid-cols-2"
+                : "grid-cols-1"
+          }`}
+        >
+          {readings.map((reading) => {
+            const barShare = reading.share === null ? 0 : Math.max(0, Math.min(1, reading.share));
+            const barPercent = barShare > 0 ? Math.max(4, Math.round(barShare * 100)) : 0;
+            const labelTone = labelColor(reading.label, reading.share);
+            const fillTone = barColor(reading.label, reading.share);
+            return (
+              <div key={reading.label} className="min-w-0">
+                <div className="mb-1 flex items-baseline justify-between gap-1 leading-tight">
+                  <span className={`font-semibold ${labelTone}`}>{reading.label}</span>
+                  <span className="truncate font-semibold text-foreground">{reading.value}</span>
+                </div>
+                <div
+                  aria-hidden="true"
+                  className="h-1 w-full overflow-hidden rounded-full bg-foreground/12"
+                >
+                  <div
+                    className={`h-full rounded-full transition-[width] duration-200 ${fillTone}`}
+                    style={{ width: `${barPercent}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {spaceLow && storage && onExpandDisk ? (
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/60 pt-2">
+            <span className={`text-caption ${spaceCritical ? "text-destructive" : "text-warning"}`}>
+              {storage.usedBytes !== null
+                ? `${formatStorageBytes(Math.max(0, storage.limitBytes - storage.usedBytes))} free of ${formatStorageBytes(storage.limitBytes)}`
+                : `${formatStorageBytes(storage.limitBytes)} allowance`}
             </span>
-          );
-        })}
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onExpandDisk();
+              }}
+              className={`rounded-md border px-2 py-0.5 text-caption font-medium transition-colors hover:bg-accent ${
+                spaceCritical
+                  ? "border-destructive/45 text-destructive"
+                  : "border-warning/45 text-warning"
+              }`}
+            >
+              Adjust space
+            </button>
+          </div>
+        ) : null}
       </TooltipTrigger>
       <TooltipContent side="bottom" className="flex-col items-stretch gap-1.5 px-3 py-2">
         {liveStats ? (

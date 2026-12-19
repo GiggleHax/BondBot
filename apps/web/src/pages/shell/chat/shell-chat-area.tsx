@@ -303,13 +303,11 @@ export function ShellChatArea({
                   screenBotId={computerState.screenBotId ?? null}
                   screenFrameKey={computerState.screenFrameKey}
                   heldScreen={computerState.heldScreen}
-                  screenFrameRef={
-                    chatPanelOpen && isMobileSidebar ? undefined : computerState.setScreenFrame
-                  }
+                  screenFrameRef={computerState.setScreenFrame}
                   computerScreenError={computerControls.computerScreenError}
                   computerBooting={computerControls.computerBooting}
                   booting={computerState.booting}
-                  onWake={() => void openComputer(undefined, false, true)}
+                  onWake={() => void computerControls.wakeComputer()}
                   onRefresh={computerControls.refreshDockedComputer}
                   hasControl={computerControls.hasControl}
                   onTakeControl={computerControls.takeDockedControl}

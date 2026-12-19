@@ -412,7 +412,7 @@ export function ShellSidebar({
                   }}
                   onOpenRoutines={() => {
                     setMobileOpen(false);
-                    if (window.location.pathname.includes("/groups/") && bots[0]) {
+                    if (window.location.pathname.includes("/app/g/") && bots[0]) {
                       navigate(`/app/${bots[0].id}`);
                     }
                     setPanel("routines");
@@ -424,12 +424,12 @@ export function ShellSidebar({
                 />
               </Suspense>
             </ErrorBoundary>
-            <PasskeyOffer />
-            {desktopBridge()?.pointAskSettings?.setup && (
+            {!onboardingVisible ? <PasskeyOffer /> : null}
+            {desktopBridge()?.pointAskSettings?.setup && !mini && !onboardingVisible ? (
               <Suspense fallback={null}>
                 <PointAskOffer visible={!mini && !onboardingVisible} />
               </Suspense>
-            )}
+            ) : null}
             {changelog && !mini && !onboardingVisible ? (
               <Suspense fallback={null}>
                 <ProductChangelogCard
@@ -468,7 +468,7 @@ export function ShellSidebar({
                   }}
                   onOpenRoutines={() => {
                     setMobileOpen(false);
-                    if (window.location.pathname.includes("/groups/") && bots[0]) {
+                    if (window.location.pathname.includes("/app/g/") && bots[0]) {
                       navigate(`/app/${bots[0].id}`);
                     }
                     setPanel("routines");

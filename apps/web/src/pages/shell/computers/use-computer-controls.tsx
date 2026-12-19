@@ -417,12 +417,12 @@ export function useComputerControls({
   }, [panelScreenBotId]);
 
   useEffect(() => {
-    if (!computer?.busyBotName) {
+    if (!computer?.busyBotName && refusedBootBotId) {
       setComputerError(null);
       setComputerErrorFromScreen(false);
       setRefusedBootBotId(null);
     }
-  }, [computer?.busyBotName]);
+  }, [computer?.busyBotName, refusedBootBotId]);
 
   // The bot whose computer was asked to wake in place and has not started yet.
   const wakeRequest = useRef<string | null>(null);
@@ -484,7 +484,10 @@ export function useComputerControls({
     const ping = () => {
       if (document.visibilityState !== "visible") return;
       void rpc.computer.heartbeat({ botId: heartbeatBotId }).catch((error) => {
-        if (!isRetryableError(error)) window.clearInterval(timer);
+        if (!isRetryableError(error)) {
+          window.clearInterval(timer);
+          document.removeEventListener("visibilitychange", ping);
+        }
       });
     };
     const timer = window.setInterval(
@@ -745,6 +748,11 @@ export function useComputerControls({
   if (autoReconnectAttempts.current.botId !== autoReconnectBotId) {
     autoReconnectAttempts.current = { botId: autoReconnectBotId, count: 0 };
   }
+  useEffect(() => {
+    if (frameConnected && autoReconnectAttempts.current.count > 0) {
+      autoReconnectAttempts.current.count = 0;
+    }
+  }, [frameConnected]);
   const [autoReconnectTick, setAutoReconnectTick] = useState(0);
   const retryDockedComputer = () => {
     if (document.visibilityState !== "visible" || !docked) return;
@@ -825,7 +833,7 @@ export function useComputerControls({
               }).catch(() => undefined);
           }}
         >
-          {computer?.state === "running" ? (
+          {ownedComputer?.state === "running" ? (
             <Trans>Reconnect</Trans>
           ) : (
             <Trans>Restart computer</Trans>
@@ -859,11 +867,11 @@ export function useComputerControls({
   }, [frameConnected, computerBot?.id]);
 
   useEffect(() => {
-    if (!screenLoadError || !computerBot?.id) return;
+    if ((!screenLoadError && !screenFailure) || !computerBot?.id) return;
     if (pendingWakeFeedbackBotId.current !== computerBot.id) return;
     pendingWakeFeedbackBotId.current = null;
     playComputerSound("error");
-  }, [screenLoadError, computerBot?.id]);
+  }, [screenLoadError, screenFailure, computerBot?.id]);
 
   // Booting shows inline with the screen's own Close; leaving it lets the boot finish.
   const computerBooting =
@@ -878,7 +886,7 @@ export function useComputerControls({
     !computerScreenError;
   const showingRecoveryHint =
     !computerOpen &&
-    !runsOnUserMachine(computer) &&
+    !runsOnUserMachine(ownedComputer) &&
     !computerPreviewScreen &&
     !computerScreenError &&
     showComputerRecoveryHint;
@@ -886,7 +894,7 @@ export function useComputerControls({
   const screenConnecting = Boolean(embeddedScreenUrl && !frameConnected && !state.heldScreen);
   /** The screen as both the bot panel and the full-screen computer show it. */
   const screenProps = {
-    computer,
+    computer: ownedComputer,
     booting,
     takingControl,
     embeddedScreenUrl,

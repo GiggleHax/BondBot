@@ -3,7 +3,6 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import { isModelRequiredSendError } from "@rakazo/core";
 import type { ComponentProps, ReactNode } from "react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { liftSentMessage } from "../lib/motion/send-motion";
 import type { ArtifactTarget } from "../lib/pages/artifact-open";
 import type { SendItem } from "../lib/send-queue";
 import { sendQueue } from "../lib/send-queue";
@@ -62,7 +61,6 @@ export function PendingOutbox({
     if (fresh.length === 0 || !row) return;
     const chat = row.closest('[data-testid="transcript"]');
     if (chat) chat.scrollTop = chat.scrollHeight;
-    liftSentMessage(row);
   }, [keys]);
   if (items.length === 0) return null;
   return (

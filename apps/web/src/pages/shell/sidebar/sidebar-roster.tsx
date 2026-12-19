@@ -619,8 +619,8 @@ export function SidebarRoster({
                         : mini
                           ? "mx-auto size-12 justify-center rounded-xl"
                           : compact
-                            ? `w-full min-h-11 gap-2 rounded-xl py-1.5 pe-2.5 ${hasVpn ? "ps-[40px]" : "ps-2.5"}`
-                            : `w-full gap-3 rounded-xl py-[10px] pe-2.5 max-md:py-3 ${hasVpn ? "ps-[44px] max-md:ps-[50px]" : "ps-2.5"}`
+                            ? `w-full min-h-11 gap-2 rounded-xl py-1.5 ps-2.5 ${hasVpn ? "pe-9" : "pe-2.5"}`
+                            : `w-full gap-3 rounded-xl py-[10px] ps-2.5 max-md:py-3 ${hasVpn ? "pe-10" : "pe-2.5"}`
                     } text-start ${
                       bulkSelected
                         ? "bg-primary/15 ring-1 ring-inset ring-primary/70"
@@ -884,10 +884,10 @@ export function SidebarRoster({
                             type="button"
                             aria-label={`VPN for ${item.chat.name}`}
                             onClick={(event) => event.stopPropagation()}
-                            className={`absolute z-10 opacity-90 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            className={`absolute z-10 opacity-95 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                               mini || tiles
                                 ? "bottom-0.5 start-0.5 rounded-full bg-sidebar"
-                                : "start-2 top-1/2 -translate-y-1/2 rounded-full"
+                                : "end-2 top-1/2 -translate-y-1/2 rounded-full border border-border/70 bg-sidebar/95 px-1 py-0.5 shadow-sm"
                             }`}
                           >
                             <ComputerVpnFlagChip botVpn={botVpn} overview={vpn!.overview} compact />

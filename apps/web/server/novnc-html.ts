@@ -351,7 +351,8 @@ export function injectNovncStorageShim(
     };
     const initTelemetry = () => {
       reportFps();
-      setInterval(reportFps, 500);${
+      const fpsTimer = setInterval(reportFps, 500);
+      window.addEventListener("pagehide", () => clearInterval(fpsTimer), { once: true });${
         viewOnly
           ? ""
           : `

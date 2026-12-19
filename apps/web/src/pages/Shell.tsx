@@ -1050,7 +1050,14 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         vpn={vpn}
         computerUsage={
           active ? (
-            <BotUsageLine key={active.id} botId={active.id} computer={computerState.computer} />
+            <BotUsageLine
+              key={active.id}
+              botId={active.id}
+              computer={computerState.computer}
+              onExpandDisk={
+                !multiviewOpen ? () => computerControls.openExpandStorage(active) : undefined
+              }
+            />
           ) : null
         }
         computerPanel={
@@ -1059,7 +1066,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
               active={active}
               computerControls={computerControls}
               screenBotId={computerState.screenBotId ?? null}
-              shownAbove={screenDockActive && !isMobileSidebar}
+              shownAbove={screenDockActive}
               bootstrapMe={bootstrapMe}
               setBootstrapMe={setBootstrapMe}
               openSettings={openSettings}
