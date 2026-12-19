@@ -3,11 +3,27 @@ import { ORPCError } from "@orpc/client";
 import type { MemoryDocument } from "@rakazo/contracts";
 import { isDeletableMemoryDocument } from "@rakazo/contracts/bot-memory";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
-import { Button, FormActions, SectionHeading, Skeleton, Textarea } from "@rakazo/ui-web";
+import {
+  Badge,
+  Button,
+  Checkbox,
+  cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  FormActions,
+  ListSearchInput,
+  SectionHeading,
+  Skeleton,
+  Textarea,
+} from "@rakazo/ui-web";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@rakazo/ui-web/components/ui/tooltip";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Trash2 } from "lucide-react";
+import { ChevronDown, Download, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useOwnSpaces } from "../../components/integrations/space-availability";
 import { Notice } from "../../components/Notice";
 import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader";
@@ -264,6 +280,24 @@ export function SpaceSharedNotesPage({
   );
 }
 
+function isMainMemoryDocument(doc: MemoryDocument): boolean {
+  return !isDeletableMemoryDocument(doc.path);
+}
+
+function isArchivedMemoryDocument(doc: MemoryDocument): boolean {
+  const lower = doc.path.toLowerCase();
+  return lower === "archive.md" || lower.includes("archive") || lower.startsWith("bots/");
+}
+
+function isMemoryEmpty(doc: MemoryDocument): boolean {
+  return doc.content.trim().length === 0;
+}
+
+type BulkTarget = {
+  docsToClear: MemoryDocument[];
+  docsToRemove: MemoryDocument[];
+};
+
 function SpaceSharedNotesPageContent({
   space,
   onBack,
@@ -274,6 +308,7 @@ function SpaceSharedNotesPageContent({
   onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useLingui();
+  const queryClient = useQueryClient();
   const queries = useSpaceQueries();
   const list = queries.memory.list.queryOptions({ input: { scope: "user" } });
   const listQuery = useQuery({ ...list, refetchOnMount: "always" });
@@ -287,6 +322,10 @@ function SpaceSharedNotesPageContent({
   const [loadedRevision, setLoadedRevision] = useState<number | undefined>();
   const [conflicted, setConflicted] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
+  const [search, setSearch] = useState("");
+  const [confirmingNonMain, setConfirmingNonMain] = useState(false);
+  const [mainWarning, setMainWarning] = useState<BulkTarget | null>(null);
 
   // Latch a lone document into selectedId so a background refresh adding a second document
   // does not yank the user out of an active draft back to the list.
@@ -323,7 +362,7 @@ function SpaceSharedNotesPageContent({
     setDraft(activeDoc.content);
   }
 
-  const { change, busy, actionError } = useMemoryDocumentActions({
+  const { change, busy: docBusy, actionError } = useMemoryDocumentActions({
     list,
     getDraft: () => draft,
     getExpectedRevision: () => loadedRevision,
@@ -342,12 +381,52 @@ function SpaceSharedNotesPageContent({
     onConflict: () => setConflicted(true),
   });
 
+  const bulkChange = useSave({
+    save: async (target: BulkTarget, rpc) => {
+      const clearedIds = new Map<string, MemoryDocument>();
+      const removedIds = new Set<string>();
+      for (const doc of target.docsToClear) {
+        const updated = await rpc.memory.update({
+          documentId: doc.id,
+          content: "",
+          expectedRevision: doc.revision,
+        });
+        clearedIds.set(updated.id, updated);
+      }
+      for (const doc of target.docsToRemove) {
+        await rpc.memory.remove({ documentId: doc.id });
+        removedIds.add(doc.id);
+      }
+      await writeSaved(queryClient, list.queryKey, (current) =>
+        (current ?? [])
+          .filter((entry) => !removedIds.has(entry.id))
+          .map((entry) => clearedIds.get(entry.id) ?? entry),
+      );
+      return target;
+    },
+    stale: [list.queryKey],
+    onSaved: () => {
+      setCheckedIds(new Set());
+      setConfirmingNonMain(false);
+      setMainWarning(null);
+    },
+    onFailed: () => {
+      setMainWarning(null);
+      setConfirmingNonMain(false);
+    },
+  });
+
+  const busy = docBusy || bulkChange.pending;
+
   useEffect(() => {
     onBusyChange?.(busy);
     return () => onBusyChange?.(false);
   }, [busy, onBusyChange]);
 
-  const error = actionError ?? (listQuery.isError ? t`Could not load` : null);
+  const error =
+    actionError ??
+    (bulkChange.error ? t`Could not remove` : null) ??
+    (listQuery.isError ? t`Could not load` : null);
 
   function handleBack() {
     if (busy) return;
@@ -368,6 +447,110 @@ function SpaceSharedNotesPageContent({
   }
 
   const allPaths = docs.map((doc) => doc.path);
+  const trimmedSearch = search.trim().toLowerCase();
+  const filteredDocs = trimmedSearch
+    ? docs.filter((doc) => {
+        const title = memoryDocumentLabel(doc.path, labels, allPaths).toLowerCase();
+        return (
+          title.includes(trimmedSearch) ||
+          doc.path.toLowerCase().includes(trimmedSearch) ||
+          doc.content.toLowerCase().includes(trimmedSearch)
+        );
+      })
+    : docs;
+
+  const selectableDocs = filteredDocs.filter((doc) => !isMainMemoryDocument(doc) || !isMemoryEmpty(doc));
+  const activeCheckedIds = new Set(
+    docs
+      .filter((doc) => checkedIds.has(doc.id) && (!isMainMemoryDocument(doc) || !isMemoryEmpty(doc)))
+      .map((doc) => doc.id),
+  );
+  const selectedInView = selectableDocs.filter((doc) => activeCheckedIds.has(doc.id));
+  const allVisibleSelected = selectableDocs.length > 0 && selectedInView.length === selectableDocs.length;
+  const someVisibleSelected = selectedInView.length > 0 && !allVisibleSelected;
+
+  const selectedDocs = docs.filter((doc) => activeCheckedIds.has(doc.id));
+  const selectedHasMain = selectedDocs.some((doc) => isMainMemoryDocument(doc) && !isMemoryEmpty(doc));
+  const populatedDocs = docs.filter((doc) => !isMainMemoryDocument(doc) || !isMemoryEmpty(doc));
+
+  function toggleRow(id: string) {
+    setConfirmingNonMain(false);
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAllVisible() {
+    setConfirmingNonMain(false);
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        for (const doc of selectableDocs) next.delete(doc.id);
+      } else {
+        for (const doc of selectableDocs) next.add(doc.id);
+      }
+      return next;
+    });
+  }
+
+  function applyPreset(preset: "all" | "non-main" | "archived" | "none") {
+    setConfirmingNonMain(false);
+    if (preset === "none") {
+      setCheckedIds(new Set());
+      return;
+    }
+    const next = new Set<string>();
+    for (const doc of docs) {
+      if (preset === "all") {
+        if (!isMainMemoryDocument(doc) || !isMemoryEmpty(doc)) next.add(doc.id);
+      } else if (preset === "non-main") {
+        if (!isMainMemoryDocument(doc)) next.add(doc.id);
+      } else if (preset === "archived") {
+        if (!isMainMemoryDocument(doc) && isArchivedMemoryDocument(doc)) next.add(doc.id);
+      }
+    }
+    setCheckedIds(next);
+  }
+
+  function buildTarget(targetDocs: readonly MemoryDocument[]): BulkTarget {
+    return {
+      docsToClear: targetDocs.filter((doc) => isMainMemoryDocument(doc) && !isMemoryEmpty(doc)),
+      docsToRemove: targetDocs.filter((doc) => !isMainMemoryDocument(doc)),
+    };
+  }
+
+  function requestDeleteSelected() {
+    if (selectedDocs.length === 0) return;
+    const target = buildTarget(selectedDocs);
+    if (target.docsToClear.length > 0) {
+      setMainWarning(target);
+      return;
+    }
+    if (!confirmingNonMain) {
+      setConfirmingNonMain(true);
+      return;
+    }
+    bulkChange.run(target);
+  }
+
+  function requestWipeAll() {
+    if (populatedDocs.length === 0) return;
+    const target = buildTarget(populatedDocs);
+    if (target.docsToClear.length > 0) {
+      setMainWarning(target);
+      return;
+    }
+    bulkChange.run(target);
+  }
+
+  function requestClearMain(doc: MemoryDocument) {
+    if (isMemoryEmpty(doc)) return;
+    setMainWarning({ docsToClear: [doc], docsToRemove: [] });
+  }
+
   const pageTitle =
     docs.length > 1 && activeDoc
       ? memoryDocumentLabel(activeDoc.path, labels, allPaths)
@@ -415,29 +598,236 @@ function SpaceSharedNotesPageContent({
           <Skeleton className="h-24 w-full" />
         </SettingsCard>
       ) : showingList ? (
-        <SettingsGroup>
-          {docs.map((doc) => {
-            const preview = memoryPreviewLine(doc.content);
-            return (
-              <SettingsListRow
-                key={doc.id}
-                disabled={busy}
-                onClick={() => setSelectedId(doc.id)}
-                className="min-h-14 gap-4 px-4 py-3 last:rounded-b-xl disabled:pointer-events-none disabled:opacity-50"
-                label={
-                  <div className="min-w-0">
-                    <div className="truncate text-body font-medium text-foreground" dir="auto">
-                      {memoryDocumentLabel(doc.path, labels, allPaths)}
-                    </div>
-                    <p className="mt-0.5 truncate text-body-sm text-muted-foreground" dir="auto">
-                      {preview ?? <Trans>Nothing remembered yet</Trans>}
-                    </p>
-                  </div>
-                }
+        <div className="space-y-3">
+          {/* Command bar: master checkbox, selection presets, filter, bulk delete / wipe all */}
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/40 p-2">
+            <div className="flex items-center">
+              <div className="flex items-center justify-center rounded-md px-1.5 py-1 hover:bg-muted">
+                <Checkbox
+                  aria-label={t`Select all memories`}
+                  checked={allVisibleSelected}
+                  indeterminate={someVisibleSelected}
+                  disabled={busy || selectableDocs.length === 0}
+                  onCheckedChange={toggleAllVisible}
+                />
+              </div>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-7 text-muted-foreground"
+                      disabled={busy}
+                      aria-label={t`Selection presets`}
+                    />
+                  }
+                >
+                  <ChevronDown className="size-3.5" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-52">
+                  <DropdownMenuItem onClick={() => applyPreset("all")}>
+                    <Trans>All (incl. Main)</Trans>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => applyPreset("non-main")}>
+                    <Trans>Everything except Main</Trans>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => applyPreset("archived")}>
+                    <Trans>Archived only</Trans>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => applyPreset("none")}>
+                    <Trans>Clear selection</Trans>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
+            <div className="min-w-[140px] flex-1">
+              <ListSearchInput
+                query={search}
+                setQuery={setSearch}
+                label={t`Filter memories`}
+                placeholder={t`Filter memories…`}
               />
-            );
-          })}
-        </SettingsGroup>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {selectedDocs.length > 0 ? (
+                confirmingNonMain && !selectedHasMain ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      disabled={busy}
+                      onClick={requestDeleteSelected}
+                    >
+                      <Trans>Confirm delete ({selectedDocs.length})</Trans>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => setConfirmingNonMain(false)}
+                    >
+                      <Trans>Cancel</Trans>
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="destructive-secondary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={requestDeleteSelected}
+                  >
+                    <Trash2 data-icon="inline-start" className="size-3.5" />
+                    {selectedHasMain ? (
+                      <Trans>Wipe {selectedDocs.length} (incl. Main)</Trans>
+                    ) : (
+                      <Trans>Delete {selectedDocs.length}</Trans>
+                    )}
+                  </Button>
+                )
+              ) : populatedDocs.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={busy}
+                  onClick={requestWipeAll}
+                >
+                  <Trash2 data-icon="inline-start" className="size-3.5" />
+                  <Trans>Wipe all</Trans>
+                </Button>
+              ) : null}
+            </div>
+          </div>
+
+          {filteredDocs.length === 0 ? (
+            <SettingsCard>
+              <p className="text-body-sm text-muted-foreground">
+                <Trans>No memories match your filter.</Trans>
+              </p>
+            </SettingsCard>
+          ) : (
+            <SettingsGroup>
+              {filteredDocs.map((doc) => {
+                const isMain = isMainMemoryDocument(doc);
+                const emptyMain = isMain && isMemoryEmpty(doc);
+                const isArchived = !isMain && isArchivedMemoryDocument(doc);
+                const checked = activeCheckedIds.has(doc.id);
+                const preview = memoryPreviewLine(doc.content);
+                const title = memoryDocumentLabel(doc.path, labels, allPaths);
+                return (
+                  <div
+                    key={doc.id}
+                    className={cn(
+                      "flex min-h-14 items-center gap-3 border-b border-border/60 px-3.5 py-2.5 transition-colors last:border-b-0 last:rounded-b-xl",
+                      isMain ? "bg-amber-500/5 hover:bg-amber-500/10" : "hover:bg-muted/50",
+                      checked && "bg-muted/60",
+                      busy && "pointer-events-none opacity-50",
+                    )}
+                  >
+                    <Checkbox
+                      aria-label={t`Select ${title}`}
+                      checked={checked}
+                      disabled={busy || emptyMain}
+                      onCheckedChange={() => toggleRow(doc.id)}
+                    />
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setSelectedId(doc.id)}
+                      className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={cn(
+                            "truncate text-body font-medium",
+                            emptyMain ? "text-muted-foreground" : "text-foreground",
+                          )}
+                          dir="auto"
+                        >
+                          {title}
+                        </span>
+                        <span className="hidden truncate font-mono text-xs text-muted-foreground/75 sm:inline">
+                          {doc.path}
+                        </span>
+                      </div>
+                      <p
+                        className={cn(
+                          "mt-0.5 truncate text-body-sm",
+                          emptyMain ? "italic text-muted-foreground/75" : "text-muted-foreground",
+                        )}
+                        dir="auto"
+                      >
+                        {emptyMain ? (
+                          <Trans>Empty — nothing loaded into new bots</Trans>
+                        ) : (
+                          (preview ?? <Trans>Nothing remembered yet</Trans>)
+                        )}
+                      </p>
+                    </button>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {isMain ? (
+                        <Badge
+                          variant="outline"
+                          className="border-amber-500/35 bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                        >
+                          <Trans>CORE · CLEARS</Trans>
+                        </Badge>
+                      ) : isArchived ? (
+                        <Badge variant="outline" className="text-muted-foreground">
+                          <Trans>ARCHIVED</Trans>
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="text-muted-foreground">
+                          <Trans>DELETABLE</Trans>
+                        </Badge>
+                      )}
+                      {isMain && !emptyMain ? (
+                        <Button
+                          type="button"
+                          variant="destructive-secondary"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => requestClearMain(doc)}
+                        >
+                          <Trans>Delete</Trans>
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </SettingsGroup>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
+            <span>
+              {selectedDocs.length > 0 ? (
+                selectedHasMain ? (
+                  <Trans>{selectedDocs.length} selected (includes Main memory)</Trans>
+                ) : (
+                  <Trans>{selectedDocs.length} selected</Trans>
+                )
+              ) : (
+                <Plural
+                  value={populatedDocs.length}
+                  one="# populated memory"
+                  other="# populated memories"
+                />
+              )}
+            </span>
+            <span>
+              <Trans>Use the arrow next to the checkbox for bulk presets</Trans>
+            </span>
+          </div>
+        </div>
       ) : !activeDoc ? (
         error ? null : (
           <SettingsCard>
@@ -486,6 +876,46 @@ function SpaceSharedNotesPageContent({
           </FormActions>
         </div>
       )}
+
+      {mainWarning ? (
+        <ConfirmDialog
+          onCancel={() => setMainWarning(null)}
+          title={t`Are you sure you want to delete main memory?`}
+          description={t`Main memory is loaded by every new bot you create. Deleting it clears MEMORY.md so future bots start completely fresh. This cannot be undone.`}
+          busy={busy}
+          onConfirm={() => bulkChange.run(mainWarning)}
+          confirmLabel={
+            mainWarning.docsToRemove.length > 0
+              ? t`Yes, wipe main + ${mainWarning.docsToRemove.length}`
+              : t`Yes, delete main memory`
+          }
+        >
+          <div className="space-y-1.5 rounded-lg border border-border bg-muted/40 px-3.5 py-2.5 text-body-sm">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium text-foreground">
+                <Trans>Main memory (MEMORY.md)</Trans>
+              </span>
+              <span className="text-amber-600 dark:text-amber-400">
+                <Trans>Will be cleared</Trans>
+              </span>
+            </div>
+            {mainWarning.docsToRemove.length > 0 ? (
+              <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-1.5 text-muted-foreground">
+                <span>
+                  <Trans>Other selected memories</Trans>
+                </span>
+                <span className="text-destructive">
+                  <Plural
+                    value={mainWarning.docsToRemove.length}
+                    one="# permanently deleted"
+                    other="# permanently deleted"
+                  />
+                </span>
+              </div>
+            ) : null}
+          </div>
+        </ConfirmDialog>
+      ) : null}
     </section>
   );
 }
