@@ -3,6 +3,14 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.40.5 / 1.42.5 (2026-12-19)  Instant Sends, Audit Bug Fixes, Color-Keeping Bot Panel & Sidebar
+
+- **Instant message sends**: removed the floating `liftSentMessage` send clone animation and published optimistic messages synchronously in `sendQueue` so bubbles appear immediately on submit.
+- **Bot panel telemetry (colors kept)**: replaced wrapping inline usage chips with a full-width colored `RAM` / `CPU` / `SPACE` bar strip (with inline **Adjust space** when storage is low), removed duplicate VPN alert box and duplicate `Storage`/`Tunnel` tiles, and accented `Model` / `Control` footer tiles.
+- **Sidebar declutter (colors kept)**: kept avatars flush left by moving VPN flag medallions to compact trailing colored pills (preserving the amber OPSEC dot), aligned Mission Control button to `36px`, and gated `PasskeyOffer` / `PointAskOffer` behind `!onboardingVisible`.
+- **Audit bug fixes**: fixed group `/app/g/` routines route, removed duplicate `Copy` menu item, fixed `BotUsageLine` double tooltip, matched `SlashPicker` scrolling/popover styling to `MentionPicker`, removed mobile duplicate `<iframe>`, routed docked Wake through `wakeComputer()`, aligned proxy timeout (`12s` vs client `15s`), fixed `busyBotName` error wiping, heartbeat listener cleanup, `autoReconnectAttempts` reset, `pendingWakeFeedbackBotId` cleanup, `ownedComputer` gating, `screenProbeUrl`, FPS interval leak, amber `0 fps` badge, `DockedScreen` `leaveFull`/dialog/asleep guards, `hostLow` CTA, and shrink-storage copy.
+- **Also included from `main`**: Option B bulk memory triage & main memory warning dialog, and desktop chat header Meetings button removal.
+
 ## v0.40.4 / 1.42.4 (2026-12-17)  Compact New Bot Dialog
 
 - **Compact Popover Studio**: streamlined the **New bot** modal by combining the clickable mascot badge (with a `Style` + `Color` popover), name input, and quantity selector into a single top row, pairing `Model` and `Effort` side-by-side, replacing the storage donut chart with a slim horizontal `StorageBar`, and aligning the `VPN` control onto one row.
