@@ -24,9 +24,15 @@ import {
   resolveCompletionMaxTokens,
 } from "../pi-runtime-limits.js";
 
-/** Stable OpenCode affinity id for a bot conversation (and optional nested agent). */
-export function conversationSessionId(threadId: string, botId: string, agentId?: string): string {
-  return agentId ? `${threadId}:${botId}:${agentId}` : `${threadId}:${botId}`;
+/** Stable OpenCode affinity id for a bot conversation (and optional nested agent / epoch). */
+export function conversationSessionId(
+  threadId: string,
+  botId: string,
+  agentId?: string,
+  contextEpoch?: number,
+): string {
+  const base = agentId ? `${threadId}:${botId}:${agentId}` : `${threadId}:${botId}`;
+  return contextEpoch && contextEpoch > 0 ? `${base}:e${contextEpoch}` : base;
 }
 
 export function isOpenCodeProvider(provider: string): boolean {

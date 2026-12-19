@@ -1,5 +1,7 @@
-import { redactSecrets, textEditsGiven } from "@rakazo/core";
-import { isPrivateBot, routineVisibleWhere } from "@rakazo/db";
+import { resolveBotContextPolicy } from "@rakazo/contracts";
+import { buildSkillMd, parseSkillMd, redactSecrets, textEditsGiven } from "@rakazo/core";
+import { createMemorySuggestion, isPrivateBot, routineVisibleWhere } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../../approvals/approval-ask.js";
 import { DEV_SANDBOX_TOOL } from "../../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
@@ -51,6 +53,7 @@ import {
   skillUpdateFromTool,
 } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { notifyMemorySuggestion } from "../lifecycle/run-notifications.js";
 import type { ToolHandlers } from "./run-tool-gate.js";
 
 /** A command watch may not run what the desktop guard keeps the bot from running itself. */
@@ -310,13 +313,17 @@ export const taskTools: ToolHandlers = {
     return call.finish(cancelled);
   },
   async skill_read(ctx, call) {
-    const { deps, run } = ctx;
+    const { deps, run, bot } = ctx;
     const { args } = call;
+    const policy = resolveBotContextPolicy(bot);
     const skill = await skillReadFromTool(
       deps.prisma,
       {
         spaceId: run.spaceId,
         userId: run.userId,
+        botId: bot.id,
+        includeOwnSkills: policy.allowOwnSkills,
+        includeSharedSkills: policy.allowSharedSkills,
       },
       {
         name: args.name ? String(args.name) : undefined,
@@ -336,33 +343,89 @@ export const taskTools: ToolHandlers = {
     };
   },
   async skill_create(ctx, call) {
-    const { deps, run } = ctx;
+    const { deps, run, bot, thread, runId } = ctx;
     const { args } = call;
+    const policy = resolveBotContextPolicy(bot);
+    if (!policy.allowOwnSkills || policy.autoSkillMode === "off") {
+      return call.finish({ error: "Automatic skill creation is disabled for this bot." });
+    }
+    const nameArg = args.name ? String(args.name).trim() : undefined;
+    const descArg = args.description ? String(args.description).trim() : undefined;
+    const bodyArg = args.body ? String(args.body) : undefined;
+    const contentArg = args.content ? String(args.content) : undefined;
+    if (policy.autoSkillMode === "ask") {
+      const parsed = contentArg?.trim() ? parseSkillMd(contentArg) : null;
+      if (parsed && "error" in parsed) return call.finish({ error: parsed.error });
+      const title = parsed ? parsed.name : (nameArg ?? "Untitled skill");
+      const description = parsed ? parsed.description : (descArg ?? "");
+      const skillContent = parsed
+        ? buildSkillMd(parsed)
+        : buildSkillMd({ name: title, description, body: bodyArg ?? "" });
+      const created = await createMemorySuggestion(deps.prisma, {
+        spaceId: run.spaceId,
+        botId: bot.id,
+        proposerUserId: run.userId,
+        kind: "skill",
+        title,
+        description,
+        targetScope: "bot",
+        content: skillContent,
+        sourceRunId: runId,
+        sourceThreadId: thread.id,
+      });
+      if (created.status === "created") {
+        await bestEffort(
+          "notify skill proposal",
+          notifyMemorySuggestion(deps, {
+            spaceId: run.spaceId,
+            botId: bot.id,
+            proposerUserId: run.userId,
+            content: `${title}: ${description}`.slice(0, 500),
+          }),
+        );
+      }
+      return call.finish({
+        ok: true,
+        pendingApproval: true,
+        note: "Submitted this skill for owner approval before saving.",
+      });
+    }
     return call.finish(
       await skillCreateFromTool(
         deps.prisma,
         {
           spaceId: run.spaceId,
           userId: run.userId,
+          botId: bot.id,
+          includeOwnSkills: policy.allowOwnSkills,
+          includeSharedSkills: policy.allowSharedSkills,
         },
         {
-          name: args.name ? String(args.name) : undefined,
-          description: args.description ? String(args.description) : undefined,
-          body: args.body ? String(args.body) : undefined,
-          content: args.content ? String(args.content) : undefined,
+          name: nameArg,
+          description: descArg,
+          body: bodyArg,
+          content: contentArg,
+          botId: bot.id,
         },
       ),
     );
   },
   async skill_update(ctx, call) {
-    const { deps, run } = ctx;
+    const { deps, run, bot } = ctx;
     const { args } = call;
+    const policy = resolveBotContextPolicy(bot);
+    if (!policy.allowOwnSkills || policy.autoSkillMode === "off") {
+      return call.finish({ error: "Automatic skill editing is disabled for this bot." });
+    }
     return call.finish(
       await skillUpdateFromTool(
         deps.prisma,
         {
           spaceId: run.spaceId,
           userId: run.userId,
+          botId: bot.id,
+          includeOwnSkills: policy.allowOwnSkills,
+          includeSharedSkills: policy.allowSharedSkills,
         },
         {
           name: args.name ? String(args.name) : undefined,
@@ -377,14 +440,21 @@ export const taskTools: ToolHandlers = {
     );
   },
   async skill_delete(ctx, call) {
-    const { deps, run } = ctx;
+    const { deps, run, bot } = ctx;
     const { args } = call;
+    const policy = resolveBotContextPolicy(bot);
+    if (!policy.allowOwnSkills || policy.autoSkillMode === "off") {
+      return call.finish({ error: "Automatic skill deletion is disabled for this bot." });
+    }
     return call.finish(
       await skillDeleteFromTool(
         deps.prisma,
         {
           spaceId: run.spaceId,
           userId: run.userId,
+          botId: bot.id,
+          includeOwnSkills: policy.allowOwnSkills,
+          includeSharedSkills: policy.allowSharedSkills,
         },
         {
           name: args.name ? String(args.name) : undefined,

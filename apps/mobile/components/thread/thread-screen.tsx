@@ -30,9 +30,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { Alert, I18nManager, Platform, View } from "react-native";
+import { Alert, I18nManager, Platform, Pressable, Text, View } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { rpc } from "../../lib/api/api";
 import { useLiveStream } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -738,6 +739,38 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const visibleRunErrorSummary = visibleRunError?.summary ?? null;
   const visibleRunErrorResetAt = visibleRunError?.resetAt;
   const visibleRunErrorAction = visibleRunError ? runErrorAction : null;
+  const currentBotPaused = Boolean(!inGroup && currentBot?.pausedAt);
+  const deleteSelectedMessages = useCallback(() => {
+    if (!botId || !selection.ids || selection.ids.size === 0) return;
+    const messageIds = [...selection.ids];
+    Alert.alert(
+      messageIds.length === 1 ? "Delete message?" : `Delete ${messageIds.length} messages?`,
+      "Selected messages will be permanently removed from this bot's context.",
+      [
+        { text: t`Cancel`, style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => {
+            void rpc("threads/deleteMessages", { botId, messageIds })
+              .then(() => {
+                selection.cancel();
+                retryRefresh.run();
+              })
+              .catch((err: unknown) =>
+                Alert.alert("Could not delete messages", errorText(err, t`Try again.`)),
+              );
+          },
+        },
+      ],
+    );
+  }, [botId, selection, retryRefresh, t]);
+  const resumePausedBot = useCallback(() => {
+    if (!botId) return;
+    void rpc("bots/setPaused", { botId, paused: false })
+      .then(() => refreshMentionBots())
+      .catch((err: unknown) => Alert.alert("Could not resume bot", errorText(err, t`Try again.`)));
+  }, [botId, refreshMentionBots, t]);
   const errorNotice = useMemo(
     () =>
       visibleRunErrorSummary ? (
@@ -798,15 +831,43 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
           keyboardProgress={keyboard.progress}
           columnPadding={columnPadding}
           notice={
-            <ThreadFetchErrorNotice
-              error={error}
-              showingSaved={showingSaved && errorFromFetch}
-              retry={
-                errorFromFetch && (showingSaved || !snap)
-                  ? { onPress: () => retryRefresh.run(), busy: retryRefresh.pending }
-                  : undefined
-              }
-            />
+            <>
+              {currentBotPaused ? (
+                <View
+                  style={{
+                    marginBottom: 8,
+                    paddingHorizontal: 14,
+                    paddingVertical: 10,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: tokens.border,
+                    backgroundColor: tokens.card,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                  }}
+                >
+                  <Text style={{ flex: 1, color: tokens.foreground, fontSize: 13 }}>
+                    Bot is paused — messages and triggers are blocked.
+                  </Text>
+                  <Pressable onPress={resumePausedBot} hitSlop={8}>
+                    <Text style={{ color: tokens.primary, fontSize: 14, fontWeight: "600" }}>
+                      Resume
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              <ThreadFetchErrorNotice
+                error={error}
+                showingSaved={showingSaved && errorFromFetch}
+                retry={
+                  errorFromFetch && (showingSaved || !snap)
+                    ? { onPress: () => retryRefresh.run(), busy: retryRefresh.pending }
+                    : undefined
+                }
+              />
+            </>
           }
           onHeight={setDockHeight}
           replyTarget={replyTarget}
@@ -831,6 +892,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
                 count={selection.count}
                 onCancel={selection.cancel}
                 onCopy={() => void selection.copy()}
+                onDelete={!readOnly && !inGroup && botId ? deleteSelectedMessages : undefined}
               />
             ) : undefined
           }
@@ -856,7 +918,9 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             botId={botId}
             onCall={call !== null}
             // Until the bot's chat is known, a send could land in a chat a mode switch replaced.
-            sending={attachments.shareImporting || Boolean(botId && !shownThreadId)}
+            sending={
+              attachments.shareImporting || Boolean(botId && !shownThreadId) || currentBotPaused
+            }
             styles={styles}
             attachActions={attachments.attachActions}
             attachFrom={attachments.attachFrom}

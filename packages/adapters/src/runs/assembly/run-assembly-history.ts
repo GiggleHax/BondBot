@@ -1,5 +1,5 @@
 import type { SemanticMemoryResult } from "@rakazo/adapter-kit";
-import { isModelImageBlock } from "@rakazo/contracts";
+import { isModelImageBlock, resolveBotContextPolicy } from "@rakazo/contracts";
 import {
   botMessageAllowsSilence,
   expandSkillReferencesInPrompt,
@@ -271,12 +271,14 @@ export async function loadTurnContext(
       ? `Update from ${peerMessage.fromBotName}: ${peerMessage.text}`
       : DELEGATED_EMPTY_NOTICE
     : undefined;
+  const contextPolicy = resolveBotContextPolicy(bot);
   const capabilities = semanticMemory?.describe().capabilities;
   const recallsEachRun = capabilities?.recallEachRun === true;
   const compacted = thread.historyCompactedUpToSeq != null;
   const recallPromise =
     threadContext.includeSemanticRecall &&
     !ownerComputerRoutine &&
+    contextPolicy.allowOwnMemory &&
     semanticMemory &&
     memoryScope &&
     capabilities?.recallOnRequestOnly !== true &&
@@ -289,7 +291,7 @@ export async function loadTurnContext(
               peerMessageText: peerMessage?.text,
             }),
             includeExternal: false,
-            scope: memoryScope,
+            scope: contextPolicy.allowSharedMemory ? memoryScope : "isolated",
             botId: bot.id,
             ...(compacted ? { historyGeneration: thread.historyCompactionGeneration } : {}),
             limit: MAX_RECALLED_MEMORIES,
@@ -301,20 +303,22 @@ export async function loadTurnContext(
     await Promise.all([
       discoveredPromise,
       loadCurrentTurnImages(deps, turnBlocks, context),
-      savedContextHidden
+      savedContextHidden || (!contextPolicy.allowOwnMemory && !contextPolicy.allowSharedMemory)
         ? Promise.resolve({ documents: [], hasArchive: false })
         : loadAgentMemory(deps.memory, bot.id, context, {
             today: latestEndedDate(deps.now?.() ?? new Date()),
             memberUserId: parts.records.privateMemberUserId,
+            includeOwnMemory: contextPolicy.allowOwnMemory,
+            includeSharedMemory: contextPolicy.allowSharedMemory,
           }),
-      savedContextHidden
+      savedContextHidden || !contextPolicy.allowOwnMemory
         ? Promise.resolve("")
         : loadAgentScratchpadContext(deps, {
             spaceId: run.spaceId,
             botId: bot.id,
             memberUserId: parts.records.privateMemberUserId,
           }),
-      savedContextHidden || !ticketBoardEnabled
+      savedContextHidden || !ticketBoardEnabled || !contextPolicy.allowInterBotComms
         ? Promise.resolve(undefined)
         : loadAgentTicketContext(deps, {
             spaceId: run.spaceId,

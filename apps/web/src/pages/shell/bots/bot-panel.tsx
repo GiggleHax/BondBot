@@ -57,6 +57,7 @@ import {
 import { BotSoundsGroup } from "./bot-sounds-group";
 import { BotStatTiles } from "./bot-stat-tiles";
 import { BrowserRoutingSetting } from "./browser-routing-setting";
+import { ContextIsolationSettings } from "./context-isolation-settings";
 import { InlineProfileField } from "./InlineProfileField";
 import { InstructionSettings } from "./instruction-settings";
 import { MemorySuggestionsSection } from "./memory-suggestions-section";
@@ -104,6 +105,7 @@ export function BotSettings({
   vpn,
   routines,
   onSave,
+  onBotUpdated,
   onExport,
   onClear,
   onConnectProvider,
@@ -142,6 +144,7 @@ export function BotSettings({
     disabledBuiltinTools?: string[];
   }) => Promise<void>;
   onExport: () => Promise<void>;
+  onBotUpdated?: (updated: Bot) => void;
   onClear: () => void;
   /** Opens Settings → Models directly on a local CLI provider's setup form. */
   onConnectProvider?: (provider: string) => void;
@@ -820,6 +823,13 @@ export function BotSettings({
           </SectionHeading>
           {/* Stays mounted so an instructions or description draft survives folding it away. */}
           <div id={`${ids}-settings`} hidden={!settingsOpen} className="space-y-6 pt-2">
+            <ContextIsolationSettings
+              bot={bot}
+              computerMode={computerMode}
+              disabled={saving || !canEdit}
+              onBotUpdated={(updated) => onBotUpdated?.(updated)}
+              onSwitchOwnComputer={() => setComputerMode("dedicated")}
+            />
             <SettingsCard>
               <ModelRow
                 ids={ids}

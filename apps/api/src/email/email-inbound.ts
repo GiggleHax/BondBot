@@ -124,6 +124,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
           spaceId: true,
           userId: true,
           archivedAt: true,
+          pausedAt: true,
           conversationMode: true,
           thread: { select: { id: true } },
           space: { select: { pausedAt: true } },
@@ -136,7 +137,7 @@ export async function receiveBotEmail(deps: EmailInboundDeps, recipient: string,
   // On a bot that gives each member a private chat, the owner's mail reaches their own one.
   const thread = { id: await ownerChatThreadId(deps.prisma, { ...bot, thread: bot.thread }) };
   dropped.botId = bot.id;
-  if (bot.space.pausedAt) return paused();
+  if (bot.space.pausedAt || bot.pausedAt) return paused();
   // A routine takes the owner's address as given: it starts only that owner's own bot, and servers
   // without email verify no one. Mail that starts the bot with no routine needs it confirmed.
   const owner = await deps.prisma.user.findUnique({

@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   BotAvatarSet,
+  BotContextPreset,
   ComputerMode,
   ComputerStorageOverview,
   Space,
@@ -88,6 +89,8 @@ export interface CreateBotDialogInput {
   modelCredentialId?: string | null;
   /** Optional effort/thinking level override. */
   thinkingLevel?: ThinkingLevel;
+  /** Optional isolation preset when creating the bot. */
+  contextMode?: BotContextPreset;
   /** Set when the bot should start on its own computer behind this VPN. */
   vpn?: {
     profile: string;
@@ -219,6 +222,7 @@ export function CreateBotDialog({
   const avatarSet = pickedSet ?? accountSet;
   const [lookOpen, setLookOpen] = useState(false);
   const [ownComputer, setOwnComputer] = useState(false);
+  const [contextMode, setContextMode] = useState<BotContextPreset>("connected");
   const [diskLimitGb, setDiskLimitGb] = useState(COMPUTER_DISK_DEFAULT_GB);
   const [vpnAutoOwnComputer, setVpnAutoOwnComputer] = useState(false);
   const [vpnChoice, setVpnChoice] = useState<NewBotVpnChoice>({ profile: null, locked: false });
@@ -359,6 +363,7 @@ export function CreateBotDialog({
         ...(avatarSet === accountSet ? {} : { chosenAvatarSet: avatarSet }),
         ...(spaceId && spaceId !== currentSpaceId ? { spaceId } : {}),
         computerMode,
+        ...(contextMode !== "connected" ? { contextMode } : {}),
         ...(newComputerCount > 0 ? { diskLimitGb } : {}),
         ...(modelOverride.modelProvider && modelOverride.modelId
           ? {
@@ -775,6 +780,39 @@ export function CreateBotDialog({
                     </Trans>
                   </Notice>
                 ) : null}
+              </div>
+
+              <div className="border-t border-border/60 pt-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-body-sm font-medium text-foreground">Isolation mode</span>
+                  <fieldset
+                    aria-label="Isolation mode"
+                    className="grid grid-cols-3 gap-0.5 rounded-lg border border-border bg-background p-0.5"
+                  >
+                    {(
+                      [
+                        { value: "connected", label: "Connected" },
+                        { value: "isolated", label: "Isolated" },
+                        { value: "chat_only", label: "Chat-Only" },
+                      ] as const
+                    ).map((preset) => (
+                      <button
+                        key={preset.value}
+                        type="button"
+                        aria-pressed={contextMode === preset.value}
+                        disabled={submitting}
+                        onClick={() => setContextMode(preset.value)}
+                        className={`rounded-md px-2 py-1 text-caption font-medium transition-colors ${
+                          contextMode === preset.value
+                            ? "bg-card text-foreground shadow-xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </fieldset>
+                </div>
               </div>
 
               {vpn ? (

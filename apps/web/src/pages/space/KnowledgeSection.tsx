@@ -19,13 +19,15 @@ import {
   Field,
   FieldLabel,
   FormActions,
+  Input,
   SectionHeading,
   Skeleton,
   Textarea,
+  toast,
 } from "@rakazo/ui-web";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@rakazo/ui-web/components/ui/tooltip";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Download, Plus } from "lucide-react";
+import { ChevronRight, Download, Globe, Lock, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -36,6 +38,7 @@ import {
 } from "../../components/integrations/space-availability";
 import { useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
+import { errorText } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
 import { memoryDocumentLabel, useMemoryDocumentActions } from "../settings/SharedNotesSettings";
 
@@ -99,6 +102,8 @@ function MemoryDocumentList({
   readOnly?: boolean;
 }) {
   const { t } = useLingui();
+  const rpc = useSpaceRpc();
+  const queryClient = useQueryClient();
   const queries = useSpaceQueries();
   const list = queries.memory.list.queryOptions({ input });
   // Bots write memory as they run, so every open refreshes behind the cached list.
@@ -115,9 +120,13 @@ function MemoryDocumentList({
   const budget = budgetInput && budgetQuery.data ? budgetQuery.data : null;
   const kb = budget ? omittedMemoryKilobytes(budget) : 0;
   const [showAll, setShowAll] = useState(false);
+  const [creatingNote, setCreatingNote] = useState(false);
+  const [newPath, setNewPath] = useState("");
+  const [newContent, setNewContent] = useState("");
+  const [extraBusy, setExtraBusy] = useState(false);
   // Once shown, memory stays visible while the panel is open, even if emptied.
   const [memoryShown, setMemoryShown] = useState(false);
-  const memoryVisible = memoryShown || docs.some((doc) => !isEmptyBotMemory(doc));
+  const memoryVisible = memoryShown || creatingNote || docs.some((doc) => !isEmptyBotMemory(doc));
   if (memoryVisible && !memoryShown) setMemoryShown(true);
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -156,15 +165,118 @@ function MemoryDocumentList({
     else setConfirmingDelete(true);
   }
 
-  if (compact && !memoryVisible && !error) return null;
+  async function createNewNote() {
+    if (!newPath.trim() || input.scope === "member") return;
+    setExtraBusy(true);
+    try {
+      await rpc.memory.create({
+        scope: input.scope,
+        botId: input.botId,
+        path: newPath.trim(),
+        content: newContent,
+      });
+      setCreatingNote(false);
+      setNewPath("");
+      setNewContent("");
+      await queryClient.invalidateQueries({ queryKey: queries.memory.list.key() });
+      if (budgetOptions) await queryClient.invalidateQueries({ queryKey: budgetOptions.queryKey });
+    } catch (err) {
+      toast.error(errorText(err, "Could not create memory note"));
+    } finally {
+      setExtraBusy(false);
+    }
+  }
+
+  async function moveDocScope(doc: MemoryDocument, targetScope: "bot" | "user") {
+    setExtraBusy(true);
+    try {
+      await rpc.memory.setScope({
+        documentId: doc.id,
+        targetScope,
+        botId: targetScope === "bot" ? input.botId : undefined,
+      });
+      closeDoc();
+      await queryClient.invalidateQueries({ queryKey: queries.memory.list.key() });
+      if (budgetOptions) await queryClient.invalidateQueries({ queryKey: budgetOptions.queryKey });
+      toast.success(
+        targetScope === "user"
+          ? `Moved ${doc.path} to Shared Space memory`
+          : `Moved ${doc.path} to private bot memory`,
+      );
+    } catch (err) {
+      toast.error(errorText(err, "Could not change memory scope"));
+    } finally {
+      setExtraBusy(false);
+    }
+  }
+
+  const canCreateNote = !readOnly && input.scope !== "member";
+  if (compact && !memoryVisible && !error && !canCreateNote) return null;
   return (
     <section className={compact ? "mt-6" : undefined}>
       {compact ? (
-        <SectionHeading variant="label" className="mb-2">
-          {label ?? <Trans>Memory</Trans>}
-        </SectionHeading>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <SectionHeading variant="label">{label ?? <Trans>Memory</Trans>}</SectionHeading>
+          {canCreateNote ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={busy || extraBusy}
+              onClick={() => setCreatingNote((open) => !open)}
+            >
+              <Plus size={12} aria-hidden="true" />
+              New note
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       <div data-testid={testId} className="overflow-hidden rounded-xl bg-muted/50">
+        {creatingNote ? (
+          <div className="space-y-2 border-b border-border p-4">
+            <Input
+              aria-label="Note filename"
+              placeholder="e.g. dmca-checklist.md"
+              value={newPath}
+              disabled={extraBusy}
+              onChange={(event) => setNewPath(event.target.value)}
+              className="bg-background font-mono text-body-sm"
+            />
+            <Textarea
+              aria-label="Note content"
+              placeholder="Write durable notes for this bot…"
+              value={newContent}
+              disabled={extraBusy}
+              onChange={(event) => setNewContent(event.target.value)}
+              rows={4}
+              className="w-full bg-background font-mono text-body-sm"
+            />
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={extraBusy}
+                onClick={() => {
+                  setCreatingNote(false);
+                  setNewPath("");
+                  setNewContent("");
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={extraBusy || !newPath.trim()}
+                onClick={() => void createNewNote()}
+              >
+                Create note
+              </Button>
+            </div>
+          </div>
+        ) : null}
         {error ? <div className="px-4 pt-3 pb-1 text-body-sm text-destructive">{error}</div> : null}
         {kb > 0 ? (
           <p
@@ -272,17 +384,29 @@ function MemoryDocumentList({
                         <Button
                           variant="ghost"
                           type="button"
-                          disabled={busy}
+                          disabled={busy || extraBusy}
                           onClick={closeDoc}
                           size="sm"
                         >
                           <Trans>Cancel</Trans>
                         </Button>
+                        {isDeletableMemoryDocument(doc.path) && doc.scope === "bot" ? (
+                          <Button
+                            variant="ghost"
+                            type="button"
+                            disabled={busy || extraBusy}
+                            onClick={() => void moveDocScope(doc, "user")}
+                            size="sm"
+                          >
+                            <Globe size={13} aria-hidden="true" />
+                            Share to Space
+                          </Button>
+                        ) : null}
                         <Button
                           variant="secondary"
                           size="sm"
                           type="button"
-                          disabled={busy || conflicted || draft === doc.content}
+                          disabled={busy || extraBusy || conflicted || draft === doc.content}
                           onClick={() => change.run({ kind: "save", doc })}
                         >
                           <Trans>Save</Trans>
@@ -499,6 +623,15 @@ export function AgentSkills({
                   {entry.name}
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
+                  {entry.botId ? (
+                    <Badge
+                      variant="secondary"
+                      className="rounded-full px-1.5 py-0 text-caption font-normal text-muted-foreground"
+                    >
+                      <Lock size={10} className="me-1" aria-hidden="true" />
+                      Private
+                    </Badge>
+                  ) : null}
                   <AvailabilityLabel availability={entry.availability} />
                   {entry.organization ? (
                     <Trans>Organization</Trans>
@@ -535,7 +668,32 @@ export function AgentSkills({
               </div>
               {open.organization ? <Trans>Organization</Trans> : null}
               {open.source === "user" && !open.organization ? (
-                <div className="ms-auto">
+                <div className="ms-auto flex items-center gap-1.5">
+                  {open.botId ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      disabled={busy}
+                      onClick={() => {
+                        setBusy(true);
+                        void rpc.agentSkills
+                          .update({ skillId: open.id, botId: null })
+                          .then(async (updated) => {
+                            setOpen(updated);
+                            await refresh();
+                            toast.success(`Shared "${updated.name}" with the Space`);
+                          })
+                          .catch((err: unknown) =>
+                            toast.error(errorText(err, "Could not share skill")),
+                          )
+                          .finally(() => setBusy(false));
+                      }}
+                    >
+                      <Globe size={12} aria-hidden="true" />
+                      Share to Space
+                    </Button>
+                  ) : null}
                   <AvailabilityControl
                     kind="skill"
                     id={open.id}

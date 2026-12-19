@@ -21,6 +21,8 @@ test("a reviewer edits, approves and declines a private bot's suggested learning
   const pending = (id: string, content: string): MemorySuggestion => ({
     id,
     botId,
+    kind: "memory",
+    targetScope: "bot",
     content,
     mine: false,
     createdAt: new Date().toISOString(),

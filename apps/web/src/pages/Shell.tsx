@@ -2,6 +2,7 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { Bot } from "@rakazo/contracts";
 import { shownBotThreadId } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { toast } from "@rakazo/ui-web";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -26,6 +27,7 @@ import { queryClient, spaceQueries } from "../lib/query/query";
 import type { RpcClient } from "../lib/query/rpc";
 import { createSpaceRpc, rpcForSpace, selectedSpaceId } from "../lib/query/rpc";
 import { SpaceRpcProvider } from "../lib/query/space-rpc";
+import { errorText } from "../lib/query/user-error";
 import { InboundOriginProvider } from "../lib/routines/inbound-url";
 import { useBackLayer } from "../lib/use-back-layer";
 import { useRailSpaceSwitch } from "./shell/app-rail";
@@ -813,6 +815,23 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const hasActiveSpaceBulkSelection = bulkMenuBots.some((target) =>
     activeSpaceLiveBotIds.has(target.id),
   );
+  const [selectMessagesRequest, setSelectMessagesRequest] = useState(0);
+  const toggleBotPaused = useCallback(
+    (target: { id: string; spaceId: string; paused: boolean }) => {
+      void rpc.bots
+        .setPaused(
+          { botId: target.id, paused: target.paused },
+          { context: { spaceId: target.spaceId } },
+        )
+        .then(() => refreshBots())
+        .catch((error: unknown) =>
+          toast.error(
+            errorText(error, target.paused ? "Could not pause bot" : "Could not resume bot"),
+          ),
+        );
+    },
+    [rpc, refreshBots],
+  );
   const chatMenu = useChatMenu({
     bots,
     groups,
@@ -833,6 +852,10 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openSpaceChat,
     vpn,
     onTeamVpnConfirm: setTeamVpnChoice,
+    onSelectMessagesForBot: (botId, botSpaceId) => {
+      openSpaceChat(botSpaceId, `/app/${botId}`);
+      setSelectMessagesRequest(Date.now());
+    },
   });
   if (!initialBotsLoaded && !initialLoadFailed) return <PageLoading />;
   const shell = (
@@ -900,6 +923,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
             vpn={vpn}
             bulk={bulk}
             enteringBots={enteringBots}
+            onToggleBotPaused={toggleBotPaused}
             onDropFilesOnChat={(target, files) => {
               void composer.sendFilesToTarget(target, files, {
                 recordingSkillBotId: recordingSkill ? active?.id : undefined,
@@ -1025,6 +1049,8 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         onEmptyAreaPointerDown={
           !isMobileSidebar && !computerOpen ? bulk.handleExternalPointerDown : undefined
         }
+        onResumeBot={(bot) => toggleBotPaused({ id: bot.id, spaceId: bot.spaceId, paused: false })}
+        selectMessagesRequest={selectMessagesRequest}
       />
       <ShellSidePanel
         rpc={rpc}

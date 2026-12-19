@@ -52,6 +52,15 @@ export type MobileBot = Pick<
       | "access"
       | "canEdit"
       | "canManageAccess"
+      | "pausedAt"
+      | "contextMode"
+      | "allowOwnMemory"
+      | "allowSharedMemory"
+      | "autoMemoryMode"
+      | "allowOwnSkills"
+      | "allowSharedSkills"
+      | "autoSkillMode"
+      | "allowInterBotComms"
     >
   >;
 export type MobileBotSection = BotSection;

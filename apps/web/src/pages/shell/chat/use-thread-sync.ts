@@ -558,7 +558,8 @@ export function useThreadSync({
           event.type === "group.created" ||
           event.type === "run.started" ||
           isRunTerminalEvent(event) ||
-          event.type === "thread.cleared"
+          event.type === "thread.cleared" ||
+          event.type === "thread.messages_deleted"
         ) {
           void sidebarRefresh.invalidate().catch(() => undefined);
         }
@@ -597,6 +598,7 @@ export function useThreadSync({
         if (
           event.type === "usage.recorded" ||
           event.type === "thread.cleared" ||
+          event.type === "thread.messages_deleted" ||
           event.type === "bot.updated" ||
           isRunTerminalEvent(event)
         ) {

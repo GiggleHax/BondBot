@@ -13,6 +13,11 @@ import {
   BotAvatarSetSchema,
   BotAvatarValueSchema,
 } from "./bot-avatar.js";
+import {
+  AutoCreateModeSchema,
+  BotContextModeSchema,
+  BotContextPresetSchema,
+} from "./bot-context.js";
 import { MemoryScopeSchema } from "./bot-memory.js";
 import { DisabledBuiltinToolsSchema } from "./builtin-tools.js";
 
@@ -118,6 +123,15 @@ export const BotSchema = z.object({
   pinned: z.boolean(),
   sectionId: Id.nullable(),
   archivedAt: z.string().nullable(),
+  pausedAt: z.string().nullable().optional(),
+  contextMode: BotContextModeSchema.optional(),
+  allowOwnMemory: z.boolean().optional(),
+  allowSharedMemory: z.boolean().optional(),
+  autoMemoryMode: AutoCreateModeSchema.optional(),
+  allowOwnSkills: z.boolean().optional(),
+  allowSharedSkills: z.boolean().optional(),
+  autoSkillMode: AutoCreateModeSchema.optional(),
+  allowInterBotComms: z.boolean().optional(),
   unread: z.boolean(),
   /** Messages waiting in an unread chat. 0 or absent when it was only marked unread. */
   unreadCount: z.number().int().nonnegative().optional(),
@@ -300,6 +314,7 @@ export const CreateBotInput = z
       .refine((key) => !key.startsWith(AVATAR_DESIGNER_PREFIX))
       .optional(),
     conversationMode: ConversationModeSchema.optional(),
+    contextMode: BotContextPresetSchema.optional(),
   })
   .superRefine(refineBotModelFields);
 export type CreateBotInput = z.infer<typeof CreateBotInput>;
@@ -322,6 +337,14 @@ export const UpdateBotInput = z
     avatarSet: BotAvatarSetSchema.optional(),
     pinned: z.boolean().optional(),
     memoryScope: MemoryScopeSchema.nullable().optional(),
+    contextMode: BotContextPresetSchema.optional(),
+    allowOwnMemory: z.boolean().optional(),
+    allowSharedMemory: z.boolean().optional(),
+    autoMemoryMode: AutoCreateModeSchema.optional(),
+    allowOwnSkills: z.boolean().optional(),
+    allowSharedSkills: z.boolean().optional(),
+    autoSkillMode: AutoCreateModeSchema.optional(),
+    allowInterBotComms: z.boolean().optional(),
     sectionId: Id.nullable().optional(),
     voiceId: z.string().max(120).nullable().optional(),
     autoSpeak: z.boolean().optional(),

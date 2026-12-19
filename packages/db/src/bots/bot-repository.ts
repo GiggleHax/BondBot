@@ -2,6 +2,7 @@ import type {
   Actor,
   Bot,
   BotAvatarSet,
+  BotContextPreset,
   BotSection,
   ConversationMode,
   ListedBot,
@@ -14,7 +15,9 @@ import {
   disabledBuiltinToolSet,
   InstructionVersionSchema,
   initialBotMemory,
+  presetContextPolicy,
   resolveBotAvatarSet,
+  resolveBotContextPolicy,
 } from "@rakazo/contracts";
 import { ClientError, displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
 import { isOwnerRole } from "../billing/billing.js";
@@ -118,6 +121,15 @@ function mapBot(
     pinned: boolean;
     sectionId: string | null;
     archivedAt: Date | null;
+    pausedAt?: Date | null;
+    contextMode?: string;
+    allowOwnMemory?: boolean;
+    allowSharedMemory?: boolean;
+    autoMemoryMode?: string;
+    allowOwnSkills?: boolean;
+    allowSharedSkills?: boolean;
+    autoSkillMode?: string;
+    allowInterBotComms?: boolean;
     parentBotId: string | null;
     memoryScope: string | null;
     createdAt: Date;
@@ -151,6 +163,7 @@ function mapBot(
   if (!bot.thread) {
     throw new IsolationError("Bot is missing its thread");
   }
+  const contextPolicy = resolveBotContextPolicy(bot);
   return {
     id: bot.id,
     spaceId: bot.spaceId,
@@ -165,6 +178,8 @@ function mapBot(
     pinned: bot.pinned,
     sectionId: bot.sectionId,
     archivedAt: bot.archivedAt?.toISOString() ?? null,
+    pausedAt: bot.pausedAt?.toISOString() ?? null,
+    ...contextPolicy,
     unread: unreadFor(bot.thread),
     snoozedUntil: snoozedUntilFor(bot.thread),
     parentBotId: bot.parentBotId,
@@ -342,6 +357,16 @@ export function createRepos(
           notifyOnFinish: true,
           pinned: true,
           sectionId: true,
+          pausedAt: true,
+          contextMode: true,
+          allowOwnMemory: true,
+          allowSharedMemory: true,
+          autoMemoryMode: true,
+          allowOwnSkills: true,
+          allowSharedSkills: true,
+          autoSkillMode: true,
+          allowInterBotComms: true,
+          memoryScope: true,
           updatedAt: true,
           parentBotId: true,
           modelProvider: true,
@@ -370,6 +395,7 @@ export function createRepos(
       if (!bot.thread) throw new IsolationError("Bot is missing its thread");
       const activeRun = primaryActiveRun(bot.runs);
       const spaceOwner = ownerSpaceSet.has(bot.spaceId);
+      const contextPolicy = resolveBotContextPolicy(bot);
       return {
         id: bot.id,
         spaceId: bot.spaceId,
@@ -380,6 +406,8 @@ export function createRepos(
         notifyOnFinish: bot.notifyOnFinish,
         pinned: bot.pinned,
         sectionId: bot.sectionId,
+        pausedAt: bot.pausedAt?.toISOString() ?? null,
+        ...contextPolicy,
         unread: unreadFor(bot.thread),
         unreadCount: unreadCounts.get(bot.thread.id) ?? 0,
         snoozedUntil: snoozedUntilFor(bot.thread),
@@ -716,6 +744,7 @@ export function createRepos(
         fleetManagement?: boolean;
         replyMode?: string;
         conversationMode?: ConversationMode;
+        contextMode?: BotContextPreset;
         color?: string;
         avatarSet?: BotAvatarSet;
         /** Copy a pin as is (duplicates); otherwise a set other than the default pins the bot. */
@@ -836,6 +865,9 @@ export function createRepos(
                   }),
                 },
           );
+          const contextPolicy = input.contextMode
+            ? presetContextPolicy(input.contextMode)
+            : undefined;
           const created = await tx.bot.create({
             data: {
               id: avatar.id,
@@ -849,6 +881,10 @@ export function createRepos(
               fleetManagement: input.fleetManagement,
               replyMode: input.replyMode,
               conversationMode: input.conversationMode,
+              ...(contextPolicy ?? {}),
+              ...(contextPolicy && !contextPolicy.allowSharedMemory
+                ? { memoryScope: "isolated" }
+                : {}),
               color: avatar.color,
               avatarSet,
               avatarSetPinned: input.avatarSetPinned ?? avatarSet !== defaultSet,

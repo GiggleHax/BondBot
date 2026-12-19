@@ -14,10 +14,24 @@ export async function loadAgentMemory(
   memory: MemoryStore,
   botId: string,
   context: AdapterContext,
-  options: { today?: string; maxBytes?: number; memberUserId?: string | null } = {},
+  options: {
+    today?: string;
+    maxBytes?: number;
+    memberUserId?: string | null;
+    includeOwnMemory?: boolean;
+    includeSharedMemory?: boolean;
+  } = {},
 ): Promise<{ documents: MemoryPromptDocument[]; hasArchive: boolean }> {
+  const includeOwnMemory = options.includeOwnMemory ?? true;
+  const includeSharedMemory = options.includeSharedMemory ?? true;
+  if (!includeOwnMemory && !includeSharedMemory) {
+    return { documents: [], hasArchive: false };
+  }
   const memberUserId = options.memberUserId ?? undefined;
-  const stored = await readStoredMemory(memory, botId, context, memberUserId);
+  const stored = await readStoredMemory(memory, botId, context, memberUserId, {
+    includeOwnMemory,
+    includeSharedMemory,
+  });
   const { today } = options;
   let archivedNow = false;
   const markArchived = () => {
@@ -25,7 +39,7 @@ export async function loadAgentMemory(
   };
   if (today) {
     await Promise.all([
-      ...(memberUserId
+      ...(includeOwnMemory && memberUserId
         ? [
             bestEffort(
               "archive ended private memory entries",
@@ -40,21 +54,36 @@ export async function loadAgentMemory(
             ),
           ]
         : []),
-      bestEffort(
-        "archive ended memory entries",
-        archiveEndedEntries(
-          memory,
-          { scope: "bot", botId },
-          stored.bot,
-          today,
-          context,
-          markArchived,
-        ),
-      ),
-      bestEffort(
-        "archive ended shared memory entries",
-        archiveEndedEntries(memory, { scope: "user" }, stored.user, today, context, markArchived),
-      ),
+      ...(includeOwnMemory
+        ? [
+            bestEffort(
+              "archive ended memory entries",
+              archiveEndedEntries(
+                memory,
+                { scope: "bot", botId },
+                stored.bot,
+                today,
+                context,
+                markArchived,
+              ),
+            ),
+          ]
+        : []),
+      ...(includeSharedMemory
+        ? [
+            bestEffort(
+              "archive ended shared memory entries",
+              archiveEndedEntries(
+                memory,
+                { scope: "user" },
+                stored.user,
+                today,
+                context,
+                markArchived,
+              ),
+            ),
+          ]
+        : []),
     ]);
   }
   const hasArchive =
@@ -69,7 +98,13 @@ export async function loadAgentMemoryContext(
   memory: MemoryStore,
   botId: string,
   context: AdapterContext,
-  options: { today?: string; maxBytes?: number; memberUserId?: string | null } = {},
+  options: {
+    today?: string;
+    maxBytes?: number;
+    memberUserId?: string | null;
+    includeOwnMemory?: boolean;
+    includeSharedMemory?: boolean;
+  } = {},
 ): Promise<string | undefined> {
   const { documents } = await loadAgentMemory(memory, botId, context, options);
   return buildAgentMemoryPrompt(documents, options.maxBytes).text;
@@ -85,8 +120,12 @@ export async function readAgentMemory(
   context: AdapterContext,
   today?: string,
   memberUserId?: string,
+  options: { includeOwnMemory?: boolean; includeSharedMemory?: boolean } = {},
 ): Promise<MemoryPromptDocument[]> {
-  return promptDocuments(await readStoredMemory(memory, botId, context, memberUserId), today);
+  return promptDocuments(
+    await readStoredMemory(memory, botId, context, memberUserId, options),
+    today,
+  );
 }
 
 type StoredDocument = MemorySnapshot["documents"][number];
@@ -98,13 +137,16 @@ async function readStoredMemory(
   botId: string,
   context: AdapterContext,
   memberUserId?: string,
+  options: { includeOwnMemory?: boolean; includeSharedMemory?: boolean } = {},
 ): Promise<StoredMemory> {
+  const includeOwnMemory = options.includeOwnMemory ?? true;
+  const includeSharedMemory = options.includeSharedMemory ?? true;
   const [member, bot, user] = await Promise.all([
-    memberUserId
+    includeOwnMemory && memberUserId
       ? memory.read({ scope: "member", botId, memberUserId }, context)
       : { documents: [] },
-    memory.read({ scope: "bot", botId }, context),
-    memory.read({ scope: "user" }, context),
+    includeOwnMemory ? memory.read({ scope: "bot", botId }, context) : { documents: [] },
+    includeSharedMemory ? memory.read({ scope: "user" }, context) : { documents: [] },
   ]);
   return { member: member.documents, bot: bot.documents, user: user.documents };
 }

@@ -2,7 +2,7 @@ import type { MemoryStore } from "@rakazo/adapter-kit";
 import { MemoryRevisionConflictError } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { MEMORY_INDEX_PATH } from "@rakazo/contracts";
-import { ClientError, retry } from "@rakazo/core";
+import { buildSkillMd, ClientError, parseSkillMd, retry } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   lockPendingMemorySuggestion,
@@ -27,12 +27,19 @@ export class MemorySuggestionReviewedError extends ClientError {
 export async function reviewMemorySuggestion(
   deps: { prisma: PrismaClient; memory: MemoryStore; now?: () => Date },
   actor: Pick<Actor, "spaceId" | "userId">,
-  input: { suggestionId: string; decision: "approve" | "reject"; content?: string },
+  input: {
+    suggestionId: string;
+    decision: "approve" | "reject";
+    content?: string;
+    targetScope?: "bot" | "user";
+  },
   signal: AbortSignal = new AbortController().signal,
 ): Promise<void> {
   const suggestion = await reviewableMemorySuggestion(deps.prisma, actor, input.suggestionId);
   if (suggestion.status !== "pending") throw new MemorySuggestionReviewedError();
   const content = (input.content ?? suggestion.content).trim();
+  const resolvedScope: "bot" | "user" =
+    input.targetScope ?? (suggestion.targetScope === "user" ? "user" : "bot");
   const today =
     input.decision === "approve"
       ? await userMemoryDate(deps.prisma, actor.userId, deps.now?.() ?? new Date())
@@ -43,7 +50,39 @@ export async function reviewMemorySuggestion(
         throw new MemorySuggestionReviewedError();
       if (input.decision === "reject")
         return settleMemorySuggestion(tx, actor, { id: suggestion.id, status: "rejected" });
-      await addToBotMemory(deps.memory, actor, { botId: suggestion.botId, content, today, signal });
+      if (suggestion.kind === "skill") {
+        const parsed = parseSkillMd(content);
+        const name = "error" in parsed ? suggestion.title?.trim() || "Bot Skill" : parsed.name;
+        const description =
+          "error" in parsed
+            ? suggestion.description?.trim() || "Approved bot skill"
+            : parsed.description;
+        const skillMd =
+          "error" in parsed
+            ? buildSkillMd({ name, description, body: content })
+            : buildSkillMd(parsed);
+        await tx.agentSkill.create({
+          data: {
+            spaceId: actor.spaceId,
+            userId: actor.userId,
+            botId: resolvedScope === "user" ? null : suggestion.botId,
+            name,
+            description,
+            content: skillMd,
+            source: "user",
+            allSpaces: false,
+          },
+        });
+      } else {
+        await addToBotMemory(deps.memory, actor, {
+          botId: suggestion.botId,
+          scope: resolvedScope,
+          path: suggestion.title?.trim() || MEMORY_INDEX_PATH,
+          content,
+          today,
+          signal,
+        });
+      }
       await settleMemorySuggestion(tx, actor, {
         id: suggestion.id,
         status: "approved",
@@ -57,9 +96,20 @@ export async function reviewMemorySuggestion(
 async function addToBotMemory(
   memory: MemoryStore,
   actor: Pick<Actor, "spaceId" | "userId">,
-  input: { botId: string; content: string; today: string; signal: AbortSignal },
+  input: {
+    botId: string;
+    scope: "bot" | "user";
+    path?: string;
+    content: string;
+    today: string;
+    signal: AbortSignal;
+  },
 ) {
-  const owner = { scope: "bot" as const, botId: input.botId };
+  const owner =
+    input.scope === "user"
+      ? ({ scope: "user" as const } as const)
+      : ({ scope: "bot" as const, botId: input.botId } as const);
+  const targetPath = input.path?.trim() || MEMORY_INDEX_PATH;
   const context = {
     operationId: "memory-suggestion",
     traceId: input.botId,
@@ -72,8 +122,7 @@ async function addToBotMemory(
   // A concurrent save changes the revision, so re-read and add the entry again.
   await retry(
     async () => {
-      const existing = (await memory.read({ ...owner, path: MEMORY_INDEX_PATH }, context))
-        .documents[0];
+      const existing = (await memory.read({ ...owner, path: targetPath }, context)).documents[0];
       const edit = editMemory(existing?.content ?? "", [
         { action: "add", content: stampMemoryEntry(input.content, input.today) },
       ]);
@@ -83,7 +132,7 @@ async function addToBotMemory(
       await memory.commit(
         {
           ...owner,
-          path: MEMORY_INDEX_PATH,
+          path: targetPath,
           content: edit.content,
           expectedRevision: existing?.revision ?? 0,
         },

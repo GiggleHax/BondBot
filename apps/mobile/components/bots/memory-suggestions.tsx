@@ -21,6 +21,10 @@ export function MemorySuggestions({ botId }: { botId: string }) {
       edit.ask(suggestion.content, (content) => {
         if (content) review({ suggestionId: suggestion.id, decision: "approve", content });
       });
+    } else if (action === "approve_private") {
+      review({ suggestionId: suggestion.id, decision: "approve", targetScope: "bot" });
+    } else if (action === "approve_shared") {
+      review({ suggestionId: suggestion.id, decision: "approve", targetScope: "user" });
     } else if (action === "approve" || action === "reject") {
       review({ suggestionId: suggestion.id, decision: action });
     }
@@ -38,11 +42,20 @@ export function MemorySuggestions({ botId }: { botId: string }) {
               label={suggestion.content}
               value=""
               disabled={pending}
-              choices={[
-                { key: "approve", label: t`Approve` },
-                { key: "edit", label: t`Edit` },
-                { key: "reject", label: t`Decline`, destructive: true },
-              ]}
+              choices={
+                suggestion.kind === "skill"
+                  ? [
+                      { key: "approve_private", label: "Save private skill" },
+                      { key: "approve_shared", label: "Save shared skill" },
+                      { key: "reject", label: t`Decline`, destructive: true },
+                    ]
+                  : [
+                      { key: "approve_private", label: "Save private" },
+                      { key: "approve_shared", label: "Save shared" },
+                      { key: "edit", label: t`Edit` },
+                      { key: "reject", label: t`Decline`, destructive: true },
+                    ]
+              }
               onChange={(action) => act(suggestion, action)}
             >
               <View>

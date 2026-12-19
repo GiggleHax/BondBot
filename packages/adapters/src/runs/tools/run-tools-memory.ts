@@ -6,6 +6,7 @@ import {
   MEMORY_ARCHIVE_PATH,
   MEMORY_INDEX_PATH,
   MEMORY_SUGGESTION_MAX_LENGTH,
+  resolveBotContextPolicy,
 } from "@rakazo/contracts";
 import { escapePromptData, REDACTED_MARKER, redactedRanges, redactSecrets } from "@rakazo/core";
 import {
@@ -213,8 +214,17 @@ export const memoryTools: ToolHandlers = {
   async remember(ctx, call) {
     const { deps, runId, bot, thread, context, run } = ctx;
     const { args } = call;
+    const contextPolicy = resolveBotContextPolicy(bot);
+    if (!contextPolicy.allowOwnMemory || contextPolicy.autoMemoryMode === "off") {
+      return call.finish({ error: "Automatic memory saving is disabled for this bot." });
+    }
     const parsed = RememberInputSchema.safeParse(args);
     if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
+    if (parsed.data.shared && !contextPolicy.allowSharedMemory) {
+      return call.finish({
+        error: "Shared Space memory is disabled for this bot. Save to private memory instead.",
+      });
+    }
     const today = await userMemoryDate(deps.prisma, run.userId, deps.now?.() ?? new Date());
     const operations = parsed.data.operations.map((operation) =>
       operation.action !== "remove" && operation.content?.trim()
@@ -257,6 +267,42 @@ export const memoryTools: ToolHandlers = {
     // invent file names to get past the size cap.
     const requested = parsed.data.path?.trim() || MEMORY_INDEX_PATH;
     if (requested === MEMORY_ARCHIVE_PATH) return call.finish({ error: ARCHIVE_EDIT_REFUSAL });
+    if (contextPolicy.autoMemoryMode === "ask") {
+      const proposalText = operations
+        .map((op) => (op.action === "remove" ? `Remove: ${op.old_text ?? ""}` : (op.content ?? "")))
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .join("\n")
+        .slice(0, MEMORY_SUGGESTION_MAX_LENGTH);
+      if (!proposalText) return call.finish({ ok: true, pendingApproval: true });
+      const created = await createMemorySuggestion(deps.prisma, {
+        spaceId: run.spaceId,
+        botId: bot.id,
+        proposerUserId: run.userId,
+        kind: "memory",
+        title: requested,
+        targetScope: parsed.data.shared ? "user" : "bot",
+        content: proposalText,
+        sourceRunId: runId,
+        sourceThreadId: thread.id,
+      });
+      if (created.status === "created") {
+        await bestEffort(
+          "notify memory proposal",
+          notifyMemorySuggestion(deps, {
+            spaceId: run.spaceId,
+            botId: bot.id,
+            proposerUserId: run.userId,
+            content: proposalText,
+          }),
+        );
+      }
+      return call.finish({
+        ok: true,
+        pendingApproval: true,
+        note: "Submitted this memory for owner approval before saving.",
+      });
+    }
     const read = (path: string) => deps.memory.read({ ...owner, path }, context);
     // A concurrent save changes the revision, so re-read and apply the edit again.
     for (let attempt = 1; ; attempt += 1) {
@@ -314,7 +360,11 @@ export const memoryTools: ToolHandlers = {
     }
   },
   async delete_shared_memory(ctx, call) {
-    const { deps, context, run } = ctx;
+    const { deps, bot, context, run } = ctx;
+    const contextPolicy = resolveBotContextPolicy(bot);
+    if (!contextPolicy.allowSharedMemory || contextPolicy.autoMemoryMode === "off") {
+      return call.finish({ error: "Shared Space memory is disabled for this bot." });
+    }
     const path = String(call.args.path ?? "").trim();
     if (!path) return call.finish({ error: "path is required" });
     const member = ctx.privateMemberUserId;
@@ -335,19 +385,27 @@ export const memoryTools: ToolHandlers = {
   },
   async read_memory_archive(ctx, call) {
     const { deps, bot, context } = ctx;
+    const contextPolicy = resolveBotContextPolicy(bot);
+    if (!contextPolicy.allowOwnMemory && !contextPolicy.allowSharedMemory) {
+      return call.finish({ entries: [] });
+    }
     const parsed = ReadMemoryArchiveInputSchema.safeParse(withoutBlankFields(call.args));
     if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
     const query = parsed.data.query?.trim();
     const member = ctx.privateMemberUserId;
     const [memberArchive, botArchive, sharedArchive] = await Promise.all([
-      member
+      contextPolicy.allowOwnMemory && member
         ? deps.memory.read(
             { scope: "member", botId: bot.id, memberUserId: member, path: MEMORY_ARCHIVE_PATH },
             context,
           )
         : { documents: [] },
-      deps.memory.read({ scope: "bot", botId: bot.id, path: MEMORY_ARCHIVE_PATH }, context),
-      deps.memory.read({ scope: "user", path: MEMORY_ARCHIVE_PATH }, context),
+      contextPolicy.allowOwnMemory
+        ? deps.memory.read({ scope: "bot", botId: bot.id, path: MEMORY_ARCHIVE_PATH }, context)
+        : { documents: [] },
+      contextPolicy.allowSharedMemory
+        ? deps.memory.read({ scope: "user", path: MEMORY_ARCHIVE_PATH }, context)
+        : { documents: [] },
     ]);
     // Redact complete documents before formatting/truncating so clipping cannot split a secret.
     const redactDoc = (content: string) => redactSecrets(content, ctx.secrets);

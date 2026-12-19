@@ -10,6 +10,10 @@ type MemorySuggestionRow = {
   id: string;
   botId: string;
   proposerUserId: string;
+  kind: string;
+  title: string | null;
+  description: string | null;
+  targetScope: string;
   content: string;
   status: string;
   createdAt: Date;
@@ -19,6 +23,10 @@ const SUGGESTION_SELECT = {
   id: true,
   botId: true,
   proposerUserId: true,
+  kind: true,
+  title: true,
+  description: true,
+  targetScope: true,
   content: true,
   status: true,
   createdAt: true,
@@ -39,6 +47,10 @@ export async function createMemorySuggestion(
     botId: string;
     proposerUserId: string;
     content: string;
+    kind?: "memory" | "skill";
+    title?: string | null;
+    description?: string | null;
+    targetScope?: "bot" | "user";
     sourceRunId?: string;
     sourceThreadId?: string;
   },
@@ -57,7 +69,14 @@ export async function createMemorySuggestion(
       },
       select: SUGGESTION_SELECT,
     });
-    const same = pending.find((row) => row.content.trim() === input.content.trim());
+    const kind = input.kind ?? "memory";
+    const title = input.title ?? null;
+    const same = pending.find(
+      (row) =>
+        row.kind === kind &&
+        (row.title ?? null) === title &&
+        row.content.trim() === input.content.trim(),
+    );
     if (same) return { status: "duplicate" as const, suggestion: same };
     if (pending.length >= PENDING_SUGGESTIONS_PER_MEMBER) return { status: "full" as const };
     const suggestion = await tx.memorySuggestion.create({

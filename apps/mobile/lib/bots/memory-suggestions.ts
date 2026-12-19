@@ -3,7 +3,12 @@ import { writeSaved } from "@rakazo/core/query";
 import { queryClient, rpcQuery, useSave } from "../query/query";
 import { useScreenQuery } from "../query/screen-query";
 
-type Review = { suggestionId: string; decision: "approve" | "reject"; content?: string };
+type Review = {
+  suggestionId: string;
+  decision: "approve" | "reject";
+  content?: string;
+  targetScope?: "bot" | "user";
+};
 
 /** A bot's pending team learnings and their review: settled rows leave the list at once. */
 export function useMemorySuggestions(botId: string) {

@@ -48,6 +48,7 @@ import {
 type AgentSkillRow = {
   id: string;
   spaceId: string | null;
+  botId?: string | null;
   organizationId?: string | null;
   installId?: string | null;
   allSpaces: boolean;
@@ -74,6 +75,7 @@ export function mapAgentSkill(row: AgentSkillRow, managedId?: string | null): Ag
     content: row.content,
     source,
     ...(row.installId ? { installId: row.installId } : {}),
+    ...(row.botId !== undefined ? { botId: row.botId } : {}),
     readOnly:
       isSkillReadOnly(source as SkillSource) ||
       Boolean(row.organizationId && row.organizationId !== managedId),
@@ -343,6 +345,7 @@ export function createAgentSkillsService(
         description?: string;
         body?: string;
         organization?: boolean;
+        botId?: string | null;
       },
     ): Promise<AgentSkill> {
       const resolved = resolveSkillContent(input);
@@ -370,11 +373,12 @@ export function createAgentSkillsService(
               organizationId,
               spaceId: organizationId ? null : actor.spaceId,
               userId: organizationId ? null : actor.userId,
+              botId: organizationId ? null : (input.botId ?? null),
               name: resolved.name,
               description: resolved.description,
               content: resolved.content,
               source: "user",
-              allSpaces: !organizationId,
+              allSpaces: !organizationId && !input.botId,
             },
           });
         });
@@ -442,6 +446,9 @@ export function createAgentSkillsService(
               name: resolved.name,
               description: resolved.description,
               content: resolved.content,
+              ...(input.botId !== undefined && !existing.organizationId
+                ? { botId: input.botId, ...(input.botId ? { allSpaces: false } : {}) }
+                : {}),
             },
           });
           if (result.count === 0) {

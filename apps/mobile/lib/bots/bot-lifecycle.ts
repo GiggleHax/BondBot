@@ -244,20 +244,26 @@ export async function archiveBot(botId: string): Promise<void> {
 }
 
 export function confirmClearConversation(botId: string) {
+  const clearWith = (options: { clearMemories?: boolean; clearSkills?: boolean }) =>
+    void rpc("threads/clear", { botId, clearConversation: true, ...options })
+      .then(() => notifyConversationCleared(botId))
+      .catch((error: unknown) =>
+        Alert.alert(t`Could not clear conversation`, errorText(error, t`Try again.`)),
+      );
   Alert.alert(
     t`Clear conversation?`,
-    t`This removes every message and stops current work. The bot, computer, memory, and routines are kept.`,
+    "Choose whether to clear only the chat or also wipe this bot's private memories and private skills. Space-shared knowledge is never touched.",
     [
       { text: t`Cancel`, style: "cancel" },
       {
-        text: t`Clear`,
+        text: "Clear chat only",
         style: "destructive",
-        onPress: () =>
-          void rpc("threads/clear", { botId })
-            .then(() => notifyConversationCleared(botId))
-            .catch((error: unknown) =>
-              Alert.alert(t`Could not clear conversation`, errorText(error, t`Try again.`)),
-            ),
+        onPress: () => clearWith({}),
+      },
+      {
+        text: "Clear chat, memories & skills",
+        style: "destructive",
+        onPress: () => clearWith({ clearMemories: true, clearSkills: true }),
       },
     ],
   );

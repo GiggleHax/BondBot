@@ -37,6 +37,12 @@ const MAX_SKILL_DESCRIPTION_CHARS = 2000;
 type SkillOwner = {
   spaceId: string;
   userId: string;
+  /** When set, includes private skills belonging to this bot. */
+  botId?: string;
+  /** Default true: include private skills owned by `botId`. */
+  includeOwnSkills?: boolean;
+  /** Default true: include Space/Org/Plugin/Built-in shared skills. */
+  includeSharedSkills?: boolean;
 };
 
 type AgentSkillRow = {
@@ -45,6 +51,7 @@ type AgentSkillRow = {
   description: string;
   content: string;
   source: string;
+  botId?: string | null;
   organizationId?: string | null;
 };
 
@@ -209,15 +216,28 @@ async function listVisibleSkillRecords(
   prisma: PrismaClient,
   owner: SkillOwner,
 ): Promise<Array<SkillRecord & { id: string }>> {
+  const includeOwn = owner.includeOwnSkills ?? true;
+  const includeShared = owner.includeSharedSkills ?? true;
+  if (!includeOwn && !includeShared) return [];
   const [rows, hidden] = await Promise.all([
     prisma.agentSkill.findMany({
       ...(await visibleSkillListQuery(prisma, owner)),
       // Reference files are read one at a time through skill_read, never with the catalog.
       omit: { files: true },
     }),
-    hiddenBuiltinSkillNames(prisma, owner.userId),
+    includeShared
+      ? hiddenBuiltinSkillNames(prisma, owner.userId)
+      : Promise.resolve(new Set<string>()),
   ]);
-  return mergeBuiltinSkills(builtinAgentSkillRecords(hidden), rows.map(toRecord));
+  const filteredRows = rows.filter((row) => {
+    const rowBotId = (row as { botId?: string | null }).botId ?? null;
+    if (rowBotId) {
+      return includeOwn && Boolean(owner.botId) && rowBotId === owner.botId;
+    }
+    return includeShared;
+  });
+  const builtins = includeShared ? builtinAgentSkillRecords(hidden) : [];
+  return mergeBuiltinSkills(builtins, filteredRows.map(toRecord));
 }
 
 export async function listAgentSkillRecords(prisma: PrismaClient, owner: SkillOwner) {
@@ -288,16 +308,24 @@ export async function skillReadFromTool(
   owner: SkillOwner,
   input: { name?: string; skillId?: string; file?: string },
 ): Promise<Record<string, unknown>> {
-  const [keys, hidden] = await Promise.all([
+  const includeOwn = owner.includeOwnSkills ?? true;
+  const includeShared = owner.includeSharedSkills ?? true;
+  if (!includeOwn && !includeShared) return { error: "Skill not found." };
+  const [rawKeys, hidden] = await Promise.all([
     prisma.agentSkill.findMany({
       ...(await visibleSkillListQuery(prisma, owner)),
-      select: { id: true, name: true },
+      select: { id: true, name: true, botId: true },
     }),
-    hiddenBuiltinSkillNames(prisma, owner.userId),
+    includeShared
+      ? hiddenBuiltinSkillNames(prisma, owner.userId)
+      : Promise.resolve(new Set<string>()),
   ]);
+  const keys = rawKeys.filter((row) =>
+    row.botId ? includeOwn && Boolean(owner.botId) && row.botId === owner.botId : includeShared,
+  );
   // Builtins already have a document. Stored entries have only a name and ID here.
   const catalog = mergeBuiltinSkills<SkillKey | (SkillRecord & { id: string })>(
-    builtinAgentSkillRecords(hidden),
+    includeShared ? builtinAgentSkillRecords(hidden) : [],
     keys,
   );
   const key = matchSkill(catalog, input);
@@ -346,7 +374,13 @@ export async function skillReadFromTool(
 export async function skillCreateFromTool(
   prisma: PrismaClient,
   owner: SkillOwner,
-  input: { name?: string; description?: string; body?: string; content?: string },
+  input: {
+    name?: string;
+    description?: string;
+    body?: string;
+    content?: string;
+    botId?: string | null;
+  },
 ): Promise<Record<string, unknown>> {
   let name = "";
   let description = "";
@@ -382,6 +416,7 @@ export async function skillCreateFromTool(
       data: {
         spaceId: owner.spaceId,
         userId: owner.userId,
+        botId: input.botId !== undefined ? input.botId : (owner.botId ?? null),
         name,
         description,
         content,

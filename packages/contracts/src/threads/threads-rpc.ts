@@ -236,7 +236,28 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ ok: z.literal(true) })),
-    clear: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
+    clear: oc
+      .input(
+        threadTarget.safeExtend({
+          clearConversation: z.boolean().optional(),
+          clearMemories: z.boolean().optional(),
+          clearSkills: z.boolean().optional(),
+        }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
+    deleteMessages: oc
+      .input(
+        threadTarget
+          .safeExtend({
+            messageIds: z.array(Id).min(1).max(500).optional(),
+            fromMessageId: Id.optional(),
+          })
+          .refine(
+            (input) => Boolean(input.messageIds?.length || input.fromMessageId),
+            "Provide messageIds or fromMessageId",
+          ),
+      )
+      .output(z.object({ ok: z.literal(true), deletedCount: z.number().int().nonnegative() })),
     answer: oc
       .input(
         threadTarget

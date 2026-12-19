@@ -376,17 +376,24 @@ export function ShellDialogs({
       {clearTarget ? (
         <ClearConversationDialog
           bot={clearTarget.chat}
+          isBot={clearTarget.kind === "bot"}
           onCancel={() => setClearTarget(null)}
-          onConfirm={async () => {
+          onConfirm={async (options) => {
             await rpc.threads.clear(
               clearTarget.kind === "bot"
-                ? { botId: clearTarget.chat.id }
+                ? {
+                    botId: clearTarget.chat.id,
+                    clearConversation: options.clearConversation,
+                    clearMemories: options.clearMemories,
+                    clearSkills: options.clearSkills,
+                  }
                 : { groupId: clearTarget.chat.id },
               { context: { spaceId: clearTarget.chat.spaceId } },
             );
             if (
-              (clearTarget.kind === "bot" && activeId === clearTarget.chat.id) ||
-              (clearTarget.kind === "group" && activeGroupId === clearTarget.chat.id)
+              options.clearConversation &&
+              ((clearTarget.kind === "bot" && activeId === clearTarget.chat.id) ||
+                (clearTarget.kind === "group" && activeGroupId === clearTarget.chat.id))
             ) {
               clearOpenThread();
             }

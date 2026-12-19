@@ -595,7 +595,12 @@ export class PiAgentRuntime implements AgentRuntime {
             );
         }
         agent = new Agent({
-          sessionId: conversationSessionId(request.threadId, request.botId),
+          sessionId: conversationSessionId(
+            request.threadId,
+            request.botId,
+            undefined,
+            request.contextEpoch,
+          ),
           steeringMode: "all",
           streamFn: (_m, ctx, options) =>
             uniqueToolCallIdStream(

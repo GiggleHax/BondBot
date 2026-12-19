@@ -25,6 +25,8 @@ export const AgentSkillSchema = z.object({
   source: AgentSkillSourceSchema,
   readOnly: z.boolean(),
   organization: z.boolean().optional(),
+  /** When set, this skill is private to the named bot rather than shared across the Space. */
+  botId: Id.nullable().optional(),
   installId: Id.optional(),
   /** Absent for built-in skills, which every space has. */
   availability: SpaceAvailabilitySchema.optional(),
@@ -40,6 +42,7 @@ export const AgentSkillCatalogEntrySchema = AgentSkillSchema.pick({
   source: true,
   readOnly: true,
   organization: true,
+  botId: true,
   installId: true,
   availability: true,
 });
@@ -52,6 +55,8 @@ export const CreateAgentSkillInput = z
     description: z.string().min(1).max(2000).optional(),
     body: z.string().max(100_000).optional(),
     organization: z.boolean().optional(),
+    /** When set, creates the skill private to this bot. */
+    botId: Id.nullable().optional(),
   })
   .superRefine((input, ctx) => {
     if (input.content?.trim()) return;
@@ -105,6 +110,8 @@ export const UpdateAgentSkillInput = z
     name: z.string().min(1).max(80).optional(),
     description: z.string().min(1).max(2000).optional(),
     body: z.string().max(100_000).optional(),
+    /** Toggle private (botId) vs shared (null) scope for a user skill. */
+    botId: Id.nullable().optional(),
     /** Add or replace one reference file. Keep document edits in a separate request. */
     file: AgentSkillFileInput.optional(),
   })
@@ -113,7 +120,8 @@ export const UpdateAgentSkillInput = z
       input.content !== undefined ||
       input.name !== undefined ||
       input.description !== undefined ||
-      input.body !== undefined;
+      input.body !== undefined ||
+      input.botId !== undefined;
     if (input.file && editsDocument) {
       ctx.addIssue({
         code: "custom",

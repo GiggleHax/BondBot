@@ -200,6 +200,8 @@ export interface AgentRunRequest {
   usageOperationKind?: UsageOperationKind;
   botId: string;
   threadId: string;
+  /** Bumped on selective message deletion, clear, or provider change to rotate session caches. */
+  contextEpoch?: number;
   runId: string;
   routineId?: string | null;
   sourceMessageId?: string | null;

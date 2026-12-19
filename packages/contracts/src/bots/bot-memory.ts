@@ -65,10 +65,17 @@ export function isDeletableMemoryDocument(path: string): boolean {
 /** The longest team learning a bot may suggest or a reviewer may approve. */
 export const MEMORY_SUGGESTION_MAX_LENGTH = 1_000;
 
-/** Know-how a private bot suggested from one member's chat, waiting for review. */
+const MemorySuggestionKindSchema = z.enum(["memory", "skill"]);
+const MemorySuggestionTargetScopeSchema = z.enum(["bot", "user"]);
+
+/** Know-how or skill a bot suggested, waiting for review. */
 const MemorySuggestionSchema = z.object({
   id: Id,
   botId: Id,
+  kind: MemorySuggestionKindSchema.default("memory"),
+  title: z.string().nullable().optional(),
+  description: z.string().nullable().optional(),
+  targetScope: MemorySuggestionTargetScopeSchema.default("bot"),
   content: z.string(),
   /** The actor's own suggestion, which they see until it is reviewed. */
   mine: z.boolean(),
@@ -87,5 +94,7 @@ export const ReviewMemorySuggestionInput = z.object({
   suggestionId: Id,
   decision: z.enum(["approve", "reject"]),
   /** The reviewer's edit, approved in place of what the bot wrote. */
-  content: z.string().trim().min(1).max(MEMORY_SUGGESTION_MAX_LENGTH).optional(),
+  content: z.string().trim().min(1).max(100_000).optional(),
+  /** Reviewer choice when approving: save Private to this bot ("bot") or Shared in Space ("user"). */
+  targetScope: MemorySuggestionTargetScopeSchema.optional(),
 });
