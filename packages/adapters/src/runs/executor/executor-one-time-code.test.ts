@@ -119,6 +119,7 @@ function world(printed = "") {
           },
         },
         bot: {
+          findUnique: vi.fn(async () => ({ pausedAt: null })),
           findUniqueOrThrow: async () => ({
             id: run.botId,
             name: "Assistant",

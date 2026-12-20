@@ -174,6 +174,7 @@ function fixture(runId = "run-1") {
     },
     chatGroup: { findMany: vi.fn(async () => []) },
     bot: {
+      findUnique: vi.fn(async () => ({ pausedAt: null })),
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.botId,
         name: "Assistant",

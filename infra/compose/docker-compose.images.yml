@@ -504,6 +504,7 @@ services:
   stt:
     image: ${RAKAZO_STT_IMAGE:-ghcr.io/speaches-ai/speaches:latest-cpu}
     restart: unless-stopped
+    logging: *logging
     security_opt:
       - no-new-privileges:true
     environment:
@@ -616,6 +617,7 @@ services:
     profiles: [vpn]
     image: ${RAKAZO_VPN_IMAGE:-ghcr.io/gigglehax/bondbot/vpn}:${RAKAZO_VPN_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *logging
     network_mode: host
     cap_add:
       - NET_ADMIN

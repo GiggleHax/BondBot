@@ -524,6 +524,7 @@ services:
       dockerfile: infra/vpn-manager/Dockerfile
     image: ${RAKAZO_VPN_IMAGE:-rakazo-vpn}:${RAKAZO_VPN_IMAGE_TAG:-local}
     restart: unless-stopped
+    logging: *logging
     network_mode: host
     cap_add:
       - NET_ADMIN
@@ -574,6 +575,7 @@ services:
   stt:
     image: ${RAKAZO_STT_IMAGE:-ghcr.io/speaches-ai/speaches:latest-cpu}
     restart: unless-stopped
+    logging: *logging
     security_opt:
       - no-new-privileges:true
     environment:

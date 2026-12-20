@@ -160,6 +160,7 @@ function fixture(
       bot: {
         ...empty,
         update: async () => ({}),
+        findUnique: async () => ({ pausedAt: null }),
         findUniqueOrThrow: async () => ({
           id: run.botId,
           name: "Fixture",

@@ -12,6 +12,11 @@ name: publish-server-image
 on:
   push:
     tags: ["v*"]
+  workflow_call:
+    secrets:
+      LEGACY_GHCR_TOKEN:
+        description: Writes the personal account's packages that installs made before the move pull.
+        required: false
   schedule:
     - cron: "37 3 * * *"
   pull_request:

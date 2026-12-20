@@ -84,6 +84,11 @@ services:
   stt:
     image: ${RAKAZO_STT_IMAGE:-ghcr.io/speaches-ai/speaches:latest-cpu}
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     security_opt:
       - no-new-privileges:true
     environment:
@@ -200,6 +205,11 @@ services:
       - vpn
     image: ${RAKAZO_VPN_IMAGE:-ghcr.io/gigglehax/bondbot/vpn}:${RAKAZO_VPN_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     network_mode: host
     cap_add:
       - NET_ADMIN
@@ -734,7 +744,6 @@ services:
     networks:
       - app
       - data
-      - control
     depends_on:
       postgres:
         condition: service_healthy

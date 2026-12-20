@@ -209,4 +209,8 @@ function main([command, ...args]: string[]) {
   return 2;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  // Let stdout drain. process.exit() can truncate a large JSON list on a pipe, and
+  // translate-catalogs.sh feeds that list to jq.
+  process.exitCode = main(process.argv.slice(2));
+}

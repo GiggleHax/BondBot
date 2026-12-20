@@ -23,21 +23,29 @@ vi.mock("@earendil-works/pi-agent-core", () => ({
       fakeAgentState.tools = this.tools;
     }
 
-    private listener?: (event: {
-      type: "message_update";
-      assistantMessageEvent: { type: "text_delta"; delta: string };
-    }) => Promise<void>;
+    private listeners: Array<
+      (event: {
+        type: "message_update";
+        assistantMessageEvent: { type: "text_delta"; delta: string };
+      }) => Promise<void> | void
+    > = [];
 
-    subscribe(listener: NonNullable<FakeAgent["listener"]>) {
-      this.listener = listener;
+    subscribe(
+      listener: (event: {
+        type: "message_update";
+        assistantMessageEvent: { type: "text_delta"; delta: string };
+      }) => Promise<void> | void,
+    ) {
+      this.listeners.push(listener);
     }
 
     async prompt() {
       if (fakeAgentState.narration) {
-        await this.listener?.({
-          type: "message_update",
-          assistantMessageEvent: { type: "text_delta", delta: fakeAgentState.narration },
-        });
+        const event = {
+          type: "message_update" as const,
+          assistantMessageEvent: { type: "text_delta" as const, delta: fakeAgentState.narration },
+        };
+        for (const listener of this.listeners) await listener(event);
       }
       const askUser = this.tools.find((tool) => tool.name === "ask_user");
       if (!askUser) throw new Error("ask_user tool missing");

@@ -154,6 +154,24 @@ export function pinPassword() {
     hooks: {
       before: [
         {
+          matcher: (ctx) => ctx.path === "/reset-password",
+          handler: createAuthMiddleware(async (ctx) => {
+            // The reset token is consumed by the handler, so remember the address now.
+            const token = (ctx.body as { token?: unknown } | undefined)?.token;
+            if (typeof token !== "string" || !token) return;
+            const reset = await ctx.context.internalAdapter.findVerificationValue(
+              `reset-password:${token}`,
+            );
+            const user =
+              reset && reset.expiresAt > new Date()
+                ? await ctx.context.internalAdapter.findUserById(reset.value)
+                : null;
+            if (user?.email) {
+              (ctx.context as { pinResetEmail?: string }).pinResetEmail = user.email;
+            }
+          }),
+        },
+        {
           matcher: (ctx) => NEW_PASSWORD_FIELDS.has(ctx.path ?? ""),
           handler: createAuthMiddleware(async (ctx) => {
             const password: unknown = ctx.body?.[NEW_PASSWORD_FIELDS.get(ctx.path)!];
@@ -194,14 +212,20 @@ export function pinPassword() {
       ],
       after: [
         {
-          matcher: (ctx) => VERIFY_PASSWORD_FIELDS.has(ctx.path ?? ""),
+          matcher: (ctx) =>
+            VERIFY_PASSWORD_FIELDS.has(ctx.path ?? "") || ctx.path === "/reset-password",
           handler: createAuthMiddleware(async (ctx) => {
-            // A verified PIN gives the address its guesses and backoff level back.
+            // A verified PIN or a completed password reset gives the address its guesses back.
             const succeeded =
               ctx.path === "/sign-in/email"
                 ? Boolean(ctx.context.newSession)
                 : !(ctx.context.returned instanceof APIError);
             if (!succeeded) return;
+            if (ctx.path === "/reset-password") {
+              const email = (ctx.context as { pinResetEmail?: string }).pinResetEmail;
+              if (email) await clearPinGuesses(ctx.context.internalAdapter, email);
+              return;
+            }
             const attempt = await pinAttemptForPath(ctx);
             if (!attempt) return;
             await clearPinGuesses(ctx.context.internalAdapter, attempt.email);

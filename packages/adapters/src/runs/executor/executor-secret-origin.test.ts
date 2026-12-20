@@ -74,6 +74,7 @@ async function requestSecretWith(origin: string, extra: Record<string, unknown> 
         },
       },
       bot: {
+        findUnique: vi.fn(async () => ({ pausedAt: null })),
         findUniqueOrThrow: async () => ({
           id: run.botId,
           name: "Assistant",

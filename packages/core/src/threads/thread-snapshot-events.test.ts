@@ -2930,6 +2930,22 @@ describe("thread event reduction from sparse live events", () => {
     expect(view?.messages.map((m) => m.id)).toEqual(["m1", "m3"]);
     expect(view?.cursor).toBe(4);
   });
+
+  it("clears the active run when messages are deleted", () => {
+    const initial = {
+      ...liveSnapshot([liveMessage("m1", [{ kind: "text", text: "keep" }], 1)]),
+      run: { id: "run-1", status: "running", botId: "bot-1" },
+      activeRuns: [{ id: "run-1", status: "running", botId: "bot-1" }],
+    };
+    const view = reduceThreadSnapshot(initial, {
+      type: "thread.messages_deleted",
+      seq: 4,
+      payload: { messageIds: ["m1"] },
+    });
+    expect(view?.messages).toEqual([]);
+    expect(view?.run).toBeNull();
+    expect(view?.activeRuns).toEqual([]);
+  });
 });
 
 type LiveSnapshot = Omit<LiveThreadSnapshot, "members"> & {

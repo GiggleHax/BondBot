@@ -25,7 +25,8 @@ vi.mock("better-auth/adapters/prisma", async () => {
     },
   };
 });
-vi.mock("@rakazo/db", () => ({
+vi.mock("@rakazo/db", async (original) => ({
+  ...(await original()),
   bootstrapUserSpace: vi.fn(async () => ({ spaceId: "space-1" })),
   leaveInvitedSpaces: vi.fn(async () => ({ ownedOrganizationIds: [] })),
   recordSecurityEvent: vi.fn(async () => undefined),
@@ -48,13 +49,39 @@ function fixture() {
       })),
     },
     spaceMember: { findFirst: vi.fn(async () => ({ spaceId: "space-1" })) },
+    user: {
+      findUnique: vi.fn(async () => ({ locale: null })),
+    },
+    pageApp: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    $transaction: vi.fn(async (run: ((tx: unknown) => Promise<unknown>) | Promise<unknown>[]) =>
+      Array.isArray(run) ? Promise.all(run) : run(prisma),
+    ),
+    $executeRaw: vi.fn(async () => 0),
+    account: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    session: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    passkey: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    messagingIdentity: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    messagingLinkCode: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    userDevice: { updateMany: vi.fn(async () => ({ count: 0 })) },
   };
+  const messages: { text: string }[] = [];
   const auth = createAuth(prisma as never, {
     secret: "offline-auth-secret-at-least-32-characters",
     baseURL,
     webOrigin,
     signupsEnabled: "true",
     signupAllowlist: "",
+    email: {
+      describe: () => ({
+        id: "test",
+        contractVersion: "1",
+        adapterVersion: "1",
+        capabilities: { transactional: true },
+      }),
+      send: async (message) => {
+        messages.push({ text: message.text });
+      },
+    },
   });
   const request = (path: string, body: unknown) =>
     auth.handler(
@@ -65,6 +92,8 @@ function fixture() {
       }),
     );
   return {
+    messages,
+    request,
     signUp: (password: string) => request("/sign-up/email", { email, password, name: "Ada" }),
     signIn: (password: string) => request("/sign-in/email", { email, password }),
   };
@@ -106,6 +135,25 @@ describe("PIN as the password", () => {
     const locked = await f.signIn(pin);
     expect(locked.status).toBe(429);
     expect(await locked.json()).toMatchObject({ code: "PIN_LOCKED" });
+  });
+
+  it("gives the guesses back after a password reset", async () => {
+    const f = fixture();
+    await f.signUp(pin);
+    for (let i = 0; i < PIN_GUESSES; i++) expect((await f.signIn("111222")).status).toBe(401);
+    expect((await f.signIn(pin)).status).toBe(429);
+    expect(
+      (
+        await f.request("/request-password-reset", {
+          email,
+          redirectTo: `${webOrigin}/reset`,
+        })
+      ).status,
+    ).toBe(200);
+    const token = f.messages.at(-1)!.text.match(/reset-password\/([^?\s]+)/)![1]!;
+    const nextPin = "385029";
+    expect((await f.request("/reset-password", { token, newPassword: nextPin })).status).toBe(200);
+    expect((await f.signIn(nextPin)).status).toBe(200);
   });
 
   it("gives the guesses back after a sign-in that works", async () => {

@@ -36,7 +36,7 @@ describe("computerLogPage", () => {
   it("returns a full page with the cursor of its last event when more rows exist", () => {
     const page = computerLogPage(rows, 2, { restarts: 4, failures: 1 });
     expect(page.events.map((event) => event.id)).toEqual(["e3", "e2"]);
-    expect(page.nextCursor).toBe("2026-12-15T10:02:00.000Z");
+    expect(page.nextCursor).toBe("2026-12-15T10:02:00.000Z|e2");
     expect(page.last24h).toEqual({ restarts: 4, failures: 1 });
   });
 

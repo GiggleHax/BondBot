@@ -638,7 +638,7 @@ describe("suggesting a team learning from a private chat", () => {
     content: unknown,
     options: {
       privateMemberUserId?: string | null;
-      pending?: Array<{ content: string }>;
+      pending?: Array<{ kind?: string; title?: string | null; content: string }>;
       secrets?: string[];
     } = {},
   ) => {
@@ -709,7 +709,7 @@ describe("suggesting a team learning from a private chat", () => {
 
   it("does not record the same pending learning twice", async () => {
     const { create, result } = suggest("Deploys go out on Tuesdays.", {
-      pending: [{ content: "Deploys go out on Tuesdays." }],
+      pending: [{ kind: "memory", title: null, content: "Deploys go out on Tuesdays." }],
     });
     expect(await result).toEqual({ ok: true, note: expect.stringContaining("already waiting") });
     expect(create).not.toHaveBeenCalled();

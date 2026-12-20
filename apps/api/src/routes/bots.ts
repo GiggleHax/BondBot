@@ -24,6 +24,7 @@ import {
 import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
+  appendCancelledRunEvents,
   assertCanChangeBot,
   botProfileLabelsChanged,
   cancelRunsInTransaction,
@@ -505,8 +506,9 @@ export function botsRoutes(ctx: RouterContext) {
         const bot = await repos.getBot(context.actor, input.botId);
         await assertCanChangeBot(deps.prisma, context.actor, bot);
         const now = new Date();
-        const cancelledRunIds = await deps.prisma.$transaction(async (tx) => {
+        const paused = await deps.prisma.$transaction(async (tx) => {
           let cancelled: string[] = [];
+          const notifyCursors = new Map<string, number>();
           if (input.paused) {
             const activeRuns = await tx.run.findMany({
               where: {
@@ -516,19 +518,38 @@ export function botsRoutes(ctx: RouterContext) {
                   in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"],
                 },
               },
-              select: { id: true, taskId: true, userId: true, spaceId: true },
+              select: {
+                id: true,
+                taskId: true,
+                userId: true,
+                spaceId: true,
+                botId: true,
+                threadId: true,
+              },
             });
             if (activeRuns.length > 0) {
-              cancelled = (await cancelRunsInTransaction(tx, activeRuns, now)).map((run) => run.id);
+              const cancelledRuns = await cancelRunsInTransaction(tx, activeRuns, now);
+              cancelled = cancelledRuns.map((run) => run.id);
               await expireComputerExecutionLeases(tx, { runId: { in: cancelled } });
+              for (const [threadId, seq] of await appendCancelledRunEvents(
+                tx,
+                cancelledRuns,
+                "bot_paused",
+              )) {
+                notifyCursors.set(threadId, seq);
+              }
             }
           }
           await tx.bot.update({
             where: { id: bot.id, spaceId: context.actor.spaceId },
             data: { pausedAt: input.paused ? now : null },
           });
-          return cancelled;
+          return { cancelled, notifyCursors };
         });
+        const cancelledRunIds = paused.cancelled;
+        for (const [threadId, seq] of paused.notifyCursors) {
+          await deps.events.notify(threadId, seq);
+        }
         await Promise.all(
           cancelledRunIds.map((runId) =>
             bestEffort("cancel paused bot run job", deps.jobs.cancel(runJobKey(runId))),

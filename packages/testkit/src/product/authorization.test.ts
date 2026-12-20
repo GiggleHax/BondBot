@@ -572,6 +572,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["bots/setAccess", { botId: "missing-bot", access: "space" }],
       ["bots/archive", { botId: "missing-bot" }],
       ["bots/restore", { botId: "missing-bot" }],
+      ["bots/setPaused", { botId: "missing-bot", paused: true }],
       ["bots/remove", { botId: "missing-bot" }],
       ["bots/removePreview", { botId: "missing-bot" }],
       ["bots/importCreate"],
@@ -659,6 +660,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/stopHelper", { botId: "missing-bot", messageId: "missing-message" }],
       ["threads/retry", { botId: "missing-bot", runId: "missing-run" }],
       ["threads/clear", { botId: "missing-bot" }],
+      ["threads/deleteMessages", { botId: "missing-bot", messageIds: ["missing-message"] }],
       ["threads/followUp", { botId: "missing-bot", text: "Nope" }],
       [
         "threads/answer",
@@ -733,6 +735,11 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["computerProvider/account/signIn/complete", { state: "fake-state", code: "fake-code" }],
       ["memory/list", {}],
       ["memory/budget", { botId: "missing-bot" }],
+      ["memory/create", { botId: "missing-bot", scope: "bot", path: "notes.md", content: "Nope" }],
+      [
+        "memory/setScope",
+        { documentId: "missing-memory", targetScope: "user", botId: "missing-bot" },
+      ],
       ["memory/update", { documentId: "missing-memory", content: "Nope" }],
       ["memory/exportMarkdown", {}],
       ["memory/remove"],
@@ -1203,6 +1210,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["bots/setAccess", { botId: ownerBot.id, access: "space" }],
       ["bots/archive", { botId: ownerBot.id }],
       ["bots/restore", { botId: ownerBot.id }],
+      ["bots/setPaused", { botId: ownerBot.id, paused: true }],
       ["bots/emailAddress", { botId: ownerBot.id }],
       ["bots/claimEmailAddress", { botId: ownerBot.id, name: "intruder-claim" }],
       ["threads/get", { botId: ownerBot.id }],
@@ -1218,6 +1226,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/stopHelper", { botId: ownerBot.id, messageId: "missing-message" }],
       ["threads/retry", { botId: ownerBot.id, runId: ownerRun.id }],
       ["threads/clear", { botId: ownerBot.id }],
+      ["threads/deleteMessages", { botId: ownerBot.id, messageIds: ["missing-message"] }],
       ["threads/followUp", { botId: ownerBot.id, text: "intruder follow-up" }],
       [
         "threads/answer",
@@ -1352,6 +1361,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["agentSkills/update", { skillId: ownerAgentSkill.id, description: "Stolen" }],
       ["agentSkills/remove", { skillId: ownerAgentSkill.id }],
       ["memory/update", { documentId: ownerMemory.id, content: "stolen" }],
+      ["memory/create", { botId: ownerBot.id, scope: "bot", path: "stolen.md", content: "stolen" }],
+      ["memory/setScope", { documentId: ownerMemory.id, targetScope: "user", botId: ownerBot.id }],
       ["connections/complete", { connectionId: ownerConnection.connectionId }],
     ] satisfies Array<[string, unknown]>;
     await Promise.all(

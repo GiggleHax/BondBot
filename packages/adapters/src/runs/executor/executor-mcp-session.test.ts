@@ -174,6 +174,7 @@ async function executorHarness(server: ReturnType<typeof statefulMcpServer>) {
     },
     chatGroup: { findMany: vi.fn(async () => []) },
     bot: {
+      findUnique: vi.fn(async () => ({ pausedAt: null })),
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.botId,
         name: "Assistant",

@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LIVE_COMMENTARY_MAX_PER_RUN } from "../lifecycle/user-progress.js";
 import { isLoopGuardStopText, MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS } from "../turn/tool-loop.js";
 import { fakePrisma } from "./executor.test-support.js";
 
@@ -211,7 +212,7 @@ async function runLoop(
         memoryScope: null,
         computer: { id: "computer-1", scope: "dedicated", kind: "e2b", homeKey: "home-1" },
       })),
-      findUnique: vi.fn(async () => ({ name: "Assistant" })),
+      findUnique: vi.fn(async () => ({ name: "Assistant", pausedAt: null })),
       findMany: vi.fn(async () => []),
     },
     attempt: {
@@ -500,8 +501,11 @@ describe("one tool getting the same answer through the run loop", () => {
       ],
     }));
 
-    expect(run.requests.length).toBeGreaterThanOrEqual(25);
-    expect(run.requests.length).toBeLessThanOrEqual(26);
+    // Live commentary posts the first updates, then later ones stay on the working line.
+    // The same-result guard starts over when that answer changes, and stops 25 repeats later.
+    const stopAt = LIVE_COMMENTARY_MAX_PER_RUN + 25;
+    expect(run.requests.length).toBeGreaterThanOrEqual(stopAt);
+    expect(run.requests.length).toBeLessThanOrEqual(stopAt + 1);
     expect(run.finalText).toMatch(
       /^I got stuck calling Message user with the same result 25 times in a row/,
     );

@@ -362,7 +362,11 @@ function SpaceSharedNotesPageContent({
     setDraft(activeDoc.content);
   }
 
-  const { change, busy: docBusy, actionError } = useMemoryDocumentActions({
+  const {
+    change,
+    busy: docBusy,
+    actionError,
+  } = useMemoryDocumentActions({
     list,
     getDraft: () => draft,
     getExpectedRevision: () => loadedRevision,
@@ -459,18 +463,25 @@ function SpaceSharedNotesPageContent({
       })
     : docs;
 
-  const selectableDocs = filteredDocs.filter((doc) => !isMainMemoryDocument(doc) || !isMemoryEmpty(doc));
+  const selectableDocs = filteredDocs.filter(
+    (doc) => !isMainMemoryDocument(doc) || !isMemoryEmpty(doc),
+  );
   const activeCheckedIds = new Set(
     docs
-      .filter((doc) => checkedIds.has(doc.id) && (!isMainMemoryDocument(doc) || !isMemoryEmpty(doc)))
+      .filter(
+        (doc) => checkedIds.has(doc.id) && (!isMainMemoryDocument(doc) || !isMemoryEmpty(doc)),
+      )
       .map((doc) => doc.id),
   );
   const selectedInView = selectableDocs.filter((doc) => activeCheckedIds.has(doc.id));
-  const allVisibleSelected = selectableDocs.length > 0 && selectedInView.length === selectableDocs.length;
+  const allVisibleSelected =
+    selectableDocs.length > 0 && selectedInView.length === selectableDocs.length;
   const someVisibleSelected = selectedInView.length > 0 && !allVisibleSelected;
 
   const selectedDocs = docs.filter((doc) => activeCheckedIds.has(doc.id));
-  const selectedHasMain = selectedDocs.some((doc) => isMainMemoryDocument(doc) && !isMemoryEmpty(doc));
+  const selectedHasMain = selectedDocs.some(
+    (doc) => isMainMemoryDocument(doc) && !isMemoryEmpty(doc),
+  );
   const populatedDocs = docs.filter((doc) => !isMainMemoryDocument(doc) || !isMemoryEmpty(doc));
 
   function toggleRow(id: string) {
@@ -754,7 +765,7 @@ function SpaceSharedNotesPageContent({
                         >
                           {title}
                         </span>
-                        <span className="hidden truncate font-mono text-xs text-muted-foreground/75 sm:inline">
+                        <span className="hidden truncate font-mono text-label text-muted-foreground/75 sm:inline">
                           {doc.path}
                         </span>
                       </div>
@@ -807,7 +818,7 @@ function SpaceSharedNotesPageContent({
             </SettingsGroup>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-label text-muted-foreground">
             <span>
               {selectedDocs.length > 0 ? (
                 selectedHasMain ? (

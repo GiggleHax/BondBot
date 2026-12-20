@@ -121,6 +121,7 @@ async function teamChatRun(input: {
     },
     chatGroup: { findMany: vi.fn(async () => []) },
     bot: {
+      findUnique: vi.fn(async () => ({ pausedAt: null })),
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.botId,
         userId: run.userId,
