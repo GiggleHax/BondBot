@@ -63,6 +63,17 @@ export function isBotVpnBroken(status: BotVpnStatus | undefined): boolean {
   );
 }
 
+/** True when a bot uses or locks a VPN profile, rather than running direct without VPN. */
+export function hasBotVpn(status: BotVpnStatus | undefined): boolean {
+  return Boolean(
+    status &&
+      (status.vpnProfile ||
+        status.vpnLocked ||
+        status.state === "vpn" ||
+        status.state === "starting"),
+  );
+}
+
 /**
  * Tracks live per-computer VPN state, exit IPs, and fallback switch prompts.
  * Updates reactively from server `"vpn"` Space signals and on tab focus/reconnect (no 15s polling).

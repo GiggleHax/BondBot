@@ -26,7 +26,7 @@ vi.mock("../../lib/vpn-sounds", () => ({
 }));
 
 import { vpnChanges } from "../../lib/query/space-changes";
-import { useComputerVpn } from "./use-computer-vpn";
+import { hasBotVpn, useComputerVpn } from "./use-computer-vpn";
 
 function overviewWith(state: "vpn" | "blocked" | "fallback"): ComputerVpnOverview {
   return {
@@ -338,5 +338,59 @@ describe("useComputerVpn opsec suppression", () => {
 
     expect(controller.current?.opsec).toEqual([]);
     expect(mocks.toastWarning).not.toHaveBeenCalled();
+  });
+});
+
+describe("hasBotVpn", () => {
+  it("returns false for direct/non-VPN bots and true when VPN is configured or locked", () => {
+    expect(hasBotVpn(undefined)).toBe(false);
+    expect(
+      hasBotVpn({
+        botId: "bot-direct",
+        computerId: "comp-1",
+        computerMode: "dedicated",
+        vpnProfile: null,
+        vpnLocked: false,
+        state: "direct",
+        exitIp: "198.51.100.1",
+        exitCountry: "US",
+      }),
+    ).toBe(false);
+    expect(
+      hasBotVpn({
+        botId: "bot-asleep-direct",
+        computerId: "comp-1",
+        computerMode: "dedicated",
+        vpnProfile: null,
+        vpnLocked: false,
+        state: "stopped",
+        exitIp: null,
+        exitCountry: null,
+      }),
+    ).toBe(false);
+    expect(
+      hasBotVpn({
+        botId: "bot-vpn",
+        computerId: "comp-2",
+        computerMode: "dedicated",
+        vpnProfile: "wg-th-1",
+        vpnLocked: false,
+        state: "vpn",
+        exitIp: "203.0.113.10",
+        exitCountry: "TH",
+      }),
+    ).toBe(true);
+    expect(
+      hasBotVpn({
+        botId: "bot-locked",
+        computerId: "comp-3",
+        computerMode: "dedicated",
+        vpnProfile: null,
+        vpnLocked: true,
+        state: "blocked",
+        exitIp: null,
+        exitCountry: null,
+      }),
+    ).toBe(true);
   });
 });

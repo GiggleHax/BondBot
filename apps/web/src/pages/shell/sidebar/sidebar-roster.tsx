@@ -60,7 +60,7 @@ import { useRedrawAtMidnight } from "../chat/use-redraw-at-midnight";
 import type { DirectFileTarget } from "../composer/use-composer-actions";
 import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
 import type { ComputerVpnController } from "../use-computer-vpn";
-import { isBotVpnBroken } from "../use-computer-vpn";
+import { hasBotVpn, isBotVpnBroken } from "../use-computer-vpn";
 import type { sidebarGroupsForSpaces } from "./space-sidebar";
 import { StopAllButton } from "./stop-all-button";
 import { PreviewLine, UnreadBadge } from "./unread-badge";
@@ -406,7 +406,7 @@ export function SidebarRoster({
                     ? vpn.overview.bots[item.chat.id]
                     : undefined;
                 const vpnBroken = isBotVpnBroken(botVpn);
-                const hasVpn = Boolean(botVpn);
+                const hasVpn = hasBotVpn(botVpn);
                 const compactStatusLabel =
                   (compact || mini || tiles) && item.kind === "bot"
                     ? rowError
@@ -628,8 +628,8 @@ export function SidebarRoster({
                         : mini
                           ? "mx-auto size-12 justify-center rounded-xl"
                           : compact
-                            ? `w-full min-h-11 gap-2 rounded-xl py-1.5 ps-2.5 ${hasVpn ? "pe-9" : "pe-2.5"}`
-                            : `w-full gap-3 rounded-xl py-[10px] ps-2.5 max-md:py-3 ${hasVpn ? "pe-10" : "pe-2.5"}`
+                            ? `w-full min-h-11 gap-2 rounded-xl py-1.5 ps-2.5 ${hasVpn ? "pe-11" : "pe-2.5"}`
+                            : `w-full gap-3 rounded-xl py-[10px] ps-2.5 max-md:py-3 ${hasVpn ? "pe-11" : "pe-2.5"}`
                     } text-start ${
                       bulkSelected
                         ? "bg-primary/15 ring-1 ring-inset ring-primary/70"
@@ -942,7 +942,7 @@ export function SidebarRoster({
                             paused: !paused,
                           });
                         }}
-                        className="absolute end-2 top-1.5 z-10 grid size-6 place-items-center rounded-md bg-sidebar-accent/90 text-muted-foreground opacity-0 shadow-xs transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100 max-md:hidden"
+                        className={`absolute ${hasVpn ? "end-11" : "end-2"} top-1.5 z-10 grid size-6 place-items-center rounded-md border border-border/60 bg-sidebar-accent text-muted-foreground opacity-0 shadow-xs transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100 max-md:hidden`}
                       >
                         {paused ? <Play size={12} className="text-success" /> : <Pause size={12} />}
                       </button>

@@ -31,6 +31,7 @@ import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control
 import { InviteDialog } from "../organization-dialogs";
 import { ShowSidebarButton } from "../sidebar/show-sidebar-button";
 import type { ComputerVpnController } from "../use-computer-vpn";
+import { hasBotVpn } from "../use-computer-vpn";
 import { MessagePinsMenu } from "./message-pins";
 import { ContextRing, SessionUsagePopover } from "./session-usage-control";
 
@@ -111,7 +112,10 @@ export function ChatHeader({
         <MessagePinsMenu />
       </div>
       <div className="flex max-w-full min-w-0 items-center justify-self-center gap-1.5">
-        {!inGroup && active && vpn?.overview?.supported && vpn.overview.bots[active.id] ? (
+        {!inGroup &&
+        active &&
+        vpn?.overview?.supported &&
+        hasBotVpn(vpn.overview.bots[active.id]) ? (
           <ComputerVpnPopover
             botId={active.id}
             botName={active.name}
