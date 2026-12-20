@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useSpaceQueries } from "../../../lib/query/query";
 
 const GIB = 1024 ** 3;
+const LED_SEGMENTS = 5;
 const METER_SEGMENTS = 10;
 
 export interface UsageReading {
@@ -26,16 +27,26 @@ function segmentFill(share: number): string {
   return share >= 0.6 ? "bg-warning" : "bg-success";
 }
 
-function SegmentedBar({ share }: { share: number }) {
-  const clamped = Math.max(0, Math.min(1, share));
-  const filled = clamped > 0 ? Math.max(1, Math.round(clamped * METER_SEGMENTS)) : 0;
+function SegmentedBar({
+  share,
+  segments = METER_SEGMENTS,
+  compact = false,
+}: {
+  share: number | null;
+  segments?: number;
+  compact?: boolean;
+}) {
+  const clamped = share === null ? 0 : Math.max(0, Math.min(1, share));
+  const filled = clamped > 0 ? Math.max(1, Math.round(clamped * segments)) : 0;
   const tone = segmentFill(clamped);
+  const emptyClass = compact ? "bg-foreground/12" : "bg-background/25";
+  const barClass = compact ? "h-2 w-[3px]" : "h-2.5 w-1";
   return (
     <span className="inline-flex items-center gap-0.5" aria-hidden="true">
-      {Array.from({ length: METER_SEGMENTS }, (_, idx) => (
+      {Array.from({ length: segments }, (_, idx) => (
         <span
           key={idx}
-          className={`h-2.5 w-1 rounded-[1px] ${idx < filled ? tone : "bg-background/25"}`}
+          className={`${barClass} rounded-[1px] ${idx < filled ? tone : emptyClass}`}
         />
       ))}
     </span>
@@ -78,24 +89,9 @@ export function usageReadings(
   return readings;
 }
 
-/** Blue for RAM, emerald for CPU, emerald→amber→red for SPACE (or high pressure). */
-function barColor(label: string, share: number | null): string {
-  if (share !== null && share >= 0.85) return "bg-destructive";
-  if (share !== null && share >= 0.6) return "bg-warning";
-  if (label === "RAM") return "bg-status-working";
-  return "bg-success";
-}
-
-function labelColor(label: string, share: number | null): string {
-  if (share !== null && share >= 0.85) return "text-destructive";
-  if (share !== null && share >= 0.6) return "text-warning";
-  if (label === "RAM") return "text-status-working";
-  return "text-success";
-}
-
 /**
- * Full-width colored RAM, CPU, and storage space telemetry strip shown below the bot header,
- * with crisp colored bars and a segmented meter breakdown on hover.
+ * Compact inline segmented-LED RAM, CPU, and storage chips shown directly below the bot's name,
+ * color-coded green / yellow / red with a detailed breakdown on hover.
  */
 export function BotUsageLine({
   botId,
@@ -127,8 +123,6 @@ export function BotUsageLine({
   const ramShare = liveStats ? liveStats.memoryBytes / liveStats.memoryLimitBytes : 0;
   const cpuShare = liveStats ? liveStats.cpuPercent / 100 : 0;
   const spaceShare = storage?.usedPercent != null ? storage.usedPercent / 100 : 0;
-  const spaceLow = storage?.usedPercent != null && storage.usedPercent >= 60;
-  const spaceCritical = storage?.usedPercent != null && storage.usedPercent >= 85;
 
   const summaryParts: string[] = [];
   if (liveStats) {
@@ -148,73 +142,52 @@ export function BotUsageLine({
         render={
           <div
             data-testid="bot-usage"
-            aria-label={`This bot's computer. ${summaryParts.join(", ")}.`}
-            className={`w-full rounded-xl border px-3 py-2.5 text-label tabular-nums outline-none ${
-              spaceCritical
-                ? "border-destructive/40 bg-destructive/10"
-                : spaceLow
-                  ? "border-warning/45 bg-warning/10"
-                  : "border-border bg-muted/50"
-            }`}
+            title={`This bot's computer. ${summaryParts.join(", ")}.`}
+            className="inline-flex max-w-full flex-wrap items-center gap-1.5 text-label tabular-nums outline-none"
           />
         }
       >
-        <div
-          className={`grid gap-2.5 ${
-            readings.length === 3
-              ? "grid-cols-3"
-              : readings.length === 2
-                ? "grid-cols-2"
-                : "grid-cols-1"
-          }`}
-        >
-          {readings.map((reading) => {
-            const barShare = reading.share === null ? 0 : Math.max(0, Math.min(1, reading.share));
-            const barPercent = barShare > 0 ? Math.max(4, Math.round(barShare * 100)) : 0;
-            const labelTone = labelColor(reading.label, reading.share);
-            const fillTone = barColor(reading.label, reading.share);
+        {readings.map((reading) => {
+          const isSpace = reading.label === "SPACE";
+          const clickableSpace = isSpace && Boolean(onExpandDisk);
+          const chipTone =
+            reading.share !== null && reading.share >= 0.85
+              ? "border-destructive/40 bg-destructive/10"
+              : reading.share !== null && reading.share >= 0.6
+                ? "border-warning/45 bg-warning/10"
+                : "border-border/60 bg-muted/50";
+          const content = (
+            <>
+              <span className="font-semibold text-muted-foreground">{reading.label}</span>
+              <SegmentedBar share={reading.share} segments={LED_SEGMENTS} compact />
+              <span className={`font-semibold ${reading.tone}`}>{reading.value}</span>
+            </>
+          );
+          if (clickableSpace) {
             return (
-              <div key={reading.label} className="min-w-0">
-                <div className="mb-1 flex items-baseline justify-between gap-1 leading-tight">
-                  <span className={`font-semibold ${labelTone}`}>{reading.label}</span>
-                  <span className="truncate font-semibold text-foreground">{reading.value}</span>
-                </div>
-                <div
-                  aria-hidden="true"
-                  className="h-1 w-full overflow-hidden rounded-full bg-foreground/12"
-                >
-                  <div
-                    className={`h-full rounded-full transition-[width] duration-200 ${fillTone}`}
-                    style={{ width: `${barPercent}%` }}
-                  />
-                </div>
-              </div>
+              <button
+                key={reading.label}
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onExpandDisk?.();
+                }}
+                aria-label="Adjust computer storage"
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 transition-colors hover:bg-accent ${chipTone}`}
+              >
+                {content}
+              </button>
             );
-          })}
-        </div>
-        {spaceLow && storage && onExpandDisk ? (
-          <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/60 pt-2">
-            <span className={`text-caption ${spaceCritical ? "text-destructive" : "text-warning"}`}>
-              {storage.usedBytes !== null
-                ? `${formatStorageBytes(Math.max(0, storage.limitBytes - storage.usedBytes))} free of ${formatStorageBytes(storage.limitBytes)}`
-                : `${formatStorageBytes(storage.limitBytes)} allowance`}
-            </span>
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onExpandDisk();
-              }}
-              className={`rounded-md border px-2 py-0.5 text-caption font-medium transition-colors hover:bg-accent ${
-                spaceCritical
-                  ? "border-destructive/45 text-destructive"
-                  : "border-warning/45 text-warning"
-              }`}
+          }
+          return (
+            <span
+              key={reading.label}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 ${chipTone}`}
             >
-              Adjust space
-            </button>
-          </div>
-        ) : null}
+              {content}
+            </span>
+          );
+        })}
       </TooltipTrigger>
       <TooltipContent side="bottom" className="flex-col items-stretch gap-1.5 px-3 py-2">
         {liveStats ? (

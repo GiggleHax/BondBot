@@ -10,7 +10,6 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { CountryFlag } from "../CountryFlag";
 import { Notice } from "../Notice";
 import { SettingsGroup } from "../settings/SettingsRows";
-import { OpsecWarningList } from "./OpsecWarningNotice";
 import { useVpnTest } from "./use-vpn-test";
 import { useVpnSetupAction, VpnSetupGuide } from "./VpnSetupGuide";
 import { VpnTestReadout } from "./VpnTestReadout";
@@ -130,17 +129,6 @@ export function VpnSettingsPanel({
             ) : null}
           </span>
         </Notice>
-      ) : null}
-      {vpn.opsec?.length ? (
-        <OpsecWarningList
-          warnings={vpn.opsec}
-          onDismiss={vpn.dismissOpsecWarning}
-          onDismissAll={vpn.dismissAllOpsecWarnings}
-          minForDismissAll={1}
-          showCountLabel
-          testId="vpn-opsec-warnings"
-          dismissAllTestId="vpn-dismiss-all-warnings"
-        />
       ) : null}
       <SettingsGroup
         title={profiles.length ? `WireGuard files (${profiles.length})` : "WireGuard files"}

@@ -196,15 +196,17 @@ export function SessionUsagePopover({
   const count = (value: number) => countFmt.format(value);
 
   const tokensText = `${formatCompactTokens(data.totalTokens)}${data.tokensPartial ? "+" : ""}`;
-  // Nothing was billed per call, so a price would only mislead.
+  // Plan/subscription sessions do not cost per-call money; hide the usage/cost pill unless
+  // paid API usage actually occurred.
   const allIncluded = data.includedCalls > 0 && data.includedCalls === data.modelCalls;
+  if (allIncluded || (data.includedCalls > 0 && !(data.costUsd != null && data.costUsd > 0))) {
+    return null;
+  }
   const includedCostText = formatSessionCost(data.includedCostUsd, { locale });
   const sessionCost = (compact: boolean) =>
-    allIncluded
-      ? t`In plan`
-      : data.costUsd == null
-        ? null
-        : `${data.costEstimated ? "~" : ""}${formatSessionCost(data.costUsd, { compact, locale })}${data.unpricedCalls > 0 ? "+" : ""}`;
+    data.costUsd == null
+      ? null
+      : `${data.costEstimated ? "~" : ""}${formatSessionCost(data.costUsd, { compact, locale })}${data.unpricedCalls > 0 ? "+" : ""}`;
   const costText = sessionCost(true);
   const fullCostText = sessionCost(false) ?? "—";
 

@@ -12,7 +12,6 @@ import type {
 import { BOT_NAME_MAX_LENGTH, isBuiltinToolName, resolveBotAvatarSet } from "@rakazo/contracts";
 import { botModelKey, botModelState, composerDraftKey } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
-import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
   Button,
   DropdownMenu,
@@ -587,10 +586,6 @@ export function BotSettings({
   };
   const routineCount = routines?.routines.length ?? 0;
   const botVpn = vpn?.overview?.supported ? vpn.overview.bots[bot.id] : undefined;
-  const activeThinking = (thinkingLevel || defaultThinkingLevel) as ThinkingLevel | undefined;
-  const activeThinkingLabel = activeThinking ? thinkingLevelLabel(activeThinking) : null;
-  const selectedModelChoice = modelChoices.find((choice) => choice.key === shownKey);
-  const selectedModelLabel = selectedModelChoice?.label ?? selectedModel?.modelId ?? null;
   const activeVpnProfile = botVpn?.vpnProfile
     ? vpn?.overview?.profiles.find((entry) => entry.id === botVpn.vpnProfile)
     : undefined;
@@ -660,7 +655,7 @@ export function BotSettings({
           {headerButtons}
         </PanelHeader>
         <div data-testid="bot-profile-header" className="pb-3">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-start gap-2.5">
             <div className="shrink-0">
               <AvatarStudioPopover
                 value={color}
@@ -681,25 +676,28 @@ export function BotSettings({
                 }}
               />
             </div>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-              {canEdit ? (
-                <InlineProfileField
-                  label={t`Name`}
-                  editLabel={t`Edit name`}
-                  value={name}
-                  maxLength={BOT_NAME_MAX_LENGTH}
-                  className="text-heading3 font-semibold"
-                  onCommit={(value) => {
-                    if (!value.trim()) return;
-                    setName(value.trim());
-                    void enqueueSave({ name: value });
-                  }}
-                />
-              ) : (
-                <span className="min-w-0 max-w-full break-words text-heading3 font-semibold">
-                  {name}
-                </span>
-              )}
+            <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                {canEdit ? (
+                  <InlineProfileField
+                    label={t`Name`}
+                    editLabel={t`Edit name`}
+                    value={name}
+                    maxLength={BOT_NAME_MAX_LENGTH}
+                    className="text-heading3 font-semibold"
+                    onCommit={(value) => {
+                      if (!value.trim()) return;
+                      setName(value.trim());
+                      void enqueueSave({ name: value });
+                    }}
+                  />
+                ) : (
+                  <span className="min-w-0 max-w-full break-words text-heading3 font-semibold">
+                    {name}
+                  </span>
+                )}
+              </div>
+              {usage ? <div className="mt-1.5">{usage}</div> : null}
             </div>
           </div>
           {email && (email.address || claimingEmail) ? (
@@ -711,7 +709,6 @@ export function BotSettings({
               />
             </div>
           ) : null}
-          {usage ? <div className="mt-3">{usage}</div> : null}
         </div>
         <div className="space-y-4">
           {vpn &&
@@ -745,17 +742,11 @@ export function BotSettings({
               />
             </PanelSection>
           ) : null}
-          {selectedModel || computerStatus || activeVpnProfile ? (
+          {computerStatus || activeVpnProfile ? (
             <BotStatTiles
-              selectedModelLabel={selectedModelLabel}
-              activeThinkingLabel={activeThinkingLabel}
               computerMode={computerMode}
               computerStatus={computerStatus}
               activeVpnProfile={activeVpnProfile}
-              onModelClick={() => {
-                modelFocusPending.current = true;
-                setSettingsOpen(true);
-              }}
               onExpandDisk={onExpandDisk}
               hideStorage={Boolean(usage && computerStatus?.storage)}
               hideTunnel={Boolean(vpn && botVpn)}

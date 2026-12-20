@@ -369,7 +369,6 @@ export function ComposerActions({
   running,
   showTalk,
   talkUnavailableHint,
-  voiceCall,
   talkDisabled,
   sendDisabled,
   sending,
@@ -405,7 +404,6 @@ export function ComposerActions({
         "--chat-user-foreground": sendColors.foreground,
       } as CSSProperties)
     : undefined;
-  const callLabel = voiceCall?.active ? t`Open call` : t`Start voice chat`;
   const sendClassName = `shrink-0 rounded-full transition-transform active:scale-95 disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100 ${sendColors ? "bg-chat-user text-chat-user-foreground hover:bg-chat-user/90" : ""}`;
   const voice = showTalk === "voice" && !talkDisabled && !talk.recording;
   const talkControl =
@@ -449,24 +447,7 @@ export function ComposerActions({
       ) : (
         <>
           {talkControl}
-          {voiceCall ? (
-            <IconTooltip label={callLabel}>
-              <Button
-                size="icon"
-                aria-label={callLabel}
-                data-testid="call-button"
-                data-voice-ready={voiceCall.ready ? "" : undefined}
-                disabled={sending || Boolean(talk.recording) || talk.transcribing}
-                onClick={voiceCall.open}
-                style={sendStyle}
-                className={sendClassName}
-              >
-                <AudioLines className="size-[18px]" strokeWidth={2.4} />
-              </Button>
-            </IconTooltip>
-          ) : (
-            sendButton
-          )}
+          {sendButton}
           {running ? (
             <Button
               variant="outline"
