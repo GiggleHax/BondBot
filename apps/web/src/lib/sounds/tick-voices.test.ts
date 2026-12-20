@@ -21,7 +21,7 @@ describe("tick voices", () => {
 
   it("records every voice as whole takes of the length it names", () => {
     const recorded = VOICES.filter((voice) => "url" in voice);
-    expect(recorded).toHaveLength(5);
+    expect(recorded).toHaveLength(8);
     for (const voice of recorded) {
       const file = readFileSync(new URL(`./assets/${voice.id}.wav`, import.meta.url));
       const rate = file.readUInt32LE(24);

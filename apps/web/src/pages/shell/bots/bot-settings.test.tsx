@@ -578,17 +578,17 @@ it("shows per-bot assigned sounds and persists custom per-bot sound overrides", 
   const thinkingPicker = container.querySelector<HTMLButtonElement>(
     '[data-testid="bot-sound-thinking"]',
   )!;
-  expect(thinkingPicker.textContent).toContain("Auto (Tritone)");
+  expect(thinkingPicker.textContent).toContain("Auto (Machine murmur)");
 
-  await submitToolName(thinkingPicker, "Cluster");
-  expect(thinkingPicker.textContent).toContain("Cluster");
-  expect(botSoundOverridesPreference.get()[bot.id]?.thinking).toBe("cluster");
-  expect(localStorage.getItem("bondbot.botSoundOverrides")).toContain("cluster");
+  await submitToolName(thinkingPicker, "Pin drop");
+  expect(thinkingPicker.textContent).toContain("Pin drop");
+  expect(botSoundOverridesPreference.get()[bot.id]?.thinking).toBe("pin-drop");
+  expect(localStorage.getItem("bondbot.botSoundOverrides")).toContain("pin-drop");
 
   const reset = container.querySelector<HTMLButtonElement>('[data-testid="bot-sounds-reset"]')!;
   await act(async () => reset.click());
   await act(flush);
-  expect(thinkingPicker.textContent).toContain("Auto (Tritone)");
+  expect(thinkingPicker.textContent).toContain("Auto (Machine murmur)");
   expect(botSoundOverridesPreference.get()[bot.id]).toBeUndefined();
 });
 

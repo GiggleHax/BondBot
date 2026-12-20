@@ -4,7 +4,6 @@ export const SOUND_STYLES = [
   { id: "retro", name: "Retro computer" },
   { id: "all", name: "All of them" },
   { id: "retroquake", name: "RetroQuake" },
-  { id: "earlier", name: "Earlier sounds" },
 ] as const;
 
 export type SoundStyle = (typeof SOUND_STYLES)[number]["id"];
@@ -17,5 +16,5 @@ export type StyledSounds<T> = Record<Exclude<SoundStyle, "all">, readonly T[]>;
 export function soundsIn<T>(sounds: StyledSounds<T>, style: SoundStyle): readonly T[] {
   if (style !== "all") return sounds[style];
   // Styles share some sounds, and each plays once in the mix.
-  return [...new Set([...sounds.retro, ...sounds.retroquake, ...sounds.earlier])];
+  return [...new Set([...sounds.retro, ...sounds.retroquake])];
 }

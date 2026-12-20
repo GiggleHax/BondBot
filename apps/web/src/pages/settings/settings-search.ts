@@ -126,7 +126,7 @@ export function useSettingsSearch(
         add("Theme animation", "motion", "pixel", "backdrop", "corrupted", "void", "abyss");
         add("Live work updates", "stream", "progress bubbles", "steps");
         add("Play sounds while bots work", "notification sounds", "alert", "audio", "preview");
-        add("Sound style", "retro computer", "retroquake", "quake", "earlier", "sound set");
+        add("Sound style", "retro computer", "retroquake", "quake", "sound set");
         add("You typing", "key press", "keyboard", "keystroke", "sound", "preview");
         add("Message sent", "sound", "audio", "preview");
         add("Bot thinking", "sound", "preview");

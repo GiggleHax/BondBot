@@ -157,13 +157,13 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     section: "bondbot",
     label: "Sound style",
     group: "Sounds",
-    words: "retro computer retroquake quake earlier all choose pick change sound set",
+    words: "retro computer retroquake quake all choose pick change sound set",
   },
   {
     section: "bondbot",
     label: "You typing",
     group: "Sounds",
-    words: "key press keyboard keystroke pulsar sound",
+    words: "key press keyboard keystroke bit key pulsar sound",
   },
   {
     section: "bondbot",
@@ -175,15 +175,14 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     section: "bondbot",
     label: "Bot thinking",
     group: "Sounds",
-    words:
-      "tape data radar blip numbers station tritone cluster dead channel pin drop velvet murmur counting sound preview",
+    words: "machine murmur pin drop tape data sound preview",
   },
   {
     section: "bondbot",
     label: "Bot typing",
     group: "Sounds",
     words:
-      "pc speaker adventure text data drip soft blip soft radar deep soft pulsar whistler sound preview",
+      "robot murmur soft blip deep soft low chatter square text signal text super nailgun sound preview",
   },
   {
     section: "bondbot",

@@ -3,6 +3,12 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.42.0 / 1.44.0 (2026-12-20)  New Retro Computer Sounds
+
+- **Voted Retro computer sounds**: the round 12 winners replace the old set. Defaults are **Bit key** (your keys), **Data burst** (sent), **Machine murmur** (thinking), **Signal blip** (working), **Robot murmur** (typing), **Robot hello** (needs you) and **Dim arp down** (error). Sounds that were not voted keep are removed; RetroQuake is unchanged.
+- **Existing bots re-dealt once** so they pick up the new defaults; sounds chosen by hand for a bot are kept. **Needs you: same as Error** now follows the chosen error sound.
+- **Also included**: the Option 2 bot panel cleanup (compact LED telemetry, redacted IP, hidden plan cost, voice chat and VPN warnings removed).
+
 ## v0.41.0 / 1.43.0 (2026-12-19)  Bot Context Control, Pause/Standby, Isolation Modes & Selective Message Deletion
 
 - **Bot Pause / Full Standby**: pause any bot individually (or in bulk) from the sidebar hover control, sidebar context menu, or Bot Settings. Pausing cancels in-flight runs and expires computer leases, blocks user sends, routines, webhooks, email, and peer triggers, dims the sidebar row with a `Paused` preview, and shows a Resume banner above the composer while letting you prune history or switch models safely.
