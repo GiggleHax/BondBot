@@ -19,7 +19,6 @@ import type { SettingsSection } from "../shell-overlay-url";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { Composer } from "./composer";
 import { ComposerModelPicker } from "./composer-model-picker";
-import { TurboBar } from "./turbo-bar";
 import type { useComposerActions } from "./use-composer-actions";
 
 type ComposerProps = ComponentProps<typeof Composer>;
@@ -156,7 +155,6 @@ export function ChatComposerArea({
           <BotVpnAlertBar botId={active.id} botName={active.name} vpn={vpn} />
         </div>
       ) : null}
-      {point ? null : <TurboBar />}
       <Composer
         key={draftKey}
         draftKey={point ? "" : draftKey}
