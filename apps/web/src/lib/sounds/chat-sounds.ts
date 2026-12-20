@@ -10,13 +10,9 @@ import type { ChatSoundKind } from "../preferences/chat-sound-mutes-pref";
 import { mutedChatSoundsPreference } from "../preferences/chat-sound-mutes-pref";
 import { activeSoundIds } from "../preferences/chat-sound-selections-pref";
 import { soundStylePreference } from "../preferences/sound-style-pref";
-import attentionUrl from "./assets/attention.m4a";
-import dungeonMessageUrl from "./assets/dungeon-message.m4a";
-import errorUrl from "./assets/error.m4a";
-import type { AttentionSoundId } from "./attention-sounds";
 import type { ChatSoundCue, StreamedChars } from "./chat-sound-events";
 import { chatSoundFor } from "./chat-sound-events";
-import { FIRST_CONTACT, renderRadioSound } from "./radio-sounds";
+import { renderRadioSound } from "./radio-sounds";
 import type { CueSource } from "./sound-catalog";
 import { CUE_OPTIONS, VOICE_BY_KIND } from "./sound-catalog";
 import { soundsIn } from "./sound-styles";
@@ -24,13 +20,6 @@ import type { TickPace, TickState } from "./tick-plan";
 import { idleTicks, nextVariant, planTicks, THINKING_PACE, TYPING_PACE } from "./tick-plan";
 import type { RecordedVoice, TickVoice } from "./tick-voices";
 import { renderVoice } from "./tick-voices";
-
-const ATTENTION_SOURCES: Record<Exclude<AttentionSoundId, "style">, CueSource> = {
-  "dungeon-message": dungeonMessageUrl,
-  "first-contact": { sound: FIRST_CONTACT, pitch: 330, level: 0.083 },
-  error: errorUrl,
-  chime: attentionUrl,
-};
 
 const CUE_KINDS: Record<ChatSoundCue, BotSoundKind> = {
   sent: "sent",
@@ -180,9 +169,11 @@ class ChatSounds {
     const baseTime = ctx.currentTime + 0.015;
     // Audition level is clearly audible on laptop/phone speakers without clipping.
     const gain = Math.min(0.45, 0.12 * voice.level);
+    // Your keys sound the same on every press, so their audition does too.
+    const steady = kind === "keys";
     for (let i = 0; i < count; i += 1) {
-      const takes = i % 2 === 1 ? bank.tocks : bank.ticks;
-      const take = takes[(i * 3) % takes.length];
+      const takes = i % 2 === 1 && !steady ? bank.tocks : bank.ticks;
+      const take = steady ? takes[0] : takes[(i * 3) % takes.length];
       if (!take) continue;
       const source = this.start(ctx, take.buffer, baseTime + i * step, gain, take.speed);
       if (source) this.previewSources.push(source);
@@ -260,19 +251,17 @@ class ChatSounds {
   }
 
   /** A sound for one edit the person makes in the message box. */
-  keystroke({ inputType, data }: Pick<InputEvent, "inputType" | "data">) {
+  keystroke({ inputType }: Pick<InputEvent, "inputType" | "data">) {
     if (!KEYED_EDIT.test(inputType)) return;
     const ctx = this.running();
     if (!ctx || muted("keys")) return;
     const now = ctx.currentTime;
     if (now - this.lastKey < MIN_KEY_GAP) return;
-    const voices = voicesFor("keys");
-    if (voices.length === 0) return;
-    const pick = nextVariant(voices.length, this.lastVariant.get("keys") ?? -1);
-    this.lastVariant.set("keys", pick);
-    const voice = voices[pick]!;
+    // Every key plays the same take of one sound: no tick and tock, no shuffling, no drift.
+    const voice = voicesFor("keys")[0];
+    if (!voice) return;
     this.lastKey = now;
-    this.tick(ctx, voice, data === null || data === " ", now);
+    this.tick(ctx, voice, false, now, true);
   }
 
   private streamed(botId: string, kind: keyof StreamedChars, chars: number) {
@@ -296,14 +285,15 @@ class ChatSounds {
     }
   }
 
-  private tick(ctx: AudioContext, voice: TickVoice, tock: boolean, at: number) {
+  /** `steady` plays the voice's first take at one level and speed, identical every time. */
+  private tick(ctx: AudioContext, voice: TickVoice, tock: boolean, at: number, steady = false) {
     const bank = this.tickBank(ctx, voice);
     if (!bank) return;
     const takes = tock ? bank.tocks : bank.ticks;
-    const take = takes[Math.floor(Math.random() * takes.length)];
+    const take = steady ? takes[0] : takes[Math.floor(Math.random() * takes.length)];
     if (!take) return;
-    const drift = "url" in voice ? 1 + (Math.random() * 2 - 1) * DRIFT : 1;
-    const level = TICK_PEAK * voice.level * (0.6 + Math.random() * 0.4);
+    const drift = "url" in voice && !steady ? 1 + (Math.random() * 2 - 1) * DRIFT : 1;
+    const level = TICK_PEAK * voice.level * (steady ? 0.8 : 0.6 + Math.random() * 0.4);
     this.start(ctx, take.buffer, at, level, take.speed * drift);
   }
 
@@ -396,9 +386,8 @@ class ChatSounds {
     if (override) {
       return CUE_OPTIONS[cue].find((option) => option.id === override)?.sources ?? [];
     }
-    const attention = attentionSoundPreference.get();
-    if (cue === "attention" && attention !== "style") {
-      return [ATTENTION_SOURCES[attention]];
+    if (cue === "attention" && attentionSoundPreference.get() === "error") {
+      return this.cueSourcesForBot("error", scopeId);
     }
     const assignedId = resolveBotSoundId(scopeId, kind, activeSoundIds(kind));
     if (!assignedId) return [];
@@ -406,9 +395,8 @@ class ChatSounds {
   }
 
   private cueSources(cue: ChatSoundCue, fallbackForPreview: boolean): readonly CueSource[] {
-    const attention = attentionSoundPreference.get();
-    if (cue === "attention" && attention !== "style") {
-      return [ATTENTION_SOURCES[attention]];
+    if (cue === "attention" && attentionSoundPreference.get() === "error") {
+      return this.cueSources("error", fallbackForPreview);
     }
     const active = new Set(activeSoundIds(CUE_KINDS[cue]));
     const selected = CUE_OPTIONS[cue]

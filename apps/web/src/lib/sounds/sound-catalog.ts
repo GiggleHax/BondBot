@@ -1,25 +1,18 @@
 // Local addition (BondBot): unified catalog of every sound option per category.
 import type { ChatSoundKind } from "../preferences/chat-sound-mutes-pref";
-import attentionUrl from "./assets/attention.m4a";
 import baseComputerUrl from "./assets/base-computer.m4a";
-import computingUrl from "./assets/computing.m4a";
-import dungeonMessageUrl from "./assets/dungeon-message.m4a";
-import errorUrl from "./assets/error.m4a";
+import contactUrl from "./assets/contact.m4a";
+import dataBurstUrl from "./assets/data-burst.m4a";
+import dimArpDownUrl from "./assets/dim-arp-down.m4a";
+import packetDownUrl from "./assets/packet-down.m4a";
 import painGruntUrl from "./assets/pain-grunt.m4a";
+import robotAckUrl from "./assets/robot-ack.m4a";
+import robotHelloUrl from "./assets/robot-hello.m4a";
 import secretAreaUrl from "./assets/secret-area.m4a";
-import sentUrl from "./assets/sent.m4a";
-import sentUrl2 from "./assets/sent-2.m4a";
-import sentUrl3 from "./assets/sent-3.m4a";
-import sentUrl4 from "./assets/sent-4.m4a";
 import shotgunPumpUrl from "./assets/shotgun-pump.m4a";
-import terminalConfirmUrl from "./assets/terminal-confirm.m4a";
-import workingUrl from "./assets/working.m4a";
-import workingUrl2 from "./assets/working-2.m4a";
-import workingUrl3 from "./assets/working-3.m4a";
-import workingUrl4 from "./assets/working-4.m4a";
+import signalBlipUrl from "./assets/signal-blip.m4a";
 import type { ChatSoundCue } from "./chat-sound-events";
 import type { RadioSound } from "./radio-sounds";
-import { DATA_FROM_NOWHERE, FIRST_CONTACT } from "./radio-sounds";
 import type { SoundStyle, StyledSounds } from "./sound-styles";
 import { soundsIn } from "./sound-styles";
 import type { TickVoice } from "./tick-voices";
@@ -43,81 +36,40 @@ export type SoundOption = {
   readonly styles: readonly BaseSoundStyle[];
 };
 
+/** Picked in the round 12 vote (2026-12-20); each style lists its default first. RetroQuake is left as it was. */
 export const CUE_OPTIONS: Record<ChatSoundCue, readonly CueOption[]> = {
   sent: [
-    {
-      id: "terminal-confirm",
-      name: "Terminal confirm",
-      styles: ["retro"],
-      sources: [terminalConfirmUrl],
-    },
+    { id: "data-burst", name: "Data burst", styles: ["retro"], sources: [dataBurstUrl] },
+    { id: "robot-ack", name: "Robot ack", styles: ["retro"], sources: [robotAckUrl] },
+    { id: "packet-down", name: "Packet down", styles: ["retro"], sources: [packetDownUrl] },
     {
       id: "shotgun-pump",
       name: "Shotgun pump",
       styles: ["retroquake"],
       sources: [shotgunPumpUrl],
     },
-    {
-      id: "original-sent",
-      name: "Original chimes (1-4)",
-      styles: ["earlier"],
-      sources: [sentUrl, sentUrl2, sentUrl3, sentUrl4],
-    },
   ],
   working: [
-    {
-      id: "data-from-nowhere",
-      name: "Data from nowhere",
-      styles: ["retro", "earlier"],
-      sources: [{ sound: DATA_FROM_NOWHERE, pitch: 330, level: 0.05 }],
-    },
+    { id: "signal-blip", name: "Signal blip", styles: ["retro"], sources: [signalBlipUrl] },
     {
       id: "base-computer",
       name: "Base computer hum",
       styles: ["retroquake"],
       sources: [baseComputerUrl],
     },
-    { id: "computing", name: "Computing", styles: ["earlier"], sources: [computingUrl] },
-    {
-      id: "original-working",
-      name: "Original working (1-4)",
-      styles: ["earlier"],
-      sources: [workingUrl, workingUrl2, workingUrl3, workingUrl4],
-    },
   ],
   attention: [
-    {
-      id: "dungeon-message",
-      name: "Dungeon message",
-      styles: ["retro", "earlier"],
-      sources: [dungeonMessageUrl],
-    },
+    { id: "robot-hello", name: "Robot hello", styles: ["retro"], sources: [robotHelloUrl] },
+    { id: "contact", name: "Contact", styles: ["retro"], sources: [contactUrl] },
     {
       id: "secret-area",
       name: "Secret area",
       styles: ["retroquake"],
       sources: [secretAreaUrl],
     },
-    {
-      id: "first-contact",
-      name: "First contact",
-      styles: ["earlier"],
-      sources: [{ sound: FIRST_CONTACT, pitch: 330, level: 0.083 }],
-    },
-    {
-      id: "original-chime",
-      name: "Original chime",
-      styles: ["earlier"],
-      sources: [attentionUrl],
-    },
   ],
   error: [
-    {
-      id: "original-error",
-      name: "Original alert",
-      styles: ["retro", "earlier"],
-      sources: [errorUrl],
-    },
+    { id: "dim-arp-down", name: "Dim arp down", styles: ["retro"], sources: [dimArpDownUrl] },
     { id: "pain-grunt", name: "Pain grunt", styles: ["retroquake"], sources: [painGruntUrl] },
   ],
 };
@@ -138,7 +90,7 @@ export const VOICE_BY_KIND: Record<"keys" | "thinking" | "typing", StyledSounds<
   typing: TYPING_VOICES,
 };
 
-const STYLE_ORDER: readonly BaseSoundStyle[] = ["retro", "retroquake", "earlier"];
+const STYLE_ORDER: readonly BaseSoundStyle[] = ["retro", "retroquake"];
 
 function voiceOptions(voices: StyledSounds<TickVoice>): readonly SoundOption[] {
   return soundsIn(voices, "all").map((voice) => ({

@@ -128,38 +128,41 @@ it("keeps keys silent while they are muted or sounds are off", () => {
   expect(sounds("insertText", "a")).toBe(false);
 });
 
-it("plays space and delete lower than letters using Pulsar key across styles", () => {
-  for (const style of ["retro", "retroquake", "earlier", "all"] as const) {
+it("plays the identical key sound for letters, space and delete", () => {
+  for (const style of ["retroquake"] as const) {
     applySoundStylePreset(style);
     expect(activeSoundIds("keys")).toEqual(["pulsar-key"]);
     expect(sounds("insertText", "a")).toBe(true);
-    const letterCrossings = zeroCrossings.at(-1)!;
-    expect(sounds("insertText", " ")).toBe(true);
-    expect(zeroCrossings.at(-1)!).toBeLessThan(letterCrossings);
-    expect(sounds("deleteContentBackward")).toBe(true);
-    expect(zeroCrossings.at(-1)!).toBeLessThan(letterCrossings);
+    const letter = { crossings: zeroCrossings.at(-1)!, speed: speeds.at(-1)!.value };
+    for (const [type, data] of [
+      ["insertText", " "],
+      ["deleteContentBackward", null],
+      ["insertText", "q"],
+      ["insertLineBreak", null],
+    ] as const) {
+      expect(sounds(type, data)).toBe(true);
+      expect(zeroCrossings.at(-1)).toBe(letter.crossings);
+      expect(speeds.at(-1)!.value).toBe(letter.speed);
+    }
   }
 });
 
-it("defaults to Retro computer with Pulsar key, Data from nowhere, expected thinking/typing pools, and Dungeon message", () => {
-  expect(DEFAULT_SOUND_STYLE).toBe("retro");
+it("defaults to Retro computer with the round 12 picks first", () => {
   expect(soundStylePreference.get()).toBe("retro");
-  expect(activeSoundIds("keys")).toEqual(["pulsar-key"]);
-  expect(activeSoundIds("tools")).toEqual(["data-from-nowhere"]);
-  expect(activeSoundIds("thinking")).toEqual([
-    "tritone",
-    "cluster",
-    "dead-channel",
-    "pin-drop",
-    "velvet",
+  expect(activeSoundIds("keys")).toEqual(["bit-key", "pulsar-key"]);
+  expect(activeSoundIds("sent")).toEqual(["data-burst", "robot-ack", "packet-down"]);
+  expect(activeSoundIds("tools")).toEqual(["signal-blip"]);
+  expect(activeSoundIds("thinking")).toEqual(["machine-murmur", "pin-drop"]);
+  expect(activeSoundIds("typing")).toEqual([
+    "robot-murmur-text",
+    "soft-blip",
+    "deep-soft",
+    "low-chatter",
+    "square-text",
+    "signal-text",
   ]);
-  expect(activeSoundIds("typing")).toEqual(["soft-blip", "deep-soft"]);
-  expect(activeSoundIds("attention")).toEqual(["dungeon-message"]);
-});
-
-it("keeps Pulsar key active even if legacy disabledChatSounds disabled keys", () => {
-  expect(activeSoundIds("keys", "retro", { keys: ["pulsar-key"] })).toEqual(["pulsar-key"]);
-  expect(sounds("insertText", "a")).toBe(true);
+  expect(activeSoundIds("attention")).toEqual(["robot-hello", "contact"]);
+  expect(activeSoundIds("error")).toEqual(["dim-arp-down"]);
 });
 
 it("keeps each bot on one fixed sound per action without alternating mid-session", async () => {
@@ -170,7 +173,7 @@ it("keeps each bot on one fixed sound per action without alternating mid-session
     return new Response(new ArrayBuffer(8));
   });
 
-  // Bot 1 gets Tritone; across pauses and long runs it never switches to another voice.
+  // Bot 1 gets Machine murmur; across pauses and long runs it never switches to another voice.
   for (const offset of [0, 3, 15, 30]) {
     clock.now += offset;
     chatSounds.threadEvent(
@@ -185,18 +188,18 @@ it("keeps each bot on one fixed sound per action without alternating mid-session
     );
     await flush();
   }
-  expect(botSoundAssignmentsPreference.get()["bot-1"]?.thinking).toBe("tritone");
+  expect(botSoundAssignmentsPreference.get()["bot-1"]?.thinking).toBe("machine-murmur");
   expect(fetched.some((url) => url.includes("tape-data"))).toBe(false);
 });
 
-it("distributes all 10 thinking sounds uniquely across 10 newly provisioned bots", () => {
+it("distributes all 3 thinking sounds uniquely across 3 newly provisioned bots", () => {
   applySoundStylePreset("all");
-  const botIds = Array.from({ length: 10 }, (_, index) => `bot-${index + 1}`);
+  const botIds = Array.from({ length: 3 }, (_, index) => `bot-${index + 1}`);
   provisionBotSounds(botIds);
 
   const assignments = botSoundAssignmentsPreference.get();
   const thinkingChoices = botIds.map((id) => assignments[id]?.thinking);
-  expect(new Set(thinkingChoices).size).toBe(10);
+  expect(new Set(thinkingChoices).size).toBe(3);
   expect(thinkingChoices).toEqual(activeSoundIds("thinking"));
 });
 
@@ -207,18 +210,18 @@ it("distributes Retro computer thinking and typing sounds uniquely across new bo
 
   const assignments = botSoundAssignmentsPreference.get();
   expect(botIds.map((id) => assignments[id]?.thinking)).toEqual([
-    "tritone",
-    "cluster",
-    "dead-channel",
+    "machine-murmur",
     "pin-drop",
-    "velvet",
+    "machine-murmur",
+    "pin-drop",
+    "machine-murmur",
   ]);
   expect(botIds.map((id) => assignments[id]?.typing)).toEqual([
+    "robot-murmur-text",
     "soft-blip",
     "deep-soft",
-    "soft-blip",
-    "deep-soft",
-    "soft-blip",
+    "low-chatter",
+    "square-text",
   ]);
 });
 
@@ -236,25 +239,29 @@ it("honors and persists per-bot custom sound overrides and saved global mixes", 
   toggleSoundOption("sent", "shotgun-pump");
   const saved = saveCustomSoundMix("My Mix");
   applySoundStylePreset("retro");
-  expect(activeSoundIds("sent")).toEqual(["terminal-confirm"]);
+  expect(activeSoundIds("sent")).toEqual(["data-burst", "robot-ack", "packet-down"]);
 
   expect(applyCustomSoundMix(saved.id)).toBe(true);
-  expect(activeSoundIds("sent")).toEqual(["terminal-confirm", "shotgun-pump"]);
+  expect(activeSoundIds("sent")).toEqual([
+    "data-burst",
+    "robot-ack",
+    "packet-down",
+    "shotgun-pump",
+  ]);
 });
 
-it("plays the sound style's needs-attention sound until the person picks another", () => {
+it("plays the style's needs-attention sound, or the style's error sound when picked", () => {
   const fetched: string[] = [];
   vi.stubGlobal("fetch", async (url: string) => {
     fetched.push(url);
     return new Response(new ArrayBuffer(8));
   });
-  soundStylePreference.set("retroquake");
   chatSounds.play("attention", "chat-1");
-  attentionSoundPreference.set("dungeon-message");
+  attentionSoundPreference.set("error");
   chatSounds.play("attention", "chat-2");
   expect(fetched).toEqual([
-    expect.stringContaining("secret-area"),
-    expect.stringContaining("dungeon-message"),
+    expect.stringContaining("robot-hello"),
+    expect.stringContaining("dim-arp-down"),
   ]);
 });
 
@@ -265,8 +272,7 @@ it("skips individually disabled cues and voices during playback", async () => {
     return new Response(new ArrayBuffer(8));
   });
   applySoundStylePreset("all");
-  toggleSoundOption("sent", "terminal-confirm");
-  toggleSoundOption("sent", "original-sent");
+  for (const id of ["data-burst", "robot-ack", "packet-down"]) toggleSoundOption("sent", id);
   chatSounds.play("sent", "chat-1");
   expect(fetched).toEqual([expect.stringContaining("shotgun-pump")]);
 

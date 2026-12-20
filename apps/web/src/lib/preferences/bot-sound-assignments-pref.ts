@@ -57,9 +57,12 @@ function serializeBotSoundMap(value: BotSoundMap): string | null {
   return Object.keys(value).length > 0 ? JSON.stringify(value) : null;
 }
 
-/** Auto-assigned unique sound per bot and category, remembered across sessions. */
+/**
+ * Auto-assigned unique sound per bot and category, remembered across sessions. The key is
+ * versioned so new default sounds reach existing bots once (v2: round 12 vote, 2026-12-20).
+ */
 export const botSoundAssignmentsPreference = createStoredPreference<BotSoundMap>({
-  key: "bondbot.botSoundAssignments",
+  key: "bondbot.botSoundAssignments.v2",
   parse: parseBotSoundMap,
   serialize: serializeBotSoundMap,
 });
