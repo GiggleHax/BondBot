@@ -14,7 +14,7 @@ const fake = await vi.hoisted(async () => {
     release = deferred();
     idle = deferred();
     settled = false;
-    listener?: (event: unknown) => void;
+    listeners: Array<(event: unknown) => void> = [];
     tools: Tool[];
     abort = vi.fn(() => this.aborted.resolve());
 
@@ -23,14 +23,15 @@ const fake = await vi.hoisted(async () => {
       state.agents.push(this);
     }
     subscribe(listener: (event: unknown) => void) {
-      this.listener = listener;
+      this.listeners.push(listener);
     }
     async prompt() {
       try {
-        this.listener?.({
+        const started = {
           type: "message_update",
           assistantMessageEvent: { type: "text_delta", delta: "started" },
-        });
+        };
+        for (const listener of this.listeners) listener(started);
         if (state.delegate && state.agents[0] === this) {
           await this.tools
             .find((tool) => tool.name === "run_subagent")!
@@ -191,7 +192,7 @@ describe("Pi runtime cancellation", () => {
     const closing = stream.return!();
     setup.resolve();
     await Promise.all([first, closing]);
-    expect(fake.state.agents.every((agent) => !agent.listener)).toBe(true);
+    expect(fake.state.agents.every((agent) => agent.listeners.length === 0)).toBe(true);
   });
 
   it("does not dispatch another tool after cancellation", async () => {

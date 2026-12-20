@@ -46,6 +46,7 @@ describe("a run whose sender has left the space", () => {
       space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => null) },
       user: { findUnique: vi.fn(async () => null) },
+      bot: { findUnique: vi.fn(async () => ({ pausedAt: null })) },
       $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
     };
     const runtimeRun = vi.fn();

@@ -315,9 +315,9 @@ it("marks clientNeedsReload instead of offering update when serverUiVersion is a
     canApply: true,
     updateAvailable: true,
     currentUiVersion: "0.38.0",
-    serverUiVersion: "0.40.0",
+    serverUiVersion: "0.43.0",
     currentApiVersion: "1.30.2",
-    latestUiVersion: "0.40.0",
+    latestUiVersion: "0.43.0",
     latestApiVersion: "1.30.2",
   });
   const view: { current: BondbotUpdateContextValue | null } = { current: null };

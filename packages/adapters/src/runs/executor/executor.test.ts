@@ -1496,6 +1496,7 @@ function pinnedRoutineRunPrisma(modelId: string, trigger = "routine") {
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
     bot: {
+      findUnique: vi.fn(async () => ({ pausedAt: null })),
       findUniqueOrThrow: vi.fn(async (args: { select?: { computerId?: boolean } }) =>
         args.select?.computerId ? { computerId: "computer-1", computerSwitching: false } : bot,
       ),
@@ -3164,6 +3165,7 @@ describe("createRunExecutor", () => {
       space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
       user: { findUnique: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
+      bot: { findUnique: vi.fn(async () => ({ pausedAt: null })) },
       run: {
         findUnique: vi.fn(async () => ({
           id: "run-1",
@@ -3222,6 +3224,7 @@ describe("createRunExecutor", () => {
       space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
       user: { findUnique: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
+      bot: { findUnique: vi.fn(async () => ({ pausedAt: null })) },
       run: {
         findUnique: vi.fn(async () => ({
           id: "run-1",
@@ -3260,6 +3263,7 @@ describe("createRunExecutor", () => {
       user: { findUnique: findUser },
       space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
+      bot: { findUnique: vi.fn(async () => ({ pausedAt: null })) },
       run: {
         findUnique: vi.fn(async () => ({
           id: "run-1",
@@ -3321,6 +3325,7 @@ describe("createRunExecutor", () => {
         updateMany,
       },
       bot: {
+        findUnique: vi.fn(async () => ({ pausedAt: null })),
         findUniqueOrThrow: vi.fn(async () => ({
           computerId: "computer-1",
           computerSwitching: true,
@@ -3362,6 +3367,7 @@ describe("createRunExecutor", () => {
         updateMany,
       },
       bot: {
+        findUnique: vi.fn(async () => ({ pausedAt: null })),
         findUniqueOrThrow: vi.fn(async () => ({
           computerId: "computer-1",
           computerSwitching: true,
@@ -3423,6 +3429,7 @@ describe("createRunExecutor", () => {
         updateMany,
       },
       bot: {
+        findUnique: vi.fn(async () => ({ pausedAt: null })),
         findUniqueOrThrow: vi.fn(async () => ({
           computerId: "computer-1",
           computerSwitching: true,
@@ -3485,6 +3492,7 @@ describe("createRunExecutor", () => {
         updateMany,
       },
       bot: {
+        findUnique: vi.fn(async () => ({ pausedAt: null })),
         findUniqueOrThrow: vi.fn(async () => ({
           computerId: "computer-1",
           computerSwitching: true,
@@ -3563,7 +3571,10 @@ describe("createRunExecutor", () => {
           findUniqueOrThrow: vi.fn(async () => ({ status: "leased", startedAt: null })),
           updateMany: vi.fn(async () => ({ count: 1 })),
         },
-        bot: { findUniqueOrThrow: botLookup },
+        bot: {
+          findUnique: vi.fn(async () => ({ pausedAt: null })),
+          findUniqueOrThrow: botLookup,
+        },
         computer: {
           findUniqueOrThrow: vi.fn(async () => ({ scope: "private", state: "running" })),
         },
@@ -3687,6 +3698,7 @@ describe("createRunExecutor", () => {
         updateMany: vi.fn(async () => ({ count: 1 })),
       },
       bot: {
+        findUnique: vi.fn(async () => ({ pausedAt: null })),
         findUniqueOrThrow: vi.fn(async (args: { select?: { computerId?: boolean } }) =>
           args.select?.computerId
             ? { computerId: "computer-1", computerSwitching: false }
@@ -3811,6 +3823,7 @@ describe("createRunExecutor", () => {
         updateMany: vi.fn(async () => ({ count: 1 })),
       },
       bot: {
+        findUnique: vi.fn(async () => ({ pausedAt: null })),
         findUniqueOrThrow: vi.fn(async (args: { select?: { computerId?: boolean } }) =>
           args.select?.computerId
             ? { computerId: "computer-1", computerSwitching: false }
@@ -3931,6 +3944,7 @@ describe("createRunExecutor", () => {
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
       bot: {
+        findUnique: vi.fn(async () => ({ pausedAt: null })),
         findFirst: vi.fn(async () => ({
           modelProvider: "xai",
           modelId: "grok-4.6",
@@ -4120,6 +4134,7 @@ describe("createRunExecutor", () => {
           })),
         },
         bot: {
+          findUnique: vi.fn(async () => ({ pausedAt: null })),
           findFirst: vi.fn(async () => ({
             modelProvider: COMPATIBLE_PROVIDER,
             modelId: "second-model",
@@ -4309,6 +4324,7 @@ describe("createRunExecutor", () => {
               findMany: async () => [],
             },
             bot: {
+              findUnique: vi.fn(async () => ({ pausedAt: null })),
               findUniqueOrThrow: async (args: { select?: { computerId?: boolean } }) => ({
                 ...(await base.bot.findUniqueOrThrow(args)),
                 modelProvider: provider,
@@ -4428,6 +4444,7 @@ describe("createRunExecutor", () => {
       {
         ...compatiblePrismaParts("space-model", plaintext),
         bot: {
+          findUnique: vi.fn(async () => ({ pausedAt: null })),
           findFirst: vi.fn(async () => ({
             modelProvider: COMPATIBLE_PROVIDER,
             modelId: "other-model",
@@ -4482,6 +4499,7 @@ describe("createRunExecutor", () => {
       {
         ...compatiblePrismaParts("space-model", plaintext),
         bot: {
+          findUnique: vi.fn(async () => ({ pausedAt: null })),
           findFirst: vi.fn(async () => ({
             modelProvider: COMPATIBLE_PROVIDER,
             modelId: "second-model",
@@ -4509,6 +4527,7 @@ describe("createRunExecutor", () => {
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
       bot: {
+        findUnique: vi.fn(async () => ({ pausedAt: null })),
         findFirst: vi.fn(async () => ({
           modelProvider: provider,
           modelId,
@@ -4555,6 +4574,7 @@ describe("createRunExecutor", () => {
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
       bot: {
+        findUnique: vi.fn(async () => ({ pausedAt: null })),
         findFirst: vi.fn(async () => ({
           modelProvider: provider,
           modelId,
@@ -4622,6 +4642,7 @@ describe("createRunExecutor", () => {
       const prisma = {
         user: { findUnique: vi.fn(async () => null) },
         bot: {
+          findUnique: vi.fn(async () => ({ pausedAt: null })),
           findFirst: vi.fn(async () => ({
             modelProvider: provider,
             modelId,
@@ -4711,6 +4732,7 @@ describe("createRunExecutor", () => {
       const prisma = {
         user: { findUnique: vi.fn(async () => null) },
         bot: {
+          findUnique: vi.fn(async () => ({ pausedAt: null })),
           findFirst: vi.fn(async () => ({
             modelProvider: provider,
             modelId,
@@ -4791,6 +4813,7 @@ describe("createRunExecutor", () => {
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
       bot: {
+        findUnique: vi.fn(async () => ({ pausedAt: null })),
         findFirst: vi.fn(async () => ({
           modelProvider: provider,
           modelId,
@@ -4842,6 +4865,7 @@ describe("createRunExecutor", () => {
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
       bot: {
+        findUnique: vi.fn(async () => ({ pausedAt: null })),
         findFirst: vi.fn(async () => ({
           modelProvider: provider,
           modelId: "scripted",
@@ -4898,7 +4922,10 @@ describe("createRunExecutor", () => {
     };
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
-      bot: { findFirst: vi.fn(async () => bot) },
+      bot: {
+        findUnique: vi.fn(async () => ({ pausedAt: null })),
+        findFirst: vi.fn(async () => bot),
+      },
       userModelPreference: { findFirst },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
       spacePolicy: { findUnique: async () => null },
@@ -4952,6 +4979,7 @@ describe("createRunExecutor", () => {
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
       bot: {
+        findUnique: vi.fn(async () => ({ pausedAt: null })),
         findFirst: vi.fn(async () => ({
           modelProvider: "xai",
           modelId: "grok-4.6",
@@ -5027,7 +5055,10 @@ describe("createRunExecutor", () => {
   it("withholds the deployment key when settings name a different provider", async () => {
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
-      bot: { findFirst: vi.fn(async () => null) },
+      bot: {
+        findUnique: vi.fn(async () => ({ pausedAt: null })),
+        findFirst: vi.fn(async () => null),
+      },
       userModelPreference: { findFirst: vi.fn(async () => null) },
       userModelCredential: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
       spacePolicy: { findUnique: async () => null },
@@ -5063,6 +5094,7 @@ describe("createRunExecutor", () => {
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
       bot: {
+        findUnique: vi.fn(async () => ({ pausedAt: null })),
         findFirst: vi.fn(async () => ({
           modelProvider: null,
           modelId: null,

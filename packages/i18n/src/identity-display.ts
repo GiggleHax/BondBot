@@ -1,5 +1,6 @@
 import type { I18n } from "@lingui/core";
 import { i18n } from "@lingui/core";
+import { generateMessageId } from "@lingui/message-utils/generateMessageId";
 import type { IdentityLabels } from "@rakazo/core";
 
 const messages = {
@@ -14,7 +15,13 @@ const messages = {
 } as const;
 
 function label(lingui: I18n, descriptor: { id: string; message: string }): string {
-  return lingui.locale ? lingui._(descriptor) : descriptor.message;
+  if (!lingui.locale) return descriptor.message;
+  // Unit tests key catalogs by the English word. Extracted catalogs use Lingui's hashed id.
+  const explicit = lingui._(descriptor);
+  if (explicit !== descriptor.id && explicit !== descriptor.message) return explicit;
+  const hashed = generateMessageId(descriptor.message);
+  const translated = lingui._({ id: hashed, message: descriptor.message });
+  return translated === hashed ? descriptor.message : translated;
 }
 
 /** Fallback labels for chat identities, safe even when no Lingui locale is active yet. */

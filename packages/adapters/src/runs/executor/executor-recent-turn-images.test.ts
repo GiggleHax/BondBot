@@ -186,6 +186,7 @@ async function runWithModel(
       })),
     },
     bot: {
+      findUnique: vi.fn(async () => ({ pausedAt: null })),
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.botId,
         name: "Assistant",

@@ -557,6 +557,15 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
         access: "space",
         canEdit: true,
         canManageAccess: false,
+        pausedAt: null,
+        contextMode: "connected",
+        allowSharedMemory: true,
+        allowOwnMemory: true,
+        allowSharedSkills: true,
+        allowOwnSkills: true,
+        allowInterBotComms: true,
+        autoMemoryMode: "auto",
+        autoSkillMode: "auto",
       },
     ]);
     const query = findMany.mock.calls.at(-1)![0];

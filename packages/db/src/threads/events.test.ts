@@ -6188,6 +6188,7 @@ describe("clearThread", () => {
         historyCompactedUpToSeq: 41,
         historyCompactionSummary: null,
         historyCompactionGeneration: { increment: 1 },
+        contextEpoch: { increment: 1 },
       },
     });
     expect(publish).toHaveBeenCalledWith("thread:thread-1", JSON.stringify({ cursor: 0 }));

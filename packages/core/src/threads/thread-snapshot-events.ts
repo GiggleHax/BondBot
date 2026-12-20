@@ -166,7 +166,8 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const removed = new Set(rawIds.filter((id): id is string => typeof id === "string"));
     if (removed.size === 0) return advanced();
     const messages = prev.messages.filter((message) => !removed.has(message.id));
-    return { ...prev, cursor, messages };
+    // Deleting messages cancels every active run on the thread, same as a clear.
+    return { ...prev, cursor, messages, run: null, activeRuns: [] };
   }
   if (event.type === "run.started") {
     // Background runs (ticket work) stay invisible in the transcript; the server

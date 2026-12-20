@@ -23,4 +23,12 @@ describe("identityLabels", () => {
     });
     expect(identityLabels(lingui).bot).toBe("Roboter");
   });
+
+  it("reads translations stored under Lingui's hashed catalog id", () => {
+    const lingui = setupI18n({
+      locale: "de",
+      messages: { de: { L8fEEm: "Gruppe" } },
+    });
+    expect(identityLabels(lingui).group).toBe("Gruppe");
+  });
 });

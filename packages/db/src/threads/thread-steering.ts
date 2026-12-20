@@ -17,7 +17,7 @@ import {
 } from "../database/transaction-retry.js";
 import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
 import { spacePaused } from "../spaces/space-pause.js";
-import { appendEventInTransaction } from "./events.js";
+import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
 import { mayBeChannelMessage, readMessageBlocks, storedMessageBlocks } from "./message-blocks.js";
 import { createThreadMessageInTransaction, findNewerReplyInput } from "./messages.js";
 
@@ -463,6 +463,38 @@ export async function releaseUnreadHandovers(tx: Prisma.TransactionClient, runId
     where: { runId, claimedAt: null, originTrigger: "routine" },
     data: { runId: null },
   });
+}
+
+/** Record a terminal event for each run a conversation action just cancelled. */
+export async function appendCancelledRunEvents(
+  tx: Prisma.TransactionClient,
+  runs: ReadonlyArray<{
+    id: string;
+    spaceId: string;
+    botId: string;
+    threadId: string;
+  }>,
+  reason: string,
+): Promise<Map<string, number>> {
+  const notifyCursors = new Map<string, number>();
+  for (const run of runs) {
+    const event = await appendEventInTransaction(tx, {
+      spaceId: run.spaceId,
+      threadId: run.threadId,
+      botId: run.botId,
+      type: "run.cancelled",
+      runId: run.id,
+      payload: { reason },
+    });
+    notifyCursors.set(run.threadId, event.seq);
+    await releaseUnreadHandovers(tx, run.id);
+  }
+  if (runs.length > 0) {
+    await tx.event.deleteMany({
+      where: { runId: { in: runs.map((run) => run.id) }, ...transientRunEventsWhere() },
+    });
+  }
+  return notifyCursors;
 }
 
 /** Chat turns that cannot take a handed-over task: helper results and work kept out of the chat. */

@@ -437,8 +437,11 @@ describe("bot profile", () => {
       { text: string; onPress?: () => void }[],
     ];
     rpc.mockResolvedValueOnce({});
-    await act(async () => buttons.find((button) => button.text === "Clear")!.onPress!());
-    expect(rpc).toHaveBeenCalledWith("threads/clear", { botId: "bot-fixture" });
+    await act(async () => buttons.find((button) => button.text === "Clear chat only")!.onPress!());
+    expect(rpc).toHaveBeenCalledWith("threads/clear", {
+      botId: "bot-fixture",
+      clearConversation: true,
+    });
     expect(cleared).toHaveBeenCalledWith("bot-fixture");
     stop();
 

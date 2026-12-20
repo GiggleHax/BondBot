@@ -66,6 +66,7 @@ function fixture(
       })),
     },
     bot: {
+      findUnique: vi.fn(async () => ({ pausedAt: null })),
       findUniqueOrThrow: vi.fn(async () => ({
         computerId: "computer-1",
         computerSwitching: options.switching ?? false,

@@ -90,6 +90,7 @@ import { answerRunInput, pauseRunForInput } from "./thread-ask.js";
 import { clearThreadReads } from "./thread-reads.js";
 import type { ClaimedSteeringMessage, ClaimSteeringInput } from "./thread-steering.js";
 import {
+  appendCancelledRunEvents,
   claimSteering,
   createPendingSteeringRun,
   hasChannelMessage,
@@ -579,13 +580,12 @@ export async function deleteThreadMessages(
         ...conversationRunsWhere(input.threadId),
         status: { in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"] },
       },
-      select: { id: true, taskId: true, userId: true, spaceId: true },
+      select: { id: true, taskId: true, userId: true, spaceId: true, botId: true, threadId: true },
     });
     const now = new Date();
-    const cancelledRunIds =
-      activeRuns.length > 0
-        ? (await cancelRunsInTransaction(tx, activeRuns, now)).map((run) => run.id)
-        : [];
+    const cancelledRuns =
+      activeRuns.length > 0 ? await cancelRunsInTransaction(tx, activeRuns, now) : [];
+    const cancelledRunIds = cancelledRuns.map((run) => run.id);
     if (cancelledRunIds.length > 0) {
       await expireComputerExecutionLeases(tx, { runId: { in: cancelledRunIds } });
     }
@@ -594,7 +594,6 @@ export async function deleteThreadMessages(
     await tx.message.deleteMany({
       where: { threadId: input.threadId, id: { in: deletedMessageIds } },
     });
-
     // Clean up step screenshots whose owning run no longer has any surviving message in the thread.
     let removedStorageKeys: string[] = [];
     if (touchedRunIds.length > 0) {
@@ -622,7 +621,6 @@ export async function deleteThreadMessages(
         }
       }
     }
-
     const minDeletedSeq = Math.min(...targets.map((m) => m.seq));
     const compactionScrubbed =
       thread.historyCompactedUpToSeq !== null && minDeletedSeq <= thread.historyCompactedUpToSeq;
@@ -657,7 +655,8 @@ export async function deleteThreadMessages(
       type: "thread.messages_deleted",
       payload: { messageIds: deletedMessageIds },
     });
-
+    const cancelledCursors = await appendCancelledRunEvents(tx, cancelledRuns, "messages_deleted");
+    const notifyCursors = new Map([[input.threadId, event.seq], ...cancelledCursors]);
     return {
       event,
       deletedMessageIds,
@@ -665,11 +664,12 @@ export async function deleteThreadMessages(
       removedStorageKeys,
       compactionScrubbed,
       historyCompactionGeneration: thread.historyCompactionGeneration,
+      notifyCursors,
     };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
-
   if (committed.event) {
-    await notifyRealtime(realtime, committed.event.threadId, committed.event.seq);
+    for (const [threadId, seq] of committed.notifyCursors ?? [])
+      await notifyRealtime(realtime, threadId, seq);
   }
   if (committed.cancelledRunIds.length > 0) {
     await publishSpaceChange(realtime, input.spaceId, "runs");

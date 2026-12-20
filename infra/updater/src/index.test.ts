@@ -806,7 +806,7 @@ describe("updater orchestration", () => {
     const run: UpdaterCommandRunner = async (command, args) => {
       if (command === "git" && args.includes("--heads"))
         return ok(`${"3".repeat(40)}\trefs/heads/main\n`);
-      if (command === "docker" && args.includes("ghcr.io/elie222/rakazo/app:edge")) {
+      if (command === "docker" && args.includes("ghcr.io/gigglehax/bondbot/app:edge")) {
         return ok(`${targetCommit}\n${targetCommit}\n`);
       }
       return ok();

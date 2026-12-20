@@ -149,6 +149,7 @@ async function failRun(scenario: Scenario) {
     chatGroup: { findMany: vi.fn(async () => []) },
     event: { count: vi.fn(async () => scenario.toolCalls ?? 0) },
     bot: {
+      findUnique: vi.fn(async () => ({ pausedAt: null })),
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.botId,
         name: "Assistant",
@@ -800,7 +801,10 @@ function retryHarness(scenario: RetryScenario = {}) {
       findUnique: vi.fn(async () => (scenario.missingTask ? null : { prompt: "Sweep the inbox" })),
     },
     $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)),
-    bot: { findUniqueOrThrow: vi.fn(async () => ({ name: "Assistant" })) },
+    bot: {
+      findUnique: vi.fn(async () => ({ pausedAt: null })),
+      findUniqueOrThrow: vi.fn(async () => ({ name: "Assistant" })),
+    },
   };
   const enqueue = vi.fn(async () => {
     if (scenario.enqueueFails) throw new Error("queue down");
