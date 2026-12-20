@@ -162,10 +162,10 @@ it("sets the mode, says what it does, and lists Auto only when an approval model
       "Asks before sending, spending or changing anything in your apps.",
     );
     expect(button(container, "Auto")).toBeUndefined();
-    await act(async () => button(container, "Never ask")?.click());
+    await act(async () => button(container, "Turbo")?.click());
     expect(rpcMock.autoReview.set).toHaveBeenLastCalledWith({ scope: "account", mode: "never" });
     await vi.waitFor(() =>
-      expect(button(container, "Never ask")?.getAttribute("aria-pressed")).toBe("true"),
+      expect(button(container, "Turbo")?.getAttribute("aria-pressed")).toBe("true"),
     );
     expect(container.textContent).toContain(
       "Asks only before purchases and the first use of your computer. Only Block rules apply.",
@@ -224,7 +224,7 @@ it("moves an allowed tool to Blocked, then removes it", async () => {
   }
 });
 
-it("grays out allow and ask rules in Never ask, where only blocks apply", async () => {
+it("grays out allow and ask rules in Turbo, where only blocks apply", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   rpcMock.approvalRules.list.mockResolvedValue([
     { id: "a", effect: "always_allow", matchKind: "tool", matchValue: "send_email" },
@@ -321,7 +321,7 @@ it("keeps a saved mode when the revisit's older background read lands after it",
     });
     return root;
   };
-  const neverAsk = () => button(container, "Never ask");
+  const neverAsk = () => button(container, "Turbo");
   try {
     const first = await mount();
     await vi.waitFor(() =>
@@ -485,15 +485,15 @@ it("saves a change once for two clicks in one tick, in the Space the page is bou
     });
     await vi.waitFor(() => expect(button(container, "Add rule")!.disabled).toBe(false));
     await act(async () => {
-      button(container, "Never ask")?.click();
-      button(container, "Never ask")?.click();
+      button(container, "Turbo")?.click();
+      button(container, "Turbo")?.click();
     });
     expect(rpcMock.autoReview.set.mock.calls).toEqual([[{ scope: "space", mode: "never" }]]);
     expect(wrote).toEqual(["space-b"]);
     expect(button(container, "Add rule")!.disabled).toBe(true);
     await act(async () => saved?.resolve({ ...settings, mode: "never", skipApprovals: true }));
     await vi.waitFor(() => expect(button(container, "Add rule")!.disabled).toBe(false));
-    expect(button(container, "Never ask")?.getAttribute("aria-pressed")).toBe("true");
+    expect(button(container, "Turbo")?.getAttribute("aria-pressed")).toBe("true");
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -543,7 +543,7 @@ it("keeps a change that lands after the page closed, for when it reopens", async
     await vi.waitFor(() =>
       expect(button(first.container, "Ask")?.getAttribute("aria-pressed")).toBe("true"),
     );
-    await act(async () => button(first.container, "Never ask")?.click());
+    await act(async () => button(first.container, "Turbo")?.click());
     await act(async () => first.root.unmount());
     await act(async () => saved?.resolve({ ...settings, mode: "never", skipApprovals: true }));
 
@@ -555,7 +555,7 @@ it("keeps a change that lands after the page closed, for when it reopens", async
         </QueryClientProvider>,
       );
     });
-    expect(button(container, "Never ask")?.getAttribute("aria-pressed")).toBe("true");
+    expect(button(container, "Turbo")?.getAttribute("aria-pressed")).toBe("true");
   } finally {
     await act(async () => root.unmount());
     container.remove();

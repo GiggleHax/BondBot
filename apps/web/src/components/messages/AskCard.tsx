@@ -6,6 +6,7 @@ import type { AskReceipt, LoginFieldInput, ThreadMessage } from "@rakazo/contrac
 import {
   AGENT_IMPORT_ASK_ACTION_ID,
   ALLOW_ANY_SITE_ANSWER,
+  ALLOW_EVERYTHING_ANSWER,
   BOT_INSTRUCTIONS_MAX_LENGTH,
 } from "@rakazo/contracts";
 import {
@@ -37,7 +38,7 @@ import {
   Input,
   Textarea,
 } from "@rakazo/ui-web";
-import { ArrowUp, Check, ChevronRight, MoreHorizontal, X } from "lucide-react";
+import { ArrowUp, Check, ChevronRight, MoreHorizontal, X, Zap } from "lucide-react";
 import { useRef, useState } from "react";
 import type { OpenQuestion } from "../../lib/motion/answer-motion";
 import { closeQuestion, rememberQuestion } from "../../lib/motion/answer-motion";
@@ -118,6 +119,8 @@ function formatAnsweredState(
   if (outcome === "created") return t`Created`;
   if (outcome === "cancelled") return t`Cancelled`;
   if (answer === "allow" && appliesNow(actions)) return t`Approved`;
+  // The server records Turbo's answer as allowing this action once.
+  if (answer === ALLOW_EVERYTHING_ANSWER) return t`Allowed once`;
   if (answer === "allow") return allowsSpace(actions) ? t`Allowed in this space` : t`Allowed once`;
   if (answer === "always" || answer === ALLOW_ANY_SITE_ANSWER) return t`Always allowed`;
   if (answer === "deny") return t`Denied`;
@@ -721,6 +724,24 @@ function PromptAskCard({
               )}
             </Button>
           ))}
+          {block.allowEverything && approvalActions ? (
+            <Button
+              variant="outline"
+              className="h-auto min-h-8 min-w-0 whitespace-normal py-1 text-start"
+              title={t`Allow this and turn on Turbo, so bots stop asking`}
+              disabled={submitting}
+              onClick={() => void submitAnswer(ALLOW_EVERYTHING_ANSWER)}
+            >
+              {pendingAction === ALLOW_EVERYTHING_ANSWER ? (
+                <Trans>Sending…</Trans>
+              ) : (
+                <>
+                  <Zap aria-hidden />
+                  <Trans>Allow everything</Trans>
+                </>
+              )}
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

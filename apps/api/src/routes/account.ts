@@ -39,6 +39,7 @@ import {
   auditLogAccess,
   auditLogScope,
   commitBotUpdate,
+  DEFAULT_AUTO_REVIEW_PREFERENCE,
   deploymentModelChangesScope,
   findAutoReviewPreference,
   findModelCredential,
@@ -112,8 +113,6 @@ import {
   userChanges,
   withHeartbeats,
 } from "./shared.js";
-
-const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
 
 // Saving a voice key creates a new secret ID. A linked model can rotate independently.
 function catalogKey(
@@ -473,7 +472,7 @@ export function accountRoutes(ctx: RouterContext) {
         return {
           target,
           rules: rules.map(approvalRuleDto),
-          mode: approvalModeFromPreference(preference ?? defaultAutoReviewPreference),
+          mode: approvalModeFromPreference(preference ?? DEFAULT_AUTO_REVIEW_PREFERENCE),
         };
       }),
       list: authed.approvalRules.list.handler(async ({ context, input }) => {
@@ -535,7 +534,7 @@ export function accountRoutes(ctx: RouterContext) {
             input.mode
               ? approvalPreferenceFromMode(input.mode)
               : { enabled: input.enabled, skipApprovals: input.skipApprovals },
-            defaultAutoReviewPreference,
+            DEFAULT_AUTO_REVIEW_PREFERENCE,
             input.scope,
             input.expectedTarget,
           ),
@@ -921,7 +920,7 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
     ),
     findAutoReviewPreference(deps.prisma, actor, scope),
   ]);
-  const stored = preference ?? defaultAutoReviewPreference;
+  const stored = preference ?? DEFAULT_AUTO_REVIEW_PREFERENCE;
   const settings = { ...stored, mode: approvalModeFromPreference(stored) };
   const deploymentChecker = role.primarySource === "deployment" ? role.primary : null;
   const memberChoices = [

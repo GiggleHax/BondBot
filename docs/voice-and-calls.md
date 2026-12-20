@@ -69,7 +69,7 @@ then review or send the text.
 
 On Mac and Windows, connect a realtime voice provider and enable
 [access to your computer](./computer.md#use-your-own-computer). First ask your own bot to use
-the app in a private chat and allow it in that space. Prior use under **Never ask** also counts.
+the app in a private chat and allow it in that space. Prior use under **Turbo** also counts.
 Live control requires a completed chat observation on the same computer since pairing. On Mac,
 the bundle identifier must also match. If an older approval lacks these details, ask the bot to read the app again.
 Starting live control always requires separate confirmation on the desktop.

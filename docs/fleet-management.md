@@ -25,7 +25,7 @@ calling bot, but cannot target another bot.
 
 In Ask and Auto, once a run receives a messaging channel or webhook message while working, every
 change to the bots it manages goes through approval for the rest of that run, and an **Always
-allow** choice doesn't skip it. Never ask runs them.
+allow** choice doesn't skip it. Turbo runs them.
 A follow-up counts as yours only when its source message was written by you.
 
 ## Tools
@@ -50,7 +50,7 @@ A follow-up counts as yours only when its source message was written by you.
 In Ask and Auto, `set_child_instructions` and `set_child_bot_model` always show an approval card.
 Auto-review and "Always allow" do not skip it, and the card offers allow or deny only.
 `create_group`, `update_group`, `create_child_routine` and `archive_bot` follow the space's approval
-mode like any other action. Never ask runs all of them. For group, instruction, model and routine
+mode like any other action. Turbo runs all of them. For group, instruction, model and routine
 changes, the card lists what will actually run, resolved before the pause:
 
 - Create group: the name and every member.

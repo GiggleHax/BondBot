@@ -68,6 +68,10 @@ export async function currentBatchStandingApproval(
 
 export type ApprovalRuleInput = { effect: string; matchKind: string; matchValue: string };
 export type AutoReviewPreference = { enabled: boolean; skipApprovals: boolean };
+export const DEFAULT_AUTO_REVIEW_PREFERENCE: AutoReviewPreference = {
+  enabled: true,
+  skipApprovals: false,
+};
 
 /**
  * Approval rules and auto review are confirmations: the account's copy, or the Space's
@@ -78,7 +82,7 @@ function confirmationsTarget(prisma: ConfirmationsClient, scope: Scope, requeste
 }
 
 export class OrganizationApprovalError extends ClientError {
-  constructor(setting: "Never ask" | "permanent approvals") {
+  constructor(setting: "Turbo" | "permanent approvals") {
     super("FORBIDDEN", `Your organization does not allow ${setting}.`);
   }
 }
@@ -325,7 +329,7 @@ export async function saveAutoReviewPreference(
     update.skipApprovals &&
     !(await organizationPolicyForSpace(prisma, scope.spaceId)).allowNeverAsk
   )
-    throw new OrganizationApprovalError("Never ask");
+    throw new OrganizationApprovalError("Turbo");
   const create = {
     enabled: update.enabled ?? defaults.enabled,
     skipApprovals: update.skipApprovals ?? defaults.skipApprovals,

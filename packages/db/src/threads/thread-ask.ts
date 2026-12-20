@@ -7,6 +7,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   ALLOW_ANY_SITE_ANSWER,
+  ALLOW_EVERYTHING_ANSWER,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_SECRET_VALUE_MAX_LENGTH,
   connectionToolRuleValue,
@@ -34,6 +35,8 @@ import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { recordSecurityEvent } from "../account/security-events.js";
 import {
   currentBatchStandingApproval,
+  DEFAULT_AUTO_REVIEW_PREFERENCE,
+  saveAutoReviewPreference,
   saveStandingApproval,
   storedBatchActions,
 } from "../bots/approval-settings.js";
@@ -52,7 +55,7 @@ import {
   RUN_TURN_CHECKPOINT_KIND,
   retireIntroTurnCheckpoint,
 } from "../runs/run-turn-checkpoint.js";
-import { publishSpaceChange } from "../spaces/space-changes.js";
+import { accountPreferencesChangesScope, publishSpaceChange } from "../spaces/space-changes.js";
 import { notifyCommittedEvent, notifyRealtime } from "./event-stream.js";
 import type { FinalizeRunResult } from "./events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
@@ -332,6 +335,7 @@ async function commitAnswerRunInput(
   let editedInstructions: string | undefined;
   let editedDraft: ReturnType<typeof editOutgoingDraft>;
   let approvalAnswer = input.answer;
+  let allowsEverything = false;
   if (approvalAsk && pendingAsk.instructionUpdate && input.answer.startsWith("{")) {
     try {
       const edited = JSON.parse(input.answer);
@@ -355,6 +359,12 @@ async function commitAnswerRunInput(
     if (pendingAsk.outgoingDraft && input.answer !== "deny") approvalAnswer = "allow";
     // Every site is an Always allow whose site rule covers them all.
     if (approvalAnswer === ALLOW_ANY_SITE_ANSWER && pendingAsk.anySite) approvalAnswer = "always";
+    // Turbo allows this action once, then stops asking about the next ones.
+    if (approvalAnswer === ALLOW_EVERYTHING_ANSWER && pendingAsk.allowEverything) {
+      if (run.userId !== input.answeredByUserId) return null;
+      allowsEverything = true;
+      approvalAnswer = "allow";
+    }
     if (!pendingAsk.actions?.some((action) => action.id === approvalAnswer)) return null;
     approvalEffect = await tx.externalEffect.findFirst({
       where: {
@@ -526,6 +536,15 @@ async function commitAnswerRunInput(
         );
       }
     }
+    if (allowsEverything) {
+      // Saved where the member's approval mode applies in this Space, like the settings switch.
+      await saveAutoReviewPreference(
+        tx,
+        { userId: input.answeredByUserId, spaceId: input.spaceId },
+        { skipApprovals: true },
+        DEFAULT_AUTO_REVIEW_PREFERENCE,
+      );
+    }
   } else if (dismissed) {
     // Nothing is stored. The bot's request_secret call returns the dismissal, and the resumed
     // run is told why.
@@ -625,7 +644,8 @@ async function commitAnswerRunInput(
       ? {
           approval: {
             // The audit tells an every-site grant from one site's.
-            decision: approvalAnswer === "always" ? input.answer : approvalAnswer,
+            decision:
+              approvalAnswer === "always" || allowsEverything ? input.answer : approvalAnswer,
             effectKind: approvalEffect.kind,
             effectId: approvalEffect.id,
           },
@@ -668,6 +688,13 @@ export async function answerRunInput(
   }
   await notifyRealtime(realtime, committed.threadId, committed.seq);
   await publishSpaceChange(realtime, input.spaceId, "runs");
+  if (committed.approval?.decision === ALLOW_EVERYTHING_ANSWER) {
+    await publishSpaceChange(
+      realtime,
+      accountPreferencesChangesScope(input.answeredByUserId),
+      "preferences",
+    );
+  }
   return true;
 }
 

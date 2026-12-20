@@ -309,7 +309,7 @@ it("offers Ask and Block, not Allow, for a tool a person approves every time", a
   expect(menuButton("Set child instructions", "Always allow")).toBeUndefined();
 });
 
-it("dims every rule but blocks in Never ask, where only blocks apply", async () => {
+it("dims every rule but blocks in Turbo, where only blocks apply", async () => {
   state.settings = { ...state.settings, mode: "never" };
   state.rules = [
     rule({ id: "allow", matchValue: "send_email" }),
@@ -482,7 +482,7 @@ it.each([
   },
 );
 
-it("drops Never ask dimming when a later mode read fails", async () => {
+it("drops Turbo dimming when a later mode read fails", async () => {
   state.settings = { ...state.settings, mode: "never" };
   state.rules = [rule({ id: "allow", matchValue: "send_email" })];
   await render();

@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
+import { ALLOW_EVERYTHING_ANSWER, BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
 import {
   approvalMenuAnswers,
   askOptionLetter,
@@ -29,6 +29,7 @@ export function AskActions({
   approval,
   instructions,
   routineUpdate,
+  allowEverything,
   disabled,
   selectedAnswer,
   answerIsSeparate,
@@ -41,6 +42,8 @@ export function AskActions({
   approval: boolean;
   instructions?: string;
   routineUpdate?: boolean;
+  /** The card can also be answered to turn on Turbo. */
+  allowEverything?: boolean;
   disabled?: boolean;
   selectedAnswer?: string;
   answerIsSeparate?: boolean;
@@ -77,7 +80,9 @@ export function AskActions({
             ? [action, { id: "edit", label: editing ? t`Cancel` : t`Edit` }]
             : [action],
         )
-      : actions;
+      : approval && allowEverything
+        ? [...actions, { id: ALLOW_EVERYTHING_ANSWER, label: t`Allow everything` }]
+        : actions;
 
   const inlineActions = displayActions.filter((action) => !menuAnswers.includes(action.id));
 

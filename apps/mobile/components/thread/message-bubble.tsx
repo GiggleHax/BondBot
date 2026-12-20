@@ -564,6 +564,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                     approval={isApprovalAskBlock(askBlock)}
                     instructions={askBlock.instructionUpdate?.after}
                     routineUpdate={Boolean(askBlock.routineUpdate)}
+                    allowEverything={askBlock.allowEverything}
                     accessibilityActions={actionProps.accessibilityActions}
                     onAccessibilityAction={actionProps.onAccessibilityAction}
                     onAnswer={(answer) => onAnswer(message, answer)}

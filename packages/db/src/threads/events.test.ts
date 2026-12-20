@@ -1,5 +1,6 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import {
+  ALLOW_EVERYTHING_ANSWER,
   BOT_SECRET_VALUE_MAX_LENGTH,
   connectionToolRuleValue,
   encodeLoginSecret,
@@ -3537,6 +3538,130 @@ describe("answerRunInput approvals", () => {
     expect(tx.run.updateMany).not.toHaveBeenCalled();
     expect(tx.actionApprovalRule.upsert).not.toHaveBeenCalled();
     expect(tx.userActionApprovalRule.upsert).not.toHaveBeenCalled();
+  });
+
+  function allowEverythingTx(card: { allowEverything?: true }, runOwner = "user-1") {
+    return {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      message: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "message-1",
+          blocks: [
+            {
+              kind: "ask",
+              approvalEffectId: "effect-1",
+              text: "Allow Run command?",
+              status: "pending",
+              ...card,
+              actions: [
+                { id: "allow", label: "Allow once" },
+                { id: "always", label: "Always allow this tool" },
+                { id: "deny", label: "Deny" },
+              ],
+            },
+          ],
+        }),
+        update: vi.fn().mockResolvedValue({ id: "message-1" }),
+      },
+      run: {
+        findFirst: vi
+          .fn()
+          .mockResolvedValue({ botId: "bot-1", userId: runOwner, taskId: "task-1" }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn().mockResolvedValue({ userId: runOwner, status: "queued" }),
+      },
+      task: { update: vi.fn(), updateMany: vi.fn() },
+      externalEffect: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "effect-1",
+          status: "intended",
+          kind: "run_command",
+          request: {},
+          batchActions: null,
+        }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      space: {
+        findUniqueOrThrow: async () => ({
+          organization: { allowPermanentApprovals: true, allowNeverAsk: true },
+        }),
+      },
+      spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
+      userActionAutoReviewPreference: { upsert: vi.fn().mockResolvedValue({}) },
+      actionAutoReviewPreference: { upsert: vi.fn() },
+      userActionApprovalRule: { upsert: vi.fn() },
+      actionApprovalRule: { upsert: vi.fn() },
+      thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
+      event: {
+        create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
+          ...event(data.seq),
+          type: data.type,
+        })),
+      },
+    };
+  }
+
+  it("allows the action once and turns on Turbo when the owner allows everything", async () => {
+    const tx = allowEverythingTx({ allowEverything: true });
+    const prisma = {
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+
+    await expect(
+      answerRunInput(
+        prisma,
+        {
+          spaceId: "workspace-1",
+          threadId: "thread-1",
+          runId: "run-1",
+          messageId: "message-1",
+          answeredByUserId: "user-1",
+          answer: ALLOW_EVERYTHING_ANSWER,
+        },
+        new TestFanout(),
+      ),
+    ).resolves.toBe(true);
+
+    expect(tx.externalEffect.updateMany).toHaveBeenCalledWith({
+      where: { id: "effect-1", status: { in: ["intended"] } },
+      data: { status: "approved" },
+    });
+    // Apps that predate Turbo read the answer as an ordinary allow.
+    expect(tx.message.update).toHaveBeenCalledWith({
+      where: { id: "message-1" },
+      data: { blocks: [expect.objectContaining({ status: "answered", answer: "allow" })] },
+    });
+    // Only Turbo changes; whether Auto was on stays as it was.
+    expect(tx.userActionAutoReviewPreference.upsert).toHaveBeenCalledWith({
+      where: { userId: "user-1" },
+      create: { userId: "user-1", enabled: true, skipApprovals: true },
+      update: { skipApprovals: true },
+    });
+    expect(tx.userActionApprovalRule.upsert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "a card that does not offer it", card: {}, runOwner: "user-1" },
+    { name: "another member", card: { allowEverything: true as const }, runOwner: "run-owner" },
+  ])("does not turn on Turbo from $name", async ({ card, runOwner }) => {
+    const tx = allowEverythingTx(card, runOwner);
+    const prisma = {
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+
+    await expect(
+      answerRunInput(prisma, {
+        spaceId: "workspace-1",
+        threadId: "thread-1",
+        runId: "run-1",
+        messageId: "message-1",
+        answeredByUserId: "user-1",
+        answer: ALLOW_EVERYTHING_ANSWER,
+      }),
+    ).resolves.toBe(false);
+
+    expect(tx.run.updateMany).not.toHaveBeenCalled();
+    expect(tx.userActionAutoReviewPreference.upsert).not.toHaveBeenCalled();
   });
 
   it("does not resume another member's question as that member", async () => {

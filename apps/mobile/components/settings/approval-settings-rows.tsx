@@ -21,7 +21,7 @@ export function ApprovalModeRow({
   const { t } = useLingui();
   const { settings, pending, loadError } = approvals;
   const choices: { key: ApprovalMode; label: string }[] = [
-    { key: "never", label: t`Never ask` },
+    { key: "never", label: t`Turbo` },
     // Auto needs an approval model; it stays listed while chosen so the choice is visible.
     ...(settings?.checkerAvailable || settings?.mode === "auto"
       ? [{ key: "auto" as const, label: t`Auto` }]

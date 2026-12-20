@@ -59,7 +59,7 @@ texts and send a text as you from the Mac's Messages app. This is your own Messa
 [bot's own number](./hosted-imessage-sms.md). It isn't available on iPhone, which doesn't let apps
 read or send texts. Keep the chat open while the bot works.
 
-The Mac asks before each read. Every send shows an approval card in chat, even in **Never ask**,
+The Mac asks before each read. Every send shows an approval card in chat, even in **Turbo**,
 and then the Mac shows the exact text and who gets it before sending.
 
 Turn on Rakazo under **Full Disk Access** in System Settings → Privacy & Security. Reading needs it,

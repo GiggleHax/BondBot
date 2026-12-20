@@ -16,7 +16,7 @@ Open **Settings → Approvals** and pick a **Mode**:
   data out: commands, typing into a page or app, and opening a site you didn't name. It never
   treats that text as your request, and asks when an action would send your data somewhere you
   didn't point to.
-- **Never ask**: every action runs without waiting, except sending a text as you (see
+- **Turbo**: every action runs without waiting, except sending a text as you (see
   [What always asks](#what-always-asks)). Only Block rules and your spending limit stop one.
 
 The mode works the same in a routine and in a chat app you linked as in the app itself.
@@ -34,6 +34,9 @@ When a bot needs a yes, it posts a card in the chat showing exactly what it want
 - **Allow once**: just this time.
 - **Always allow this tool**, or **Always allow** a site: stop asking for it.
 - **Deny**: the bot doesn't do it and carries on.
+- **Allow everything**: allows this action and turns on **Turbo**, so bots stop asking. It's on
+  cards that offer **Always allow**. While Turbo is on, the web and desktop apps show a bar above
+  the message box with **Turn off**.
 
 Cards never block the chat. Keep talking to the bot, and answer the card whenever you're ready. You
 get a notification when a bot is waiting on you, if notifications are on in the bot's settings.
@@ -52,7 +55,7 @@ mode. **Preview** shows what would happen for a given tool before you change any
 You can also ask a bot in chat, for example "stop asking me every time before you run a command".
 The bot posts a card with the rule it would save, the rule
 there now and where it applies; nothing changes until you choose **Apply now**. It can suggest
-allowing, asking first, blocking, or removing your rule for one tool or one site. In **Never ask**
+allowing, asking first, blocking, or removing your rule for one tool or one site. In **Turbo**
 only a block takes effect, so there it only suggests adding or removing a block. It suggests loosening a rule only
 while the conversation holds no tool result, page, email or another bot's message, and never in a
 routine, a webhook or another bot's message; otherwise change it in **Settings → Approvals**.
@@ -70,7 +73,7 @@ In **Auto** and **Ask**, these always show a card, and **Always allow** doesn't 
 - The first use of your own computer in a space, and of each app on it.
 - Sending a text as you from Messages on your Mac.
 
-**Never ask** still shows a card for a suggested rule or a text sent as you. It refuses
+**Turbo** still shows a card for a suggested rule or a text sent as you. It refuses
 another owner's bot connection when someone else started the run or outside content entered it.
 
 ## Spending limit
@@ -107,8 +110,8 @@ different rules, open its settings and choose **Customize** next to **Approvals*
 
 ## Organization policies
 
-Owners and admins can turn off **Allow Never ask mode** or **Allow permanent approvals** in
-**Settings → Organization → Policies**. In that organization's spaces, a saved Never ask mode
+Owners and admins can turn off **Allow Turbo mode** or **Allow permanent approvals** in
+**Settings → Organization → Policies**. In that organization's spaces, a saved Turbo mode
 then acts as Ask, or saved Always allow rules stop applying, respectively. Turn off both to
 prevent either shortcut. Auto review, Ask and Block rules still apply. Personal settings stay
 intact for other organizations. Changes apply to subsequent tool checks, including in routines,

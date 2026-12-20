@@ -73,9 +73,27 @@ export type ApprovalCardOptions = {
   onceOnly?: boolean;
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
+  /** Turbo is allowed here, so a card that offers Always allow can also turn it on. */
+  allowEverything?: boolean;
 };
 
 export function buildApprovalAskBlock(
+  effectId: string,
+  toolName: string,
+  args: Record<string, unknown>,
+  secrets: string[],
+  options?: ApprovalCardOptions,
+): MessageBlock {
+  const block = approvalAskBlock(effectId, toolName, args, secrets, options);
+  // A flag rather than an action, so apps that predate it keep showing the usual card.
+  return options?.allowEverything &&
+    block.kind === "ask" &&
+    block.actions?.some((action) => action.id === "always")
+    ? { ...block, allowEverything: true }
+    : block;
+}
+
+function approvalAskBlock(
   effectId: string,
   toolName: string,
   args: Record<string, unknown>,

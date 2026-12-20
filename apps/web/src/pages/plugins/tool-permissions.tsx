@@ -112,7 +112,7 @@ export function ToolPermissions({
       ) : null}
       {mode === "never" ? (
         <p className="text-body-sm text-muted-foreground">
-          <Trans>Only Block rules apply in Never ask.</Trans>
+          <Trans>Only Block rules apply in Turbo.</Trans>
         </p>
       ) : null}
       {compact ? (

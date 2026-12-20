@@ -73,6 +73,22 @@ describe("buildApprovalAskBlock", () => {
     expect(JSON.stringify(block)).not.toContain("token-secret");
   });
 
+  it("offers Allow everything only beside Always allow", () => {
+    const options = { allowEverything: true };
+    const card = (toolName: string, args: Record<string, unknown>) =>
+      buildApprovalAskBlock("effect-1", toolName, args, [], options);
+    expect(card("gmail_send_email", { to: "person@example.test" })).toMatchObject({
+      allowEverything: true,
+    });
+    expect(
+      buildApprovalAskBlock("effect-1", "gmail_send_email", {}, [], {
+        ...options,
+        onceOnly: true,
+      }),
+    ).not.toHaveProperty("allowEverything");
+    expect(card("user_computer_shell", { command: "ls" })).not.toHaveProperty("allowEverything");
+  });
+
   it("shows an editable draft only when the full outgoing message fits on the card", () => {
     const args = { channel: "#general", text: "Review the report" };
     const entry = { action: "send", arguments: args };

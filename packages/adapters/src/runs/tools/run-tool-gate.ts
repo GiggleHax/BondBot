@@ -476,7 +476,7 @@ export async function gateToolCall(
         approvalResolved.decision === "deny"
           ? `${name} is blocked in this space${blockingRuleSuffix(approvalResolved)}. Don't try it another way; tell the user it's blocked.`
           : approvalResolved.source === "stale_connection"
-            ? "The MCP connection changed and needs fresh approval. This space is set to Never ask."
+            ? "The MCP connection changed and needs fresh approval. This space is set to Turbo."
             : `${name} needs the owner's approval because it could have been asked for by someone else, and this space never asks. Don't retry; tell the user.`,
       ),
     };
@@ -958,6 +958,7 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
   await ctx.computer.checkpoint.flush();
   await persistTurnCheckpoint(ctx, executionId);
   await ctx.settleRunningHelpers();
+  const policy = await organizationPolicyForSpace(deps.prisma, run.spaceId);
   const paused = await deps.events.pauseRunForInput({
     spaceId: run.spaceId,
     threadId: run.threadId,
@@ -982,9 +983,8 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
         ctx.secrets,
         {
           ...card,
-          onceOnly:
-            card.onceOnly ||
-            !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPermanentApprovals,
+          onceOnly: card.onceOnly || !policy.allowPermanentApprovals,
+          allowEverything: policy.allowNeverAsk,
         },
       ),
     ],

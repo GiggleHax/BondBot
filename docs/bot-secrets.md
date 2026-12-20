@@ -145,7 +145,7 @@ The bot types a saved card with `browser_act` `fill_card`, passing `card` and `s
 }
 ```
 
-Every call that types a saved card asks the person first, naming the card and the site ("Pay with Visa ·· 4242 on shop.example.test?"). Allow once is the only way to approve it; a webhook run's card expires after 30 minutes if nobody answers, and **Never ask** types it without asking. One call types one card on one site, and the page browser types it only while the page is still on that origin, including a payment frame inside it. `postal_code` comes from the billing contact. Approving the card names no amount, so the click that places the order still asks, with the total the page shows; a call that types the card and presses that click asks once, showing both. That click counts against your [spending limit](./approvals.md#spending-limit), if you set one. Every run of the bot hides each saved card number from tool output, in plain, digits-only, spaced and dashed forms. The security code is not hidden, as for a wallet card: at 3 or 4 digits, hiding it would blank every total and order number that contains them.
+Every call that types a saved card asks the person first, naming the card and the site ("Pay with Visa ·· 4242 on shop.example.test?"). Allow once is the only way to approve it; a webhook run's card expires after 30 minutes if nobody answers, and **Turbo** types it without asking. One call types one card on one site, and the page browser types it only while the page is still on that origin, including a payment frame inside it. `postal_code` comes from the billing contact. Approving the card names no amount, so the click that places the order still asks, with the total the page shows; a call that types the card and presses that click asks once, showing both. That click counts against your [spending limit](./approvals.md#spending-limit), if you set one. Every run of the bot hides each saved card number from tool output, in plain, digits-only, spaced and dashed forms. The security code is not hidden, as for a wallet card: at 3 or 4 digits, hiding it would blank every total and order number that contains them.
 
 ## Contacts
 
@@ -173,7 +173,7 @@ each `browser_act` call that signs in with it shows the user a card, such as "Si
 example.com with Work login?" (its title, never a username), naming the one site it fills on (the
 page's, when that is one of its other sites). When the call types the login's authenticator code,
 the card says so under the question: "This types the login's authenticator code." The card shows
-on every such call, also in Never ask and over an Always allow rule; its only answers are Allow
+on every such call, also in Turbo and over an Always allow rule; its only answers are Allow
 once and Deny, and only the person whose run it is can give one. Allowing covers that one call and
 what the card said: the fields of the login the call fills, its code only when the card said so,
 on the site the card named, for the login as it was saved when the card was shown. The call's

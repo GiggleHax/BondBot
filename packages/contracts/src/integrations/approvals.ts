@@ -20,6 +20,8 @@ export const ALWAYS_ALLOW_BATCH_LABEL = "Always allow these tools";
 export const ANY_SITE_RULE_VALUE = "*";
 /** The approval answer that saves an Always allow rule for every site. */
 export const ALLOW_ANY_SITE_ANSWER = "always_any_site";
+/** The approval answer that allows this action and turns on Turbo, which stops asking. */
+export const ALLOW_EVERYTHING_ANSWER = "allow_everything";
 
 export const ConnectionToolPath = z
   .string()

@@ -77,7 +77,7 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
   });
   const saving = change.pending;
   const modes: Array<{ mode: ApprovalMode; label: string }> = [
-    { mode: "never", label: t`Never ask` },
+    { mode: "never", label: t`Turbo` },
     // Auto needs an approval model; it stays listed while chosen so the choice is visible.
     ...(autoReview?.checkerAvailable || autoReview?.mode === "auto"
       ? [{ mode: "auto" as const, label: t`Auto` }]
@@ -181,7 +181,7 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
           {groups.map(({ effect, title }) => {
             const matching = rules.filter((rule) => rule.effect === effect);
             if (matching.length === 0) return null;
-            // Never ask runs everything a block does not stop, so these rules wait for another mode.
+            // Turbo runs everything a block does not stop, so these rules wait for another mode.
             const unused = !approvalRuleApplies(autoReview?.mode, effect);
             return (
               <div

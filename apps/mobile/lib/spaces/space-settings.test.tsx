@@ -364,7 +364,7 @@ it("shows the Space's approval mode and rules right here once approvals are cust
     "Voice",
     "Approvals",
     "Vault",
-    "Approvals: Never ask",
+    "Approvals: Turbo",
     "Rules: 1",
   ]);
 

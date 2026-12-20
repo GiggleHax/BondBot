@@ -53,7 +53,7 @@ are turned on at startup only when the environment configures a model.
 
 ## Approvals
 
-Approvals have three modes in **Settings → Approvals**: Never ask skips ordinary approval prompts, Auto lets an
+Approvals have three modes in **Settings → Approvals**: Turbo skips ordinary approval prompts, Auto lets an
 approval model pass actions that fit the request, and Ask asks before any change. A space starts
 in Auto, which asks like Ask until an approval model is available. Each
 person can allow or block single tools and sites in every mode, and a space can customize its

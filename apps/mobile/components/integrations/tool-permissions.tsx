@@ -107,7 +107,7 @@ export function ToolPermissions({
         <Text style={styles.secondary}>{t`Other approval rules still apply.`}</Text>
       ) : null}
       {mode === "never" ? (
-        <Text style={styles.secondary}>{t`Only Block rules apply in Never ask.`}</Text>
+        <Text style={styles.secondary}>{t`Only Block rules apply in Turbo.`}</Text>
       ) : null}
       {compact
         ? [...grouped.other, ...grouped.reads].map(renderTool)

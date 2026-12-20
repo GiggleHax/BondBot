@@ -8,7 +8,7 @@ export function organizationPolicyRows(policy: OrganizationPolicy) {
     allowCustomApis: t`Allow custom API connections`,
     allowPersonalPlugins: t`Allow personal plugins`,
     allowPersonalModels: t`Allow personal model connections`,
-    allowNeverAsk: t`Allow Never ask mode`,
+    allowNeverAsk: t`Allow Turbo mode`,
     allowPermanentApprovals: t`Allow permanent approvals`,
   };
   return (Object.keys(labels) as (keyof OrganizationPolicy)[])
