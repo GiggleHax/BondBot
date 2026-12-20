@@ -141,9 +141,36 @@ describe("BondBotMark update indicator", () => {
       });
       expect(startUpdate).toHaveBeenCalledTimes(1);
       expect(document.querySelector('[role="dialog"] li strong')?.textContent).toBe("VPN prompt");
+      expect(document.querySelector('[data-testid="bondbot-update-card"]')?.textContent).toContain(
+        "BondBot v0.4.0 is out",
+      );
     } finally {
       cleanup();
     }
+  });
+
+  it("shows an update dot on the BondBot mark when an update is offered", () => {
+    const cleanup = renderMark({
+      availability: baseAvailability,
+      job: null,
+      showUpdate: true,
+      showUpstreamNotice: false,
+      canOpenPopover: true,
+      isUpdating: false,
+      reconnecting: false,
+      reloading: false,
+      applyPending: false,
+      applyError: null,
+      checking: false,
+      skippedVersion: null,
+      checkNow: vi.fn(),
+      startUpdate: vi.fn(),
+      skipCurrentUpdate: vi.fn(),
+      dismissUpstreamNotice: vi.fn(),
+      reloadApp: vi.fn(),
+    });
+    expect(document.querySelector('[data-testid="bondbot-update-dot"]')).toBeTruthy();
+    cleanup();
   });
 
   it("hides the trigger when no update context or non-admin user", () => {

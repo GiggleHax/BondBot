@@ -174,7 +174,22 @@ export function mountBondbotRoutes(
     };
   }
 
-  app.get("/bondbot/status", (c) => c.json(withEta(job)));
+  async function hasSourceFallback(): Promise<boolean> {
+    try {
+      const envText = await deps.readEnvFile();
+      if (readTagState(envText).currentTag !== "local") return false;
+      await access(path.join(deps.config.deployDir, SOURCE_DIR_NAME, ".git"));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  app.get("/bondbot/status", async (c) => {
+    const base = withEta(job);
+    const sourceAvailable = await hasSourceFallback();
+    return c.json({ ...base, sourceAvailable });
+  });
 
   app.post("/bondbot/apply", async (c) => {
     // The body is read before the checks: a wait between them and the claim below would let two
@@ -625,9 +640,10 @@ export function mountBondbotRoutes(
       throw new UpdateFailure("Could not pull the published BondBot image.", pull.output);
     }
     const releaseRef = `refs/tags/v${version}`;
+    const mainRef = `refs/heads/${BONDBOT_GITHUB_BRANCH}`;
     const remote = await deps.run(
       "git",
-      ["ls-remote", BONDBOT_GIT_URL, releaseRef, `${releaseRef}^{}`],
+      ["ls-remote", BONDBOT_GIT_URL, releaseRef, `${releaseRef}^{}`, mainRef],
       {
         cwd: deps.config.deployDir,
         timeoutMs: GITHUB_CHECK_TIMEOUT_MS,
@@ -642,15 +658,53 @@ export function mountBondbotRoutes(
           return [name, sha];
         }),
     );
-    const sha = refs.get(`${releaseRef}^{}`) ?? refs.get(releaseRef);
+    const tagSha = refs.get(`${releaseRef}^{}`) ?? refs.get(releaseRef);
+    const mainSha = refs.get(mainRef);
     const id = await images.tagged(ref);
-    if (!remote.ok || !sha || !FULL_SHA.test(sha) || !id || (await images.revision(id)) !== sha) {
+    const revision = id ? await images.revision(id) : null;
+    // Prefer the exact release tag when present; fall back to main HEAD when the image was
+    // published on a main push before the separate desktop workflow created the Git tag.
+    const expectedSha = tagSha ?? mainSha;
+    let verifiedSha =
+      remote.ok && expectedSha && FULL_SHA.test(expectedSha) && revision === expectedSha
+        ? expectedSha
+        : null;
+    if (!verifiedSha && !tagSha && remote.ok && revision && FULL_SHA.test(revision)) {
+      const sourceDir = path.join(deps.config.deployDir, SOURCE_DIR_NAME);
+      let hasCheckout = false;
+      try {
+        await access(path.join(sourceDir, ".git"));
+        hasCheckout = true;
+      } catch {
+        hasCheckout = false;
+      }
+      if (hasCheckout) {
+        const git = (args: string[]) =>
+          deps.run(
+            "git",
+            ["-c", `safe.directory=${sourceDir}`, "-c", "core.hooksPath=/dev/null", ...args],
+            { cwd: sourceDir, timeoutMs: GITHUB_CHECK_TIMEOUT_MS },
+          );
+        const fetched = await git(["fetch", BONDBOT_GIT_URL, mainRef]);
+        if (fetched.ok) {
+          const [ancestor, versionShow] = await Promise.all([
+            git(["merge-base", "--is-ancestor", revision, "FETCH_HEAD"]),
+            git(["show", `${revision}:apps/web/src/lib/bondbot-version.ts`]),
+          ]);
+          const shownVersion = versionShow.ok ? parseBondbotVersionFile(versionShow.stdout) : null;
+          if (ancestor.ok && shownVersion === version) {
+            verifiedSha = revision;
+          }
+        }
+      }
+    }
+    if (!verifiedSha || !id) {
       throw new UpdateFailure(
         "Published BondBot image does not match the Git release tag.",
         remote.output,
       );
     }
-    return { id, ref, sha, uiVersion: version, apiVersion: null };
+    return { id, ref, sha: verifiedSha, uiVersion: version, apiVersion: null };
   }
 
   async function syncSourceCheckout(

@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { lingui } from "@lingui/vite-plugin";
 import { buildIdAt } from "@rakazo/contracts/client-build";
@@ -6,6 +7,7 @@ import {
   COMPUTER_SCREEN_RUNTIME_PATH,
   contentSecurityPolicyFor,
 } from "@rakazo/contracts/content-security-policy";
+import { parseBondbotChangelog } from "@rakazo/core/bondbot-update";
 import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
@@ -36,6 +38,13 @@ export default defineConfig(({ command, mode }) => {
     createServiceLogger({ service: "rakazo-web" }),
   );
   const { api, allowedHosts, appPolicy, instanceTheme } = settings;
+  const changelogPath = path.resolve(
+    import.meta.dirname,
+    "../../docs/bondbot/CHANGELOG-BONDBOT.md",
+  );
+  const changelogReleases = existsSync(changelogPath)
+    ? parseBondbotChangelog(readFileSync(changelogPath, "utf8"))
+    : [];
   // Set by the server built from this config; reusing one config object for two servers would
   // leave the last one's list.
   let proxyHosts: readonly string[] | true = [];
@@ -68,7 +77,10 @@ export default defineConfig(({ command, mode }) => {
         },
       },
     },
-    define: { "import.meta.env.RAKAZO_BUILD": JSON.stringify(buildId) },
+    define: {
+      "import.meta.env.RAKAZO_BUILD": JSON.stringify(buildId),
+      "import.meta.env.BONDBOT_CHANGELOG": JSON.stringify(changelogReleases),
+    },
     plugins: [
       // Rolldown pastes tldts's suffix trie into every charCodeAt call.
       dedupeTldtsTrie(),

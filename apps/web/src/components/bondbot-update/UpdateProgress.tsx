@@ -10,7 +10,7 @@ import "./update-progress.css";
 function StepIcon({ state }: { state: UpdateStepState }) {
   if (state === "done") {
     return (
-      <span className="grid size-3.5 shrink-0 place-items-center rounded-full bg-muted-foreground text-background">
+      <span className="bb-step-done grid size-4 shrink-0 place-items-center rounded-full bg-emerald-500 text-white shadow-[0_0_8px_rgb(16_185_129/0.45)]">
         <Check className="size-2.5" strokeWidth={3.5} aria-hidden="true" />
       </span>
     );
@@ -19,18 +19,18 @@ function StepIcon({ state }: { state: UpdateStepState }) {
     return (
       <span
         aria-hidden="true"
-        className="size-3.5 shrink-0 rounded-full border-[1.5px] border-muted-foreground/30 border-t-foreground motion-safe:animate-spin"
+        className="bb-step-active size-4 shrink-0 rounded-full border-2 border-primary/25 border-t-primary motion-safe:animate-spin"
       />
     );
   }
   if (state === "failed") {
     return (
-      <span className="grid size-3.5 shrink-0 place-items-center rounded-full bg-destructive text-background">
+      <span className="grid size-4 shrink-0 place-items-center rounded-full bg-destructive text-background">
         <X className="size-2.5" strokeWidth={3.5} aria-hidden="true" />
       </span>
     );
   }
-  return <CircleDashed className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />;
+  return <CircleDashed className="size-4 shrink-0 text-muted-foreground/60" aria-hidden="true" />;
 }
 
 /** The running update as a checklist, with a moving bar and the live activity under it. */
@@ -123,7 +123,12 @@ export function UpdateProgress({ job }: { job: BondbotUpdateJob }) {
         </p>
       ) : null}
       {job.phase === "succeeded" ? (
-        <p className="text-body-sm text-foreground">{job.message} Reloading.</p>
+        <div className="flex flex-col gap-1.5" data-succeeded="true">
+          <div className="bb-update-bar bb-update-bar-done w-full text-emerald-400">
+            <div className="bb-update-fill bb-update-fill-done" style={{ width: "100%" }} />
+          </div>
+          <p className="text-body-sm font-medium text-emerald-400">{job.message} Reloading.</p>
+        </div>
       ) : null}
       {job.error ? <p className="text-label break-words text-destructive">{job.error}</p> : null}
       {job.logTail && job.phase === "failed" ? (

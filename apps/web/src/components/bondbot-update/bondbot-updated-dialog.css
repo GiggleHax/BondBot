@@ -1,0 +1,75 @@
+/* Post-update release notes dialog surface and accent styling. */
+.bb-updated-overlay {
+  background-color: rgb(0 0 0 / 0.72);
+}
+
+.bb-updated-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  background-color: #181a1f;
+  color: #f3f5f8;
+  border: 1px solid rgb(255 255 255 / 0.08);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
+}
+
+.bb-updated-title {
+  color: #f3f5f8;
+}
+
+.bb-updated-version {
+  color: #2f88ff;
+}
+
+.bb-updated-dot {
+  background-color: #2f88ff;
+}
+
+.bb-updated-text {
+  color: #c5cbd4;
+}
+
+.bb-updated-strong {
+  color: #eef1f6;
+}
+
+.bb-updated-code {
+  background-color: rgb(255 255 255 / 0.08);
+  color: #eef1f6;
+}
+
+.bb-updated-button {
+  background-color: #2576e5;
+  color: #ffffff;
+}
+
+.bb-updated-button:hover {
+  background-color: #3484f2;
+}
+
+.bb-updated-button:active {
+  background-color: #1f67cc;
+}
+
+.bb-updated-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.16) transparent;
+}
+
+.bb-updated-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.bb-updated-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.bb-updated-scroll::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 0.16);
+  border-radius: 999px;
+}
+
+.bb-updated-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgb(255 255 255 / 0.28);
+}

@@ -1,27 +1,35 @@
 /* The update bar keeps moving while work runs, so a long step never looks stuck. */
 .bb-update-bar {
   position: relative;
-  height: 8px;
+  height: 10px;
   overflow: hidden;
   border-radius: 999px;
   background: color-mix(in oklab, currentColor 12%, transparent);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.25);
 }
 
 .bb-update-fill {
   position: relative;
   height: 100%;
-  min-width: 8px;
+  min-width: 10px;
   border-radius: 999px;
   background: linear-gradient(
     90deg,
-    oklch(0.75 0.14 230),
-    oklch(0.68 0.16 280),
-    oklch(0.77 0.15 160),
-    oklch(0.75 0.14 230)
+    oklch(0.75 0.16 230),
+    oklch(0.68 0.18 285),
+    oklch(0.78 0.16 155),
+    oklch(0.75 0.16 230)
   );
   background-size: 200% 100%;
-  box-shadow: 0 0 10px 0 oklch(0.75 0.14 230 / 0.7);
+  box-shadow:
+    0 0 12px 0 oklch(0.75 0.16 230 / 0.75),
+    0 0 4px 0 oklch(0.78 0.16 155 / 0.45);
   transition: width 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bb-update-fill-done {
+  background: linear-gradient(90deg, oklch(0.72 0.18 155), oklch(0.82 0.16 165));
+  box-shadow: 0 0 14px 0 oklch(0.75 0.18 155 / 0.8);
 }
 
 /* Pixel blocks marching along the filled part. */
@@ -29,17 +37,22 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: repeating-linear-gradient(90deg, transparent 0 6px, rgb(255 255 255 / 0.35) 6px 8px);
+  background: repeating-linear-gradient(90deg, transparent 0 6px, rgb(255 255 255 / 0.38) 6px 8px);
   content: "";
+}
+
+.bb-update-pulse-dot {
+  background: oklch(0.78 0.17 155);
+  box-shadow: 0 0 0 0 oklch(0.78 0.17 155 / 0.7);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .bb-update-fill {
-    animation: bb-update-flow 1.8s linear infinite;
+    animation: bb-update-flow 1.6s linear infinite;
   }
 
   .bb-update-fill::after {
-    animation: bb-update-march 600ms linear infinite;
+    animation: bb-update-march 550ms linear infinite;
   }
 
   /* A light crossing the whole track, ahead of the fill too. */
@@ -47,9 +60,21 @@
     position: absolute;
     inset: 0;
     width: 35%;
-    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.45), transparent);
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.5), transparent);
     content: "";
-    animation: bb-update-sweep 1.4s ease-in-out infinite;
+    animation: bb-update-sweep 1.3s ease-in-out infinite;
+  }
+
+  .bb-step-done {
+    animation: bb-step-pop 280ms cubic-bezier(0.22, 1.4, 0.36, 1) both;
+  }
+
+  .bb-step-active {
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--primary) 22%, transparent);
+  }
+
+  .bb-update-pulse-dot {
+    animation: bb-dot-pulse 2s ease-out infinite;
   }
 }
 
@@ -71,5 +96,28 @@
   }
   to {
     transform: translateX(300%);
+  }
+}
+
+@keyframes bb-step-pop {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.4;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes bb-dot-pulse {
+  0% {
+    box-shadow: 0 0 0 0 oklch(0.78 0.17 155 / 0.7);
+  }
+  70% {
+    box-shadow: 0 0 0 6px oklch(0.78 0.17 155 / 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 oklch(0.78 0.17 155 / 0);
   }
 }

@@ -75,6 +75,8 @@ class BondbotUpdateForbiddenError extends ClientError {
 declare const __BONDBOT_SERVER_UI_VERSION__: string;
 
 const CHECK_CACHE_TTL_MS = 5 * 60 * 1000;
+const ERROR_CACHE_TTL_MS = 15 * 1000;
+const SIDECAR_SOURCE_CACHE_TTL_MS = 60 * 1000;
 const UPSTREAM_CACHE_TTL_MS = 60 * 60 * 1000;
 const UPSTREAM_FAILURE_RETRY_MS = 15 * 60 * 1000;
 const GITHUB_FETCH_TIMEOUT_MS = 10_000;
@@ -131,6 +133,9 @@ export function resetBondbotUpdateStateForTests() {
   inFlightReleaseCheck = null;
   cachedUpstream = null;
   inFlightUpstreamCheck = null;
+  imageCheckCache.clear();
+  inFlightImageChecks.clear();
+  sidecarSourceCache.clear();
   sourceJob = {
     jobId: null,
     running: false,
@@ -212,7 +217,8 @@ async function fetchRemoteRelease(
   fetchImpl: typeof fetch,
   force: boolean,
 ): Promise<CachedRemoteRelease> {
-  if (!force && cachedRelease && Date.now() - cachedRelease.fetchedAtMs < CHECK_CACHE_TTL_MS) {
+  const cacheTtl = cachedRelease?.checkError ? ERROR_CACHE_TTL_MS : CHECK_CACHE_TTL_MS;
+  if (!force && cachedRelease && Date.now() - cachedRelease.fetchedAtMs < cacheTtl) {
     return cachedRelease;
   }
   if (!force && inFlightReleaseCheck) return inFlightReleaseCheck;
@@ -651,6 +657,53 @@ async function readSourceUiVersion(repoRoot: string | null): Promise<string | un
 const IMAGE_CHECK_TTL_MS = 60_000;
 const imageCheckCache = new Map<string, { checkedAtMs: number; published: boolean }>();
 const inFlightImageChecks = new Map<string, Promise<boolean>>();
+const sidecarSourceCache = new Map<string, { checkedAtMs: number; available: boolean }>();
+
+async function canSidecarBuildFromSource(
+  deps: RouterDeps,
+  fetchImpl: typeof fetch,
+  force = false,
+): Promise<boolean> {
+  const baseUrl = deps.env?.bondbotUpdaterUrl?.trim().replace(/\/$/, "");
+  const token = deps.env?.bondbotUpdaterToken?.trim();
+  if (!baseUrl || !token) return false;
+  const canCache = fetchImpl === fetch && !force;
+  if (canCache) {
+    const cached = sidecarSourceCache.get(baseUrl);
+    if (cached && Date.now() - cached.checkedAtMs < SIDECAR_SOURCE_CACHE_TTL_MS) {
+      return cached.available;
+    }
+  }
+  try {
+    const headers = { authorization: `Bearer ${token}` };
+    const statusRes = await fetchImpl(`${baseUrl}/bondbot/status`, {
+      method: "GET",
+      headers,
+      cache: "no-store",
+      signal: AbortSignal.timeout(3_000),
+    });
+    if (!statusRes.ok) return false;
+    const statusBody = (await statusRes.json()) as { sourceAvailable?: unknown };
+    let available: boolean;
+    if (typeof statusBody.sourceAvailable === "boolean") {
+      available = statusBody.sourceAvailable;
+    } else {
+      const stateRes = await fetchImpl(`${baseUrl}/state`, {
+        method: "GET",
+        headers,
+        cache: "no-store",
+        signal: AbortSignal.timeout(3_000),
+      });
+      if (!stateRes.ok) return false;
+      const stateBody = (await stateRes.json()) as { currentTag?: unknown };
+      available = stateBody.currentTag === "local";
+    }
+    if (canCache) sidecarSourceCache.set(baseUrl, { checkedAtMs: Date.now(), available });
+    return available;
+  } catch {
+    return false;
+  }
+}
 
 async function hasPublishedAppImage(
   fetchImpl: typeof fetch,
@@ -768,16 +821,20 @@ export async function getBondbotUpdateAvailability(
     latestUiVersion: release.latestUiVersion,
     latestApiVersion: release.latestApiVersion,
   });
-  // Only query GHCR when the server itself is behind; stale tabs already know serverUiVersion is current.
-  const updateAvailable =
-    newerVersion &&
-    (mode === "source" ||
-      (serverNewer &&
-        (await hasPublishedAppImage(
-          fetchImpl,
-          release.latestUiVersion ?? release.latestApiVersion,
-          force,
-        ))));
+  // Only query GHCR when the server itself is behind; if no GHCR release image is published yet,
+  // sidecar installs with a local `src/` checkout and `local` tag can still update from GitHub.
+  let updateAvailable = false;
+  if (newerVersion) {
+    if (mode === "source") {
+      updateAvailable = true;
+    } else if (serverNewer) {
+      const targetVersion = release.latestUiVersion ?? release.latestApiVersion;
+      const published = await hasPublishedAppImage(fetchImpl, targetVersion, force);
+      updateAvailable =
+        published ||
+        (mode === "sidecar" && (await canSidecarBuildFromSource(deps, fetchImpl, force)));
+    }
+  }
 
   return {
     canManage: true,

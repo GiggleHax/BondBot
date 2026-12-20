@@ -16,6 +16,7 @@ import {
 import { BONDBOT_VERSION } from "../../lib/bondbot-version";
 import { connectionMonitor } from "../../lib/connection-status";
 import {
+  bondbotPendingUpdateFromPreference,
   bondbotSkippedVersionPreference,
   isUpstreamNoticeDismissed,
   rakazoUpstreamDismissedPreference,
@@ -120,6 +121,8 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
     }),
     enabled: Boolean(userId),
     staleTime: 5 * 60_000,
+    refetchInterval: 5 * 60_000,
+    refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     retry: false,
   });
@@ -361,6 +364,7 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
 
   useTimeout(
     () => {
+      bondbotPendingUpdateFromPreference.set(BONDBOT_VERSION);
       window.location.reload();
     },
     reloading ? RELOAD_DELAY_MS : null,
@@ -403,7 +407,7 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
     reconnectAttempts.current = 0;
     setReconnecting(false);
     // A restarted updater has no record of the job; the new version then speaks for itself.
-    if (next.phase === "idle" && job) {
+    if (next.phase === "idle" && jobRef.current) {
       setPollingProgress(false);
       setReloading(true);
       return;
@@ -434,6 +438,7 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
     startingRef.current = true;
     applySave.reset();
     bondbotSkippedVersionPreference.set(null);
+    bondbotPendingUpdateFromPreference.set(BONDBOT_VERSION);
     void (async () => {
       try {
         const current = await bestEffort("check running BondBot update", readProgress());
@@ -484,6 +489,7 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
   }
 
   function reloadApp() {
+    bondbotPendingUpdateFromPreference.set(BONDBOT_VERSION);
     window.location.reload();
   }
 
