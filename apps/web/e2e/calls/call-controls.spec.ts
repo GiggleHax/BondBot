@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
 
-// BondBot turns phone calls and read-aloud off in favour of voice notes.
-test("a connected voice adds no call button and no read-aloud", async ({ page }, testInfo) => {
+// BondBot turns phone calls off in favour of voice notes. Read-aloud stays on the message menu.
+test("a connected voice adds no call button and still offers read-aloud", async ({
+  page,
+}, testInfo) => {
   const stamp = Date.now();
   await signup(page, `calls-off-${stamp}@rakazo.test`, "password12", "Calls Off");
   await completeOnboarding(page);
@@ -27,7 +29,7 @@ test("a connected voice adds no call button and no read-aloud", async ({ page },
   await message.hover();
   await message.getByRole("button", { name: "More" }).click();
   await expect(page.getByRole("menuitem").first()).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "Read aloud" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Read aloud" })).toBeVisible();
   await expect(page.getByTestId("chat-header")).toBeVisible();
   await expect(page.getByTestId("call-button")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "chat-without-calls");
