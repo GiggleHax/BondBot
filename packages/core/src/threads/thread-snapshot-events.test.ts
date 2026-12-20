@@ -2917,6 +2917,19 @@ describe("thread event reduction from sparse live events", () => {
     );
     expect(view?.messages[0]?.threadId).toBe("chat");
   });
+
+  it("removes selectively deleted messages on thread.messages_deleted", () => {
+    const m1 = liveMessage("m1", [{ kind: "text", text: "keep 1" }], 1);
+    const m2 = liveMessage("m2", [{ kind: "text", text: "delete me" }], 2);
+    const m3 = liveMessage("m3", [{ kind: "text", text: "keep 3" }], 3);
+    const view = reduceThreadSnapshot(liveSnapshot([m1, m2, m3]), {
+      type: "thread.messages_deleted",
+      seq: 4,
+      payload: { messageIds: ["m2"] },
+    });
+    expect(view?.messages.map((m) => m.id)).toEqual(["m1", "m3"]);
+    expect(view?.cursor).toBe(4);
+  });
 });
 
 type LiveSnapshot = Omit<LiveThreadSnapshot, "members"> & {

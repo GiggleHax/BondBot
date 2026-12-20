@@ -3,10 +3,28 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
-## v0.41.0 / 1.43.0 (2026-12-20)  New Retro Computer Sounds
+## v0.42.0 / 1.44.0 (2026-12-20)  New Retro Computer Sounds
 
 - **Voted Retro computer sounds**: the round 12 winners replace the old set. Defaults are **Bit key** (your keys), **Data burst** (sent), **Machine murmur** (thinking), **Signal blip** (working), **Robot murmur** (typing), **Robot hello** (needs you) and **Dim arp down** (error). Sounds that were not voted keep are removed; RetroQuake is unchanged.
 - **Existing bots re-dealt once** so they pick up the new defaults; sounds chosen by hand for a bot are kept. **Needs you: same as Error** now follows the chosen error sound.
+- **Also included**: the Option 2 bot panel cleanup (compact LED telemetry, redacted IP, hidden plan cost, voice chat and VPN warnings removed).
+
+## v0.41.0 / 1.43.0 (2026-12-19)  Bot Context Control, Pause/Standby, Isolation Modes & Selective Message Deletion
+
+- **Bot Pause / Full Standby**: pause any bot individually (or in bulk) from the sidebar hover control, sidebar context menu, or Bot Settings. Pausing cancels in-flight runs and expires computer leases, blocks user sends, routines, webhooks, email, and peer triggers, dims the sidebar row with a `Paused` preview, and shows a Resume banner above the composer while letting you prune history or switch models safely.
+- **Tiered Isolation Modes (`Connected` / `Isolated` / `Chat-Only` + `Custom`)**: configure each bot's context boundaries at creation, from the sidebar `Context & Isolation` submenu, bulk menu, or Bot Settings. `Isolated` keeps only that bot's private memories and skills while hiding it from other bots and blocking shared memory, shared/plugin skills, peer messaging, fleet tools, cross-chat history, and Space boards. `Chat-Only` runs on conversation history and instructions only. Switching models across providers rotates session affinity (`contextEpoch`) for clean replay.
+- **Selective Message Deletion & Rewind**: delete an individual message, rewind with **Delete from here down**, or multi-select messages (with Shift+click range selection) from the message `...` menu or sidebar menu. Permanently removes messages and orphaned screenshots, scrubs affected compaction summaries, rotates `contextEpoch`, and syncs live across open tabs.
+- **Expanded Clear Conversation**: independent checkboxes when clearing a bot let you clear conversation history, bot private memories/scratchpad, and bot private/taught skills individually or all at once — without ever touching Space-shared memories or skills.
+- **Granular Memory & Skill Controls**: per-bot 3-way `Auto` / `Ask first` / `Off` controls for automatic memory and skill creation. `Ask first` routes proposed memories and skills to Suggestions with one-click **Save Private**, **Save Shared**, or **Decline**. Bot-created skills default to bot-private (`botId`) with one-click **Share to Space** alongside manual **+ New note** creation and Private ↔ Shared scope moves.
+- **Subtle Inline Sidebar UI (Option 1) & Mobile Parity**: keeps the chat header uncluttered by showing quiet micro-icons (`Paused`, `Isolated`, `Chat-Only`, `Custom`) beside bot names in the sidebar, plus Expo Mobile parity for pause/resume, isolation settings, selective message deletion, expanded clear, and Private/Shared suggestion approval.
+
+## v0.40.5 / 1.42.5 (2026-12-19)  Instant Sends, Audit Bug Fixes, Color-Keeping Bot Panel & Sidebar
+
+- **Instant message sends**: removed the floating `liftSentMessage` send clone animation and published optimistic messages synchronously in `sendQueue` so bubbles appear immediately on submit.
+- **Bot panel telemetry (colors kept)**: replaced wrapping inline usage chips with a full-width colored `RAM` / `CPU` / `SPACE` bar strip (with inline **Adjust space** when storage is low), removed duplicate VPN alert box and duplicate `Storage`/`Tunnel` tiles, and accented `Model` / `Control` footer tiles.
+- **Sidebar declutter (colors kept)**: kept avatars flush left by moving VPN flag medallions to compact trailing colored pills (preserving the amber OPSEC dot), aligned Mission Control button to `36px`, and gated `PasskeyOffer` / `PointAskOffer` behind `!onboardingVisible`.
+- **Audit bug fixes**: fixed group `/app/g/` routines route, removed duplicate `Copy` menu item, fixed `BotUsageLine` double tooltip, matched `SlashPicker` scrolling/popover styling to `MentionPicker`, removed mobile duplicate `<iframe>`, routed docked Wake through `wakeComputer()`, aligned proxy timeout (`12s` vs client `15s`), fixed `busyBotName` error wiping, heartbeat listener cleanup, `autoReconnectAttempts` reset, `pendingWakeFeedbackBotId` cleanup, `ownedComputer` gating, `screenProbeUrl`, FPS interval leak, amber `0 fps` badge, `DockedScreen` `leaveFull`/dialog/asleep guards, `hostLow` CTA, and shrink-storage copy.
+- **Also included from `main`**: Option B bulk memory triage & main memory warning dialog, and desktop chat header Meetings button removal.
 
 ## v0.40.4 / 1.42.4 (2026-12-17)  Compact New Bot Dialog
 

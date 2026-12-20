@@ -4,6 +4,7 @@ import { Id } from "../ids.js";
 export const ProductEventType = z.enum([
   "thread.message.created",
   "thread.cleared",
+  "thread.messages_deleted",
   "thread.message.updated",
   "thread.message.reaction",
   "thread.progress",

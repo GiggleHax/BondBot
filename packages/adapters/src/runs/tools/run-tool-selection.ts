@@ -1,5 +1,5 @@
 import type { ConnectorRoute, ConnectorTool, DevSandboxProviderMethods } from "@rakazo/adapter-kit";
-import type { BotMessageIntent } from "@rakazo/contracts";
+import type { BotContextPolicy, BotMessageIntent } from "@rakazo/contracts";
 import {
   disabledBuiltinToolSet,
   FLEET_TOOL_NAMES,
@@ -310,7 +310,17 @@ export function selectBuiltinToolsForRun(options: {
   emailClaimable?: boolean;
   /** The inbox may be read and this server can send email. */
   emailSend?: boolean;
+  /** Per-bot context isolation and auto-creation policy. */
+  contextPolicy?: BotContextPolicy;
 }) {
+  const ctxPolicy = options.contextPolicy;
+  const allowOwnMemory = ctxPolicy?.allowOwnMemory ?? true;
+  const allowSharedMemory = ctxPolicy?.allowSharedMemory ?? true;
+  const allowMemoryWrite = allowOwnMemory && (ctxPolicy?.autoMemoryMode ?? "auto") !== "off";
+  const allowOwnSkills = ctxPolicy?.allowOwnSkills ?? true;
+  const allowSharedSkills = ctxPolicy?.allowSharedSkills ?? true;
+  const allowSkillWrite = allowOwnSkills && (ctxPolicy?.autoSkillMode ?? "auto") !== "off";
+  const allowInterBot = ctxPolicy?.allowInterBotComms ?? true;
   const disabled = disabledBuiltinToolSet(options.disabledBuiltinTools);
   const ownerStartedRun = isOwnerStartedRun(
     options.trigger,
@@ -424,6 +434,26 @@ export function selectBuiltinToolsForRun(options: {
       (options.historyRetrievalEnabled ||
         !["search_history", "read_history"].includes(tool.name)) &&
       (!options.ownPromptOnly || OWN_PROMPT_ONLY_TOOLS.has(tool.name)) &&
+      (allowMemoryWrite ||
+        ![
+          "remember",
+          "delete_shared_memory",
+          "save_memory",
+          "forget_memory",
+          "suggest_team_learning",
+        ].includes(tool.name)) &&
+      (allowSharedMemory || tool.name !== "delete_shared_memory") &&
+      (allowOwnMemory ||
+        (!["read_memory_archive", "recall_memory", "reflect_memory"].includes(tool.name) &&
+          !tool.name.startsWith("scratchpad_"))) &&
+      (allowSkillWrite || !["skill_create", "skill_update", "skill_delete"].includes(tool.name)) &&
+      (allowOwnSkills || allowSharedSkills || tool.name !== "skill_read") &&
+      (allowInterBot ||
+        (!FLEET_TOOL_NAMES_SET.has(tool.name) &&
+          !["message_bot", "handoff_to_bot", "post_to_group", "board_tickets"].includes(
+            tool.name,
+          ) &&
+          !tool.name.startsWith("ticket_"))) &&
       (options.meetingTranscriptsAvailable || tool.name !== READ_MEETING_TRANSCRIPT) &&
       (options.teamChatCapabilities?.broadcastReply || tool.name !== BROADCAST_TEAM_CHAT_REPLY) &&
       (options.teamChatCapabilities?.messageLinks || tool.name !== GET_TEAM_CHAT_MESSAGE_LINK) &&

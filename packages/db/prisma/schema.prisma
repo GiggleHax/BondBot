@@ -1432,6 +1432,18 @@ model Bot {
   sectionId         String?
   section           BotSection?       @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   archivedAt        DateTime?
+  pausedAt          DateTime?
+  /// "connected" | "isolated" | "chat_only" | "custom"
+  contextMode       String            @default("connected")
+  allowOwnMemory    Boolean           @default(true)
+  allowSharedMemory Boolean           @default(true)
+  /// "auto" | "ask" | "off"
+  autoMemoryMode    String            @default("auto")
+  allowOwnSkills    Boolean           @default(true)
+  allowSharedSkills Boolean           @default(true)
+  /// "auto" | "ask" | "off"
+  autoSkillMode     String            @default("auto")
+  allowInterBotComms Boolean          @default(true)
   parentBotId       String?
   spawnKey          String?
   memoryScope       String?
@@ -1477,6 +1489,7 @@ model Bot {
   routines          Routine[]
   scratchpadItems   ScratchpadItem[]
   taughtSkills      TaughtSkill[]
+  privateSkills     AgentSkill[]
   memoryDocuments   MemoryDocument[]
   agentHome         AgentHome?
   browserProfile    BrowserProfile?
@@ -1621,6 +1634,8 @@ model Thread {
   historyCompactedUpToSeq     Int?
   historyCompactionSummary    String?    @db.Text
   historyCompactionGeneration Int        @default(0)
+  /// Bumped when messages are deleted, cleared, or provider changes to invalidate session caches.
+  contextEpoch                Int        @default(0)
   /// After a summary came back over the size limit, compaction waits until nextMessageSeq reaches this.
   historyCompactionRetryAfterSeq Int?
   reads                       ThreadRead[]
@@ -2417,6 +2432,9 @@ model AgentSkill {
   spaceId     String?
   space       Space?    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   userId      String?
+  /// When set, this skill is private to the owning bot; null means Space/Account/Organization shared.
+  botId       String?
+  bot         Bot?     @relation(fields: [botId], references: [id], onDelete: Cascade)
   name        String
   description String
   content     String
@@ -2437,6 +2455,7 @@ model AgentSkill {
   @@index([organizationId])
   @@index([spaceId, userId])
   @@index([installId])
+  @@index([botId])
   // Case-insensitive unique index agent_skills_spaceId_userId_name_lower_key is created in SQL.
   @@map("agent_skills")
 }
@@ -2574,6 +2593,14 @@ model MemorySuggestion {
   proposerUserId String
   sourceRunId    String?
   sourceThreadId String?
+  /// "memory" | "skill"
+  kind           String    @default("memory")
+  /// Optional memory document path (e.g. MEMORY.md) or skill name.
+  title          String?
+  /// Optional skill description for kind = "skill".
+  description    String?
+  /// Proposed scope: "bot" (private) or "user" (Space shared).
+  targetScope    String    @default("bot")
   content        String
   /// "pending", "approved" or "rejected".
   status         String    @default("pending")

@@ -9,11 +9,6 @@ import { toast } from "@rakazo/ui-web";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { countryNameFor, UNKNOWN_COUNTRY, vpnProfileLabel } from "../../components/vpn/vpn-labels";
 import type { OpsecWarning } from "../../components/vpn/vpn-opsec";
-import {
-  dismissibleOpsecWarningIds,
-  filterIgnoredOpsecWarnings,
-  vpnOpsecWarnings,
-} from "../../components/vpn/vpn-opsec";
 import type { createSpaceRpc } from "../../lib/query/rpc";
 import { vpnChanges } from "../../lib/query/space-changes";
 import { useEventListener } from "../../lib/use-event-listener";
@@ -48,67 +43,6 @@ function activeTabOnline(): boolean {
 
 function vpnToastId(botId: string): string {
   return `vpn-down-${botId}`;
-}
-
-/** Privacy warnings already shown this browser session, so a reload does not repeat them. */
-const OPSEC_SEEN_KEY = "bondbot.opsecSeen";
-/** Privacy warnings the user explicitly dismissed across sessions. */
-const OPSEC_IGNORED_KEY = "bondbot.opsecIgnored";
-
-function opsecSeen(): Set<string> {
-  try {
-    return new Set(JSON.parse(sessionStorage.getItem(OPSEC_SEEN_KEY) ?? "[]") as string[]);
-  } catch {
-    return new Set();
-  }
-}
-
-function readIgnoredOpsec(): Set<string> {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(OPSEC_IGNORED_KEY) ?? "[]");
-    return Array.isArray(parsed)
-      ? new Set(parsed.filter((entry): entry is string => typeof entry === "string"))
-      : new Set();
-  } catch {
-    return new Set();
-  }
-}
-
-function writeIgnoredOpsec(ignored: ReadonlySet<string>): void {
-  try {
-    localStorage.setItem(OPSEC_IGNORED_KEY, JSON.stringify([...ignored].slice(-500)));
-  } catch {
-    // Private mode or full storage: keep dismissing in memory for this session.
-  }
-}
-
-/** Toasts each new shared-address or wrong-country warning once; outages have their own toast. */
-function toastNewOpsecWarnings(
-  warnings: OpsecWarning[],
-  openBot?: (botId: string) => void,
-  onDismiss?: (warningId: string) => void,
-): void {
-  const seen = opsecSeen();
-  let changed = false;
-  for (const warning of warnings) {
-    if (warning.kind !== "shared-ip" && warning.kind !== "wrong-country") continue;
-    if (seen.has(warning.id)) continue;
-    seen.add(warning.id);
-    changed = true;
-    const botId = warning.botIds[0];
-    toast.warning(warning.message, {
-      id: `opsec-${warning.id}`,
-      duration: 15_000,
-      action: openBot && botId ? { label: "Change VPN", onClick: () => openBot(botId) } : undefined,
-      cancel: onDismiss ? { label: "Dismiss", onClick: () => onDismiss(warning.id) } : undefined,
-    });
-  }
-  if (!changed) return;
-  try {
-    sessionStorage.setItem(OPSEC_SEEN_KEY, JSON.stringify([...seen].slice(-200)));
-  } catch {
-    // Private mode: the toast may show again next load.
-  }
 }
 
 export function vpnOutageLabel(status: BotVpnStatus, overview: ComputerVpnOverview): string | null {
@@ -154,9 +88,6 @@ export function useComputerVpn({
   const [pendingBotId, setPendingBotId] = useState<string | null>(null);
   const [resolvingPromptId, setResolvingPromptId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [ignoredOpsec, setIgnoredOpsec] = useState<Set<string>>(readIgnoredOpsec);
-  const ignoredOpsecRef = useRef(ignoredOpsec);
-  ignoredOpsecRef.current = ignoredOpsec;
   // Counts requests, so an answer arriving after a newer request (or a space change) is dropped.
   const latestRequest = useRef(0);
   const previousStates = useRef(new Map<string, BotVpnStatus["state"]>());
@@ -246,57 +177,19 @@ export function useComputerVpn({
     hasLoaded.current = true;
   }, []);
 
-  const dismissAllOpsecWarnings = useCallback((warningIds?: readonly string[]) => {
-    const ids =
-      warningIds ??
-      dismissibleOpsecWarningIds(
-        vpnOpsecWarnings(
-          overviewRef.current,
-          (botId) => botNamesRef.current?.get(botId) ?? "A bot",
-        ),
-      );
-    if (ids.length === 0) return;
-    setIgnoredOpsec((current) => {
-      let next: Set<string> | null = null;
-      for (const id of ids) {
-        if (current.has(id)) continue;
-        next ??= new Set(current);
-        next.add(id);
-      }
-      if (!next) return current;
-      ignoredOpsecRef.current = next;
-      writeIgnoredOpsec(next);
-      return next;
-    });
-    for (const id of ids) {
-      toast.dismiss(`opsec-${id}`);
-    }
-  }, []);
+  const dismissAllOpsecWarnings = useCallback((_warningIds?: readonly string[]) => {}, []);
 
-  const dismissOpsecWarning = useCallback(
-    (warningId: string) => {
-      dismissAllOpsecWarnings([warningId]);
-    },
-    [dismissAllOpsecWarnings],
-  );
+  const dismissOpsecWarning = useCallback((_warningId: string) => {}, []);
 
   const commitOverview = useCallback(
     (next: ComputerVpnOverview) => {
       setLoadError(null);
       notifyOutages(next);
-      toastNewOpsecWarnings(
-        filterIgnoredOpsecWarnings(
-          vpnOpsecWarnings(next, (botId) => botNamesRef.current?.get(botId) ?? "A bot"),
-          ignoredOpsecRef.current,
-        ),
-        onOpenBotVpnRef.current,
-        dismissOpsecWarning,
-      );
       setOverview((current) =>
         current && JSON.stringify(current) === JSON.stringify(next) ? current : next,
       );
     },
-    [dismissOpsecWarning, notifyOutages],
+    [notifyOutages],
   );
 
   const refreshVpn = useCallback(async () => {
@@ -410,14 +303,7 @@ export function useComputerVpn({
   );
 
   const openVpnSettingsStable = useCallback(() => openSettings.current?.(), []);
-  const opsec = useMemo(
-    () =>
-      filterIgnoredOpsecWarnings(
-        vpnOpsecWarnings(overview, (botId) => botNames?.get(botId) ?? "A bot"),
-        ignoredOpsec,
-      ),
-    [overview, botNames, ignoredOpsec],
-  );
+  const opsec = useMemo<OpsecWarning[]>(() => [], []);
   return useMemo(
     () => ({
       overview,

@@ -200,7 +200,7 @@ export function DockedScreen({
         "dockedScreen.release",
         Promise.resolve(onRelease(reason)).then(() => true),
       );
-      if (ok && reason !== undefined) setFull(false);
+      if (ok && reason !== undefined) leaveFull();
     } finally {
       setReleasing(false);
     }
@@ -335,7 +335,11 @@ export function DockedScreen({
     }
   };
   const onZoomDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (controlling || (event.target as HTMLElement).closest("button")) return;
+    if (
+      controlling ||
+      (event.target as HTMLElement).closest('button, [role="dialog"]')
+    )
+      return;
     if (event.pointerType === "mouse") {
       if (event.button === 0) requestControlRef.current();
       return;
@@ -743,6 +747,7 @@ export function DockedScreen({
             data-testid="docked-screen-full"
             onClick={() => {
               if (!phone && onOpenFullWindow) return onOpenFullWindow();
+              if (!showing) return;
               rememberPreview();
               setFull(true);
               requestControl();

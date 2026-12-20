@@ -1,4 +1,5 @@
 import type { BotMessageIntent, MessageBlock } from "@rakazo/contracts";
+import { resolveBotContextPolicy } from "@rakazo/contracts";
 import {
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
@@ -216,6 +217,9 @@ export async function messageBot(
       name: true,
       conversationMode: true,
       access: true,
+      pausedAt: true,
+      contextMode: true,
+      allowInterBotComms: true,
       thread: { select: { id: true } },
     },
   });
@@ -226,7 +230,15 @@ export async function messageBot(
       error: "bots with restricted access cannot send messages to other bots",
     };
   }
-  const reachable = candidates.filter((bot) => bot.access !== "selected");
+  if (senderRow && !resolveBotContextPolicy(senderRow).allowInterBotComms) {
+    return {
+      ok: false as const,
+      error: "this bot is isolated and cannot send messages to other bots",
+    };
+  }
+  const reachable = candidates.filter(
+    (bot) => bot.access !== "selected" && resolveBotContextPolicy(bot).allowInterBotComms,
+  );
   const target = resolveBotAddress(reachable, {
     botId: input.bot_id,
     name: input.confirm_name,
@@ -235,6 +247,12 @@ export async function messageBot(
     return { ok: false as const, error: unresolvedBotError(reachable, sender.id) };
   }
   if (target.id === sender.id) return { ok: false as const, error: "a bot cannot message itself" };
+  if (target.pausedAt) {
+    return {
+      ok: false as const,
+      error: `${target.name} is currently paused and cannot receive messages right now`,
+    };
+  }
   const route = await botMessageRoute(deps.prisma, run, target);
   if ("error" in route) return { ok: false as const, error: route.error };
   const returnFrom = options?.returnFrom;

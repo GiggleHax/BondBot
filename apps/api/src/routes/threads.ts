@@ -151,6 +151,15 @@ export function threadsRoutes(ctx: RouterContext) {
     nativeSessionId?: string,
   ) => {
     const trimmedText = "text" in input ? input.text?.trim().toLowerCase() : undefined;
+    if ("botId" in input && input.botId) {
+      const botState = await deps.prisma.bot.findFirst({
+        where: { id: input.botId, spaceId: actor.spaceId },
+        select: { pausedAt: true },
+      });
+      if (botState?.pausedAt) {
+        throw new ClientError("CONFLICT", "This bot is paused. Resume it to continue.");
+      }
+    }
     const waitingIntroRun =
       deps.analytics &&
       !input.meetingTranscript &&
@@ -529,6 +538,15 @@ export function threadsRoutes(ctx: RouterContext) {
       retry: authed.threads.retry.handler(async ({ context, input }) => {
         const { actor } = context;
         const target = await resolveThreadTarget(deps.prisma, actor, input);
+        if (target.kind === "bot") {
+          const botState = await deps.prisma.bot.findFirst({
+            where: { id: target.botId, spaceId: actor.spaceId },
+            select: { pausedAt: true },
+          });
+          if (botState?.pausedAt) {
+            throw new ClientError("CONFLICT", "This bot is paused. Resume it to retry.");
+          }
+        }
         return retryThreadRun(deps, actor, target, input.runId);
       }),
       stopHelper: authed.threads.stopHelper.handler(async ({ context, input }) => {
@@ -544,40 +562,162 @@ export function threadsRoutes(ctx: RouterContext) {
           target.kind === "bot" && target.bot.thread?.memberUserId
             ? target.bot.thread.memberUserId
             : undefined;
-        // Clearing a shared bot thread erases history for everyone; require edit permission.
+        const clearConversation = input.clearConversation ?? true;
+        const clearMemories = input.clearMemories ?? false;
+        const clearSkills = input.clearSkills ?? false;
+        // Clearing a shared bot thread, memories, or skills erases state for everyone; require edit permission.
+        if (target.kind === "bot" && (!memberUserId || clearMemories || clearSkills)) {
+          await assertEditableBotInSpace(deps.prisma, context.actor, target.botId);
+        }
+        if (clearConversation) {
+          const { cancelledRunIds, historyCompactionGeneration, removedStorageKeys } =
+            await deps.events.clearThread({
+              spaceId: context.actor.spaceId,
+              threadId: target.threadId,
+              botId: contextBotId,
+              ...(target.kind === "group" ? { groupId: target.groupId } : {}),
+              ...(memberUserId ? { memberUserId } : {}),
+            });
+          await Promise.all(
+            cancelledRunIds.map((runId) =>
+              deps.jobs.cancel(runJobKey(runId)).catch(() => undefined),
+            ),
+          );
+          const removal = createAdapterContext(
+            context.actor,
+            contextBotId,
+            `thread-clear:${target.threadId}`,
+          );
+          await Promise.all(
+            removedStorageKeys.map((storageKey) =>
+              deps.artifacts.remove(storageKey, removal).catch(() => undefined),
+            ),
+          );
+          // Semantic history is kept per bot, not per chat, and a private chat never adds to it.
+          if (!memberUserId)
+            await purgeClearedThreadMemory(
+              deps,
+              context.actor,
+              target,
+              historyCompactionGeneration,
+            );
+        }
+        if (clearMemories && target.kind === "bot") {
+          const botRow = await deps.prisma.bot.findFirst({
+            where: { id: target.botId, spaceId: context.actor.spaceId },
+            select: { name: true },
+          });
+          const docs = await deps.prisma.memoryDocument.findMany({
+            where: { spaceId: context.actor.spaceId, scope: "bot", botId: target.botId },
+            select: { id: true, path: true },
+          });
+          const memCtx = {
+            operationId: "clear-bot-memories",
+            traceId: target.botId,
+            spaceId: context.actor.spaceId,
+            userId: context.actor.userId,
+            botId: target.botId,
+            signal: context.signal ?? new AbortController().signal,
+            manualEdit: true,
+          };
+          for (const doc of docs) {
+            if (doc.path === "MEMORY.md") {
+              await deps.memory.commit(
+                {
+                  scope: "bot",
+                  botId: target.botId,
+                  path: "MEMORY.md",
+                  content: `# ${botRow?.name ?? "Bot"}\n\n`,
+                },
+                memCtx,
+              );
+            } else {
+              await deps.memory.remove(
+                { id: doc.id, scope: "bot", botId: target.botId, path: doc.path },
+                memCtx,
+              );
+            }
+          }
+          await deps.prisma.scratchpadItem.deleteMany({
+            where: { spaceId: context.actor.spaceId, botId: target.botId, memberUserId: null },
+          });
+          await deps.events.publishSpaceChange?.(context.actor.spaceId, "memory");
+        }
+        if (clearSkills && target.kind === "bot") {
+          await deps.prisma.$transaction([
+            deps.prisma.agentSkill.deleteMany({
+              where: { spaceId: context.actor.spaceId, botId: target.botId, source: "user" },
+            }),
+            deps.prisma.taughtSkill.deleteMany({
+              where: { spaceId: context.actor.spaceId, botId: target.botId },
+            }),
+          ]);
+          await deps.events.publishSpaceChange?.(context.actor.spaceId, "capabilities");
+        }
+        return { ok: true as const };
+      }),
+      deleteMessages: authed.threads.deleteMessages.handler(async ({ context, input }) => {
+        const target = await resolveThreadTarget(deps.prisma, context.actor, input);
+        const contextBotId = target.kind === "bot" ? target.botId : target.memberBotIds[0];
+        if (!contextBotId) throw new IsolationError();
+        const memberUserId =
+          target.kind === "bot" && target.bot.thread?.memberUserId
+            ? target.bot.thread.memberUserId
+            : undefined;
         if (target.kind === "bot" && !memberUserId) {
           await assertEditableBotInSpace(deps.prisma, context.actor, target.botId);
         }
-        const { cancelledRunIds, historyCompactionGeneration, removedStorageKeys } =
-          await deps.events.clearThread({
-            spaceId: context.actor.spaceId,
-            threadId: target.threadId,
-            botId: contextBotId,
-            ...(target.kind === "group" ? { groupId: target.groupId } : {}),
-            ...(memberUserId ? { memberUserId } : {}),
-          });
+        if (!deps.events.deleteThreadMessages) {
+          throw new ClientError("BAD_REQUEST", "Selective message deletion is unavailable.");
+        }
+        const result = await deps.events.deleteThreadMessages({
+          spaceId: context.actor.spaceId,
+          threadId: target.threadId,
+          botId: contextBotId,
+          ...(target.kind === "group" ? { groupId: target.groupId } : {}),
+          ...(memberUserId ? { memberUserId } : {}),
+          messageIds: input.messageIds,
+          fromMessageId: input.fromMessageId,
+        });
         await Promise.all(
-          cancelledRunIds.map((runId) => deps.jobs.cancel(runJobKey(runId)).catch(() => undefined)),
+          result.cancelledRunIds.map((runId) =>
+            bestEffort("cancel deleted-message run job", deps.jobs.cancel(runJobKey(runId))),
+          ),
         );
         const removal = createAdapterContext(
           context.actor,
           contextBotId,
-          `thread-clear:${target.threadId}`,
+          `thread-delete-messages:${target.threadId}`,
         );
         await Promise.all(
-          removedStorageKeys.map((storageKey) =>
-            deps.artifacts.remove(storageKey, removal).catch(() => undefined),
+          result.removedStorageKeys.map((storageKey) =>
+            bestEffort(
+              "remove deleted-message artifact",
+              deps.artifacts.remove(storageKey, removal),
+            ),
           ),
         );
-        // Semantic history is kept per bot, not per chat, and a private chat never adds to it.
-        if (!memberUserId)
-          await purgeClearedThreadMemory(deps, context.actor, target, historyCompactionGeneration);
-        return { ok: true as const };
+        if (result.compactionScrubbed && !memberUserId) {
+          await purgeClearedThreadMemory(
+            deps,
+            context.actor,
+            target,
+            result.historyCompactionGeneration,
+          );
+        }
+        return { ok: true as const, deletedCount: result.deletedMessageIds.length };
       }),
       followUp: authed.threads.followUp.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         assertShownThread(target, input.expectedThreadId);
         if (target.kind === "bot") {
+          const botState = await deps.prisma.bot.findFirst({
+            where: { id: target.botId, spaceId: context.actor.spaceId },
+            select: { pausedAt: true },
+          });
+          if (botState?.pausedAt) {
+            throw new ClientError("CONFLICT", "This bot is paused. Resume it to continue.");
+          }
           await assertTeachingSendAllowed(deps.prisma, context.actor, target.botId);
           const sent = await deps.events.sendUserMessage({
             spaceId: context.actor.spaceId,

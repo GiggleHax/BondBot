@@ -9,10 +9,12 @@ export function SelectionBar({
   count,
   onCancel,
   onCopy,
+  onDelete,
 }: {
   count: number;
   onCancel: () => void;
   onCopy: () => void;
+  onDelete?: () => void;
 }) {
   const { t } = useLingui();
   const tokens = mobileTokens();
@@ -49,17 +51,36 @@ export function SelectionBar({
           {t`${plural(count, { one: "# selected", other: "# selected" })}`}
         </Text>
       </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t`Copy`}
-        accessibilityState={{ disabled: count === 0 }}
-        disabled={count === 0}
-        hitSlop={8}
-        onPress={onCopy}
-        style={{ minHeight: 44, justifyContent: "center", opacity: count === 0 ? 0.4 : 1 }}
-      >
-        <Text style={{ color: tokens.foreground, fontSize: 17, fontWeight: "600" }}>{t`Copy`}</Text>
-      </Pressable>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+        {onDelete ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Delete"
+            accessibilityState={{ disabled: count === 0 }}
+            disabled={count === 0}
+            hitSlop={8}
+            onPress={onDelete}
+            style={{ minHeight: 44, justifyContent: "center", opacity: count === 0 ? 0.4 : 1 }}
+          >
+            <Text style={{ color: tokens.destructive, fontSize: 17, fontWeight: "600" }}>
+              Delete
+            </Text>
+          </Pressable>
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t`Copy`}
+          accessibilityState={{ disabled: count === 0 }}
+          disabled={count === 0}
+          hitSlop={8}
+          onPress={onCopy}
+          style={{ minHeight: 44, justifyContent: "center", opacity: count === 0 ? 0.4 : 1 }}
+        >
+          <Text
+            style={{ color: tokens.foreground, fontSize: 17, fontWeight: "600" }}
+          >{t`Copy`}</Text>
+        </Pressable>
+      </View>
     </GlassSurface>
   );
 }

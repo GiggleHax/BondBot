@@ -1,11 +1,21 @@
-// Local addition (BondBot): the bot panel's Network card. Where the bot's traffic comes out, how
-// it gets there, and any privacy warning about it.
+// Local addition (BondBot): the bot panel's Network card. Where the bot's traffic comes out and
+// how it gets there, with the IP address redacted until explicitly revealed.
 import { Button, cn, Tooltip, TooltipContent, TooltipTrigger, useCopyText } from "@rakazo/ui-web";
-import { Check, Copy, Monitor, RefreshCw, ShieldCheck, ShieldOff, Users } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  Monitor,
+  RefreshCw,
+  ShieldCheck,
+  ShieldOff,
+  Users,
+} from "lucide-react";
 import type { ReactNode } from "react";
+import { useEffect, useState } from "react";
 import type { ComputerVpnController } from "../../pages/shell/use-computer-vpn";
 import { CountryFlag } from "../CountryFlag";
-import { OpsecWarningList } from "./OpsecWarningNotice";
 import { countryNameFor, vpnProfileLabel } from "./vpn-labels";
 
 function StatusBadge({
@@ -66,6 +76,10 @@ export function BotNetworkCard({
   changeVpn?: (trigger: React.ReactElement) => ReactNode;
 }) {
   const [copied, copy] = useCopyText();
+  const [ipRevealed, setIpRevealed] = useState(false);
+  useEffect(() => {
+    setIpRevealed(false);
+  }, [botId]);
   const overview = vpn.overview;
   const status = overview?.supported ? overview.bots[botId] : undefined;
   if (!overview || !status) return null;
@@ -94,10 +108,6 @@ export function BotNetworkCard({
     .map((id) => overview.profiles.find((entry) => entry.id === id))
     .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
     .map(vpnProfileLabel);
-  const warnings = (vpn.opsec ?? []).filter(
-    // A dropped VPN already has its own alert at the top of the panel.
-    (warning) => warning.kind !== "leak" && warning.botIds.includes(botId),
-  );
   const canToggleKillSwitch = Boolean(overview.killSwitchAvailable && status.vpnProfile);
   const killSwitchBusy = vpn.pendingBotId === botId;
   const killSwitchLabel = status.vpnLocked
@@ -119,33 +129,41 @@ export function BotNetworkCard({
           : "bg-muted-foreground/50";
 
   return (
-    <div data-testid="bot-network-card" className="space-y-2">
-      <div className="rounded-xl bg-muted/50 px-3.5 py-2.5 space-y-2">
-        <div className="flex min-h-7 items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2 text-body-sm">
-            {country ? (
-              <span
-                className="inline-flex shrink-0 items-center gap-1.5 font-medium text-foreground"
-                title={countryNameFor(country)}
-              >
-                <CountryFlag code={country} />
-                <span>{countryNameFor(country)}</span>
-              </span>
-            ) : null}
-            {exitIp ? (
-              <span
-                className="truncate font-mono tabular-nums text-foreground"
-                data-testid="bot-network-ip"
-              >
-                {exitIp}
-              </span>
-            ) : (
-              <span className="text-muted-foreground">
-                {status.state === "stopped" ? "Computer asleep" : "No public IP"}
-              </span>
-            )}
-          </div>
-          {exitIp ? (
+    <div
+      data-testid="bot-network-card"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/50 px-3 py-2"
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-body-sm">
+        {country ? (
+          <span
+            className="inline-flex shrink-0 items-center gap-1.5 font-medium text-foreground"
+            title={countryNameFor(country)}
+          >
+            <CountryFlag code={country} />
+            <span>{countryNameFor(country)}</span>
+          </span>
+        ) : null}
+        {exitIp ? (
+          <span className="inline-flex min-w-0 items-center gap-1">
+            <span
+              className={cn(
+                "truncate font-mono tabular-nums",
+                ipRevealed ? "text-foreground" : "tracking-wider text-muted-foreground",
+              )}
+              data-testid="bot-network-ip"
+            >
+              {ipRevealed ? exitIp : "•••.•••.•••.•••"}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              data-testid="bot-network-ip-toggle"
+              aria-label={ipRevealed ? "Hide IP address" : "Show IP address"}
+              title={ipRevealed ? "Hide IP address" : "Show IP address"}
+              onClick={() => setIpRevealed((current) => !current)}
+            >
+              {ipRevealed ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+            </Button>
             <Button
               variant="ghost"
               size="icon-xs"
@@ -154,96 +172,87 @@ export function BotNetworkCard({
             >
               {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
             </Button>
+          </span>
+        ) : (
+          <span className="text-muted-foreground">
+            {status.state === "stopped" ? "Computer asleep" : "No public IP"}
+          </span>
+        )}
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", dotTone)} />
+          <span
+            className={cn(
+              "shrink-0 font-medium",
+              status.state === "vpn" && "text-success",
+              (status.state === "fallback" || status.state === "direct") && "text-warning",
+              status.state === "blocked" && "text-foreground",
+            )}
+          >
+            {route}
+          </span>
+          {routeDetail ? (
+            <span className="truncate text-muted-foreground">{routeDetail}</span>
           ) : null}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2">
-          <div className="flex min-w-0 items-center gap-1.5 text-body-sm">
-            <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", dotTone)} />
-            <span
-              className={cn(
-                "shrink-0 font-medium",
-                status.state === "vpn" && "text-success",
-                (status.state === "fallback" || status.state === "direct") && "text-warning",
-                status.state === "blocked" && "text-foreground",
-              )}
-            >
-              {route}
+          {profile?.latencyMs != null ? (
+            <span className="shrink-0 text-label text-muted-foreground tabular-nums">
+              {profile.latencyMs}ms
             </span>
-            {routeDetail ? (
-              <span className="truncate text-muted-foreground">{routeDetail}</span>
-            ) : null}
-            {profile?.latencyMs != null ? (
-              <span className="shrink-0 text-label text-muted-foreground tabular-nums">
-                {profile.latencyMs}ms
-              </span>
-            ) : null}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1">
-            <StatusBadge
-              label={killSwitchLabel}
-              disabled={killSwitchBusy}
-              onClick={
-                canToggleKillSwitch
-                  ? () =>
-                      void vpn.setBotVpn({
-                        botId,
-                        profile: status.vpnProfile,
-                        locked: !status.vpnLocked,
-                        fallbackProfiles: status.fallbackProfiles,
-                        autoFallback: status.autoFallback,
-                      })
-                  : undefined
-              }
-              className={
-                status.vpnLocked
-                  ? "bg-success/15 text-success hover:bg-success/25"
-                  : "bg-background/60 text-muted-foreground hover:bg-background"
-              }
-            >
-              {status.vpnLocked ? (
-                <ShieldCheck className="size-3.5" aria-hidden />
-              ) : (
-                <ShieldOff className="size-3.5" aria-hidden />
-              )}
-            </StatusBadge>
-
-            {status.vpnProfile ? (
-              <StatusBadge label={backupsLabel} className="bg-background/60 text-muted-foreground">
-                <RefreshCw className="size-3.5" aria-hidden />
-                <span className="tabular-nums">{fallbackLabels.length}</span>
-              </StatusBadge>
-            ) : null}
-
-            <StatusBadge
-              label={computerModeLabel}
-              className="bg-background/60 text-muted-foreground"
-            >
-              {status.computerMode === "team" ? (
-                <Users className="size-3.5" aria-hidden />
-              ) : (
-                <Monitor className="size-3.5" aria-hidden />
-              )}
-            </StatusBadge>
-
-            {changeVpn
-              ? changeVpn(
-                  <Button variant="outline" size="xs" className="ms-0.5 text-label">
-                    Change VPN
-                  </Button>,
-                )
-              : null}
-          </div>
-        </div>
+          ) : null}
+        </span>
       </div>
-      <OpsecWarningList
-        warnings={warnings}
-        onDismiss={vpn.dismissOpsecWarning}
-        onDismissAll={vpn.dismissAllOpsecWarnings}
-        minForDismissAll={2}
-        dismissAllTestId="network-card-dismiss-all-warnings"
-      />
+
+      <div className="flex shrink-0 items-center gap-1">
+        <StatusBadge
+          label={killSwitchLabel}
+          disabled={killSwitchBusy}
+          onClick={
+            canToggleKillSwitch
+              ? () =>
+                  void vpn.setBotVpn({
+                    botId,
+                    profile: status.vpnProfile,
+                    locked: !status.vpnLocked,
+                    fallbackProfiles: status.fallbackProfiles,
+                    autoFallback: status.autoFallback,
+                  })
+              : undefined
+          }
+          className={
+            status.vpnLocked
+              ? "bg-success/15 text-success hover:bg-success/25"
+              : "bg-background/60 text-muted-foreground hover:bg-background"
+          }
+        >
+          {status.vpnLocked ? (
+            <ShieldCheck className="size-3.5" aria-hidden />
+          ) : (
+            <ShieldOff className="size-3.5" aria-hidden />
+          )}
+        </StatusBadge>
+
+        {status.vpnProfile ? (
+          <StatusBadge label={backupsLabel} className="bg-background/60 text-muted-foreground">
+            <RefreshCw className="size-3.5" aria-hidden />
+            <span className="tabular-nums">{fallbackLabels.length}</span>
+          </StatusBadge>
+        ) : null}
+
+        <StatusBadge label={computerModeLabel} className="bg-background/60 text-muted-foreground">
+          {status.computerMode === "team" ? (
+            <Users className="size-3.5" aria-hidden />
+          ) : (
+            <Monitor className="size-3.5" aria-hidden />
+          )}
+        </StatusBadge>
+
+        {changeVpn
+          ? changeVpn(
+              <Button variant="outline" size="xs" className="ms-0.5 text-label">
+                Change VPN
+              </Button>,
+            )
+          : null}
+      </div>
     </div>
   );
 }

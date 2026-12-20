@@ -120,7 +120,6 @@ for (const shell of [false, true]) {
         page.getByTestId("sidebar-search-trigger"),
         page.getByTestId("create-menu-trigger"),
         page.getByTestId("multiview-toggle"),
-        page.getByRole("button", { name: "Meetings" }),
         panelMore,
         panelClose,
       ],

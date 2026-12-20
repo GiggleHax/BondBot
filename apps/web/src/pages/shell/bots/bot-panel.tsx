@@ -12,7 +12,6 @@ import type {
 import { BOT_NAME_MAX_LENGTH, isBuiltinToolName, resolveBotAvatarSet } from "@rakazo/contracts";
 import { botModelKey, botModelState, composerDraftKey } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
-import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
   Button,
   DropdownMenu,
@@ -28,7 +27,6 @@ import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
 import { ErrorBoundary, lazyOverlay, SectionLoadFailed } from "../../../components/ErrorBoundary";
-import { Notice } from "../../../components/Notice";
 import { PagesList } from "../../../components/pages/PagesList";
 import { BotNetworkCard } from "../../../components/vpn/BotNetworkCard";
 import { VpnSwitchPromptBanner } from "../../../components/vpn/VpnSwitchPromptBanner";
@@ -43,7 +41,6 @@ import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
 import { ComputerVpnPopover } from "../computer-vpn-control";
 import { PanelHeader } from "../panel-header";
 import type { ComputerVpnController } from "../use-computer-vpn";
-import { isBotVpnBroken, vpnOutageLabel } from "../use-computer-vpn";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import { BotAccessSection } from "./bot-access-section";
 import {
@@ -59,6 +56,7 @@ import {
 import { BotSoundsGroup } from "./bot-sounds-group";
 import { BotStatTiles } from "./bot-stat-tiles";
 import { BrowserRoutingSetting } from "./browser-routing-setting";
+import { ContextIsolationSettings } from "./context-isolation-settings";
 import { InlineProfileField } from "./InlineProfileField";
 import { InstructionSettings } from "./instruction-settings";
 import { MemorySuggestionsSection } from "./memory-suggestions-section";
@@ -106,6 +104,7 @@ export function BotSettings({
   vpn,
   routines,
   onSave,
+  onBotUpdated,
   onExport,
   onClear,
   onConnectProvider,
@@ -144,6 +143,7 @@ export function BotSettings({
     disabledBuiltinTools?: string[];
   }) => Promise<void>;
   onExport: () => Promise<void>;
+  onBotUpdated?: (updated: Bot) => void;
   onClear: () => void;
   /** Opens Settings → Models directly on a local CLI provider's setup form. */
   onConnectProvider?: (provider: string) => void;
@@ -586,20 +586,9 @@ export function BotSettings({
   };
   const routineCount = routines?.routines.length ?? 0;
   const botVpn = vpn?.overview?.supported ? vpn.overview.bots[bot.id] : undefined;
-  const activeThinking = (thinkingLevel || defaultThinkingLevel) as ThinkingLevel | undefined;
-  const activeThinkingLabel = activeThinking ? thinkingLevelLabel(activeThinking) : null;
-  const selectedModelChoice = modelChoices.find((choice) => choice.key === shownKey);
-  const selectedModelLabel = selectedModelChoice?.label ?? selectedModel?.modelId ?? null;
   const activeVpnProfile = botVpn?.vpnProfile
     ? vpn?.overview?.profiles.find((entry) => entry.id === botVpn.vpnProfile)
     : undefined;
-  const vpnOutage =
-    vpn?.overview?.supported && isBotVpnBroken(botVpn) && botVpn
-      ? {
-          status: botVpn,
-          label: vpnOutageLabel(botVpn, vpn.overview),
-        }
-      : null;
   const headerButtons = (
     <Button variant="floating" size="icon-lg" aria-label={t`Close panel`} onClick={onClose}>
       <X className="size-4.5" strokeWidth={1.75} />
@@ -666,7 +655,7 @@ export function BotSettings({
           {headerButtons}
         </PanelHeader>
         <div data-testid="bot-profile-header" className="pb-3">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-start gap-2.5">
             <div className="shrink-0">
               <AvatarStudioPopover
                 value={color}
@@ -687,26 +676,28 @@ export function BotSettings({
                 }}
               />
             </div>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-              {canEdit ? (
-                <InlineProfileField
-                  label={t`Name`}
-                  editLabel={t`Edit name`}
-                  value={name}
-                  maxLength={BOT_NAME_MAX_LENGTH}
-                  className="text-heading3 font-semibold"
-                  onCommit={(value) => {
-                    if (!value.trim()) return;
-                    setName(value.trim());
-                    void enqueueSave({ name: value });
-                  }}
-                />
-              ) : (
-                <span className="min-w-0 max-w-full break-words text-heading3 font-semibold">
-                  {name}
-                </span>
-              )}
-              {usage}
+            <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                {canEdit ? (
+                  <InlineProfileField
+                    label={t`Name`}
+                    editLabel={t`Edit name`}
+                    value={name}
+                    maxLength={BOT_NAME_MAX_LENGTH}
+                    className="text-heading3 font-semibold"
+                    onCommit={(value) => {
+                      if (!value.trim()) return;
+                      setName(value.trim());
+                      void enqueueSave({ name: value });
+                    }}
+                  />
+                ) : (
+                  <span className="min-w-0 max-w-full break-words text-heading3 font-semibold">
+                    {name}
+                  </span>
+                )}
+              </div>
+              {usage ? <div className="mt-1.5">{usage}</div> : null}
             </div>
           </div>
           {email && (email.address || claimingEmail) ? (
@@ -728,33 +719,6 @@ export function BotSettings({
               botName={bot.name}
               vpn={vpn}
             />
-          ) : vpnOutage && vpn ? (
-            <div data-testid="bot-panel-vpn-alert" className="space-y-2">
-              <Notice tone={vpnOutage.status.state === "blocked" ? "error" : "warning"}>
-                {vpnOutage.status.state === "blocked"
-                  ? `VPN stopped working${vpnOutage.label ? ` (${vpnOutage.label})` : ""}. Kill Switch blocked internet.`
-                  : `VPN dropped${vpnOutage.label ? ` (${vpnOutage.label})` : ""}. Traffic fell back to direct connection.`}
-              </Notice>
-              <div className="flex flex-wrap gap-2">
-                <ComputerVpnPopover
-                  botId={bot.id}
-                  botName={bot.name}
-                  vpn={vpn}
-                  side="left"
-                  align="start"
-                  trigger={
-                    <Button variant="outline" size="sm">
-                      Change VPN
-                    </Button>
-                  }
-                />
-                {vpn.openVpnSettings ? (
-                  <Button variant="ghost" size="sm" onClick={vpn.openVpnSettings}>
-                    VPN settings
-                  </Button>
-                ) : null}
-              </div>
-            </div>
           ) : null}
           {/* Off in private chats, so the panel shows no computer to wake. */}
           {computer && bot.conversationMode !== "private" ? (
@@ -765,35 +729,27 @@ export function BotSettings({
               <BotNetworkCard
                 botId={bot.id}
                 vpn={vpn}
-                changeVpn={
-                  vpnOutage
-                    ? undefined
-                    : (trigger) => (
-                        <ComputerVpnPopover
-                          botId={bot.id}
-                          botName={bot.name}
-                          vpn={vpn}
-                          side="left"
-                          align="start"
-                          trigger={trigger}
-                        />
-                      )
-                }
+                changeVpn={(trigger) => (
+                  <ComputerVpnPopover
+                    botId={bot.id}
+                    botName={bot.name}
+                    vpn={vpn}
+                    side="left"
+                    align="start"
+                    trigger={trigger}
+                  />
+                )}
               />
             </PanelSection>
           ) : null}
-          {selectedModel || computerStatus || activeVpnProfile ? (
+          {computerStatus || activeVpnProfile ? (
             <BotStatTiles
-              selectedModelLabel={selectedModelLabel}
-              activeThinkingLabel={activeThinkingLabel}
               computerMode={computerMode}
               computerStatus={computerStatus}
               activeVpnProfile={activeVpnProfile}
-              onModelClick={() => {
-                modelFocusPending.current = true;
-                setSettingsOpen(true);
-              }}
               onExpandDisk={onExpandDisk}
+              hideStorage={Boolean(usage && computerStatus?.storage)}
+              hideTunnel={Boolean(vpn && botVpn)}
             />
           ) : null}
           <PagesList botId={bot.id} preview={{ onOpenAll: () => onViewChange?.("pages") }} />
@@ -858,6 +814,13 @@ export function BotSettings({
           </SectionHeading>
           {/* Stays mounted so an instructions or description draft survives folding it away. */}
           <div id={`${ids}-settings`} hidden={!settingsOpen} className="space-y-6 pt-2">
+            <ContextIsolationSettings
+              bot={bot}
+              computerMode={computerMode}
+              disabled={saving || !canEdit}
+              onBotUpdated={(updated) => onBotUpdated?.(updated)}
+              onSwitchOwnComputer={() => setComputerMode("dedicated")}
+            />
             <SettingsCard>
               <ModelRow
                 ids={ids}

@@ -141,6 +141,7 @@ export const botsRpc = {
     clearBrowserEgress: oc.input(botId).output(z.null()),
     archive: oc.input(botId).output(z.object({ ok: z.literal(true) })),
     restore: oc.input(botId).output(z.object({ ok: z.literal(true) })),
+    setPaused: oc.input(z.object({ botId: Id, paused: z.boolean() })).output(BotSchema),
     remove: oc
       .input(z.object({ botId: Id, deleteMemories: z.boolean().default(false) }))
       // Optional for clients talking to older servers; current servers return committed group IDs.
@@ -213,6 +214,25 @@ export const botsRpc = {
       .input(z.object({ botId: Id.optional(), scope: MemoryScope.optional() }))
       .output(z.array(MemoryDocumentSchema)),
     budget: oc.input(z.object({ botId: Id })).output(MemoryPromptBudgetSchema),
+    create: oc
+      .input(
+        z.object({
+          botId: Id.optional(),
+          scope: z.enum(["bot", "user"]),
+          path: z.string().trim().min(1).max(120),
+          content: z.string().max(200_000),
+        }),
+      )
+      .output(MemoryDocumentSchema),
+    setScope: oc
+      .input(
+        z.object({
+          documentId: Id,
+          targetScope: z.enum(["bot", "user"]),
+          botId: Id.optional(),
+        }),
+      )
+      .output(MemoryDocumentSchema),
     update: oc
       .input(
         z.object({

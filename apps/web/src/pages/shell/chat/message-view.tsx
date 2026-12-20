@@ -160,6 +160,9 @@ export const MessageView = memo(function MessageView({
   onMarkUnread,
   markedUnread = false,
   onReact,
+  onDeleteMessage,
+  onDeleteFromHere,
+  onSelectMessages,
   arrivedLive = false,
 }: {
   artifactTarget: ArtifactTarget;
@@ -223,6 +226,9 @@ export const MessageView = memo(function MessageView({
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnread?: boolean;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  onDeleteMessage?: (message: ThreadMessage) => void;
+  onDeleteFromHere?: (message: ThreadMessage) => void;
+  onSelectMessages?: (message: ThreadMessage) => void;
   /** A finished reply that arrived while the chat was open and was not streamed, so it types in. */
   arrivedLive?: boolean;
 }) {
@@ -342,6 +348,9 @@ export const MessageView = memo(function MessageView({
         markedUnread={markedUnread}
         skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
         onReact={onReact}
+        onDelete={onDeleteMessage}
+        onDeleteFromHere={onDeleteFromHere}
+        onSelectMessages={onSelectMessages}
         speech={
           voiceReady && !isLive && canReadAloud && message.role !== "user"
             ? { speaking, disabled: callHoldsSpeaker && !speaking, onSpeak: () => onSpeak(message) }

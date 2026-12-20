@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, ComputerStatus, Group, ThreadSnapshot } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
@@ -243,6 +244,12 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                     );
                     // Persistence succeeded; a failed navigation refresh must not undo the tool edit.
                     await refreshBots().catch(() => undefined);
+                  }}
+                  onBotUpdated={(updated) => {
+                    setBots((current) =>
+                      current.map((bot) => (bot.id === updated.id ? updated : bot)),
+                    );
+                    void bestEffort("refresh bots", refreshBots());
                   }}
                   onExport={async () => {
                     const manifest = await rpc.export.bot({ botId: active.id });

@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useSpaceQueries } from "../../../lib/query/query";
 
 const GIB = 1024 ** 3;
+const LED_SEGMENTS = 5;
 const METER_SEGMENTS = 10;
 
 export interface UsageReading {
@@ -26,16 +27,26 @@ function segmentFill(share: number): string {
   return share >= 0.6 ? "bg-warning" : "bg-success";
 }
 
-function SegmentedBar({ share }: { share: number }) {
-  const clamped = Math.max(0, Math.min(1, share));
-  const filled = clamped > 0 ? Math.max(1, Math.round(clamped * METER_SEGMENTS)) : 0;
+function SegmentedBar({
+  share,
+  segments = METER_SEGMENTS,
+  compact = false,
+}: {
+  share: number | null;
+  segments?: number;
+  compact?: boolean;
+}) {
+  const clamped = share === null ? 0 : Math.max(0, Math.min(1, share));
+  const filled = clamped > 0 ? Math.max(1, Math.round(clamped * segments)) : 0;
   const tone = segmentFill(clamped);
+  const emptyClass = compact ? "bg-foreground/12" : "bg-background/25";
+  const barClass = compact ? "h-2 w-[3px]" : "h-2.5 w-1";
   return (
     <span className="inline-flex items-center gap-0.5" aria-hidden="true">
-      {Array.from({ length: METER_SEGMENTS }, (_, idx) => (
+      {Array.from({ length: segments }, (_, idx) => (
         <span
           key={idx}
-          className={`h-2.5 w-1 rounded-[1px] ${idx < filled ? tone : "bg-background/25"}`}
+          className={`${barClass} rounded-[1px] ${idx < filled ? tone : emptyClass}`}
         />
       ))}
     </span>
@@ -79,15 +90,17 @@ export function usageReadings(
 }
 
 /**
- * Compact inline RAM, CPU, and storage space chips shown next to the bot name, each with a
- * built-in mini usage bar and a segmented meter breakdown on hover.
+ * Compact inline segmented-LED RAM, CPU, and storage chips shown directly below the bot's name,
+ * color-coded green / yellow / red with a detailed breakdown on hover.
  */
 export function BotUsageLine({
   botId,
   computer,
+  onExpandDisk,
 }: {
   botId: string;
   computer: ComputerStatus | null;
+  onExpandDisk?: () => void;
 }) {
   const ownedComputer = computer?.botId === botId ? computer : null;
   const running = ownedComputer?.state === "running";
@@ -127,34 +140,51 @@ export function BotUsageLine({
     <Tooltip>
       <TooltipTrigger
         render={
-          <span
+          <div
             data-testid="bot-usage"
             title={`This bot's computer. ${summaryParts.join(", ")}.`}
-            className="inline-flex flex-wrap items-center gap-1.5 text-label tabular-nums outline-none"
+            className="inline-flex max-w-full flex-wrap items-center gap-1.5 text-label tabular-nums outline-none"
           />
         }
       >
         {readings.map((reading) => {
-          const barShare = reading.share === null ? 0 : Math.max(0, Math.min(1, reading.share));
-          const barPercent = barShare > 0 ? Math.max(2, Math.round(barShare * 100)) : 0;
+          const isSpace = reading.label === "SPACE";
+          const clickableSpace = isSpace && Boolean(onExpandDisk);
+          const chipTone =
+            reading.share !== null && reading.share >= 0.85
+              ? "border-destructive/40 bg-destructive/10"
+              : reading.share !== null && reading.share >= 0.6
+                ? "border-warning/45 bg-warning/10"
+                : "border-border/60 bg-muted/50";
+          const content = (
+            <>
+              <span className="font-semibold text-muted-foreground">{reading.label}</span>
+              <SegmentedBar share={reading.share} segments={LED_SEGMENTS} compact />
+              <span className={`font-semibold ${reading.tone}`}>{reading.value}</span>
+            </>
+          );
+          if (clickableSpace) {
+            return (
+              <button
+                key={reading.label}
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onExpandDisk?.();
+                }}
+                aria-label="Adjust computer storage"
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 transition-colors hover:bg-accent ${chipTone}`}
+              >
+                {content}
+              </button>
+            );
+          }
           return (
             <span
               key={reading.label}
-              className="inline-flex flex-col gap-0.5 rounded-md bg-muted/70 px-1.5 py-0.5 ring-1 ring-border/50"
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 ${chipTone}`}
             >
-              <span className="inline-flex items-center gap-1 leading-tight">
-                <span className="text-muted-foreground">{reading.label}</span>
-                <span className={`font-medium ${reading.tone}`}>{reading.value}</span>
-              </span>
-              <span
-                aria-hidden="true"
-                className="h-0.5 w-full overflow-hidden rounded-full bg-foreground/15"
-              >
-                <span
-                  className={`block h-full rounded-full ${reading.share === null ? "" : segmentFill(barShare)}`}
-                  style={{ width: `${barPercent}%` }}
-                />
-              </span>
+              {content}
             </span>
           );
         })}

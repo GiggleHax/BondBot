@@ -45,7 +45,10 @@ export function ScreenFpsBadge({ fps }: { fps: number | null }) {
       data-testid="computer-screen-fps"
       className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-muted/80 px-2 py-0.5 font-mono text-caption text-muted-foreground tabular-nums ring-1 ring-border/60"
     >
-      <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />
+      <span
+        aria-hidden="true"
+        className={`size-1.5 rounded-full ${fps > 0 ? "bg-emerald-500" : "bg-warning"}`}
+      />
       {fps} fps
     </span>
   );

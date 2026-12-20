@@ -203,24 +203,13 @@ describe("SessionUsagePopover", () => {
     expect(trigger!.textContent).not.toContain("·");
   });
 
-  it("says a subscription session is in the plan instead of showing a price", async () => {
+  it("hides the session usage pill when all calls are in a plan or subscription", async () => {
     await renderUsage(sampleUsage({ costUsd: 0, includedCalls: 33, includedCostUsd: 94.85 }));
 
     const trigger = container.querySelector<HTMLButtonElement>(
       '[data-testid="session-usage-trigger"]',
     );
-    expect(trigger!.textContent).toContain("In plan");
-    expect(trigger!.textContent).not.toContain("$");
-
-    await act(async () => {
-      trigger!.click();
-    });
-    const panel = document.body.querySelector('[data-testid="session-usage-panel"]');
-    expect(panel!.textContent).toContain(
-      "Subscription calls are not counted. At list price they would be $94.85.",
-    );
-    // No "$0.00" beside the token counts.
-    expect(panel!.textContent).not.toContain("$0.00");
+    expect(trigger).toBeNull();
   });
 
   it("shows money spent and marks the subscription model as in plan", async () => {

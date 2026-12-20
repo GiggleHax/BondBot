@@ -449,40 +449,146 @@ export function RenameBotSectionDialog({
   );
 }
 
+export type ClearConversationOptions = {
+  clearConversation: boolean;
+  clearMemories: boolean;
+  clearSkills: boolean;
+};
+
 export function ClearConversationDialog({
   bot,
+  isBot = true,
   onCancel,
   onConfirm,
 }: {
   bot: Pick<Bot, "name">;
+  isBot?: boolean;
   onCancel: () => void;
-  onConfirm: () => Promise<void>;
+  onConfirm: (options: ClearConversationOptions) => Promise<void>;
 }) {
   const { t } = useLingui();
   const [clearing, setClearing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [clearConversation, setClearConversation] = useState(true);
+  const [clearMemories, setClearMemories] = useState(false);
+  const [clearSkills, setClearSkills] = useState(false);
+  const allSelected = clearConversation && clearMemories && clearSkills;
+  const nothingSelected = isBot ? !clearConversation && !clearMemories && !clearSkills : false;
 
   return (
     <ConfirmDialog
       onCancel={onCancel}
-      title={<Trans>Clear {bot.name}’s conversation?</Trans>}
+      title={isBot ? `Clear ${bot.name}?` : <Trans>Clear {bot.name}’s conversation?</Trans>}
       description={
-        <Trans>
-          This permanently removes every message and stops current work. The chat remains available.
-        </Trans>
+        isBot ? (
+          "Choose what to permanently remove. Shared Space memories and shared skills are never affected."
+        ) : (
+          <Trans>
+            This permanently removes every message and stops current work. The chat remains
+            available.
+          </Trans>
+        )
       }
       error={error}
       busy={clearing}
+      confirmDisabled={nothingSelected}
       onConfirm={() => {
         setClearing(true);
         setError(null);
-        void onConfirm().catch((err: unknown) => {
+        void onConfirm(
+          isBot
+            ? { clearConversation, clearMemories, clearSkills }
+            : { clearConversation: true, clearMemories: false, clearSkills: false },
+        ).catch((err: unknown) => {
           setError(errorText(err, t`Could not clear conversation`));
           setClearing(false);
         });
       }}
-      confirmLabel={clearing ? <Trans>Clearing…</Trans> : <Trans>Clear</Trans>}
-    />
+      confirmLabel={
+        clearing ? <Trans>Clearing…</Trans> : isBot ? "Clear selected" : <Trans>Clear</Trans>
+      }
+    >
+      {isBot ? (
+        <div className="space-y-2.5" data-testid="clear-conversation-options">
+          <div className="flex items-center justify-end">
+            <button
+              type="button"
+              disabled={clearing}
+              onClick={() => {
+                const next = !allSelected;
+                setClearConversation(true);
+                setClearMemories(next);
+                setClearSkills(next);
+              }}
+              className="text-body-sm font-medium text-link hover:underline disabled:opacity-50"
+            >
+              {allSelected ? "Chat only" : "Select all"}
+            </button>
+          </div>
+          <label
+            htmlFor="clear-opt-conversation"
+            className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3"
+          >
+            <Checkbox
+              id="clear-opt-conversation"
+              checked={clearConversation}
+              disabled={clearing}
+              onCheckedChange={(checked) => setClearConversation(Boolean(checked))}
+              className="mt-0.5"
+            />
+            <span>
+              <span className="block text-body font-medium text-foreground">
+                Conversation history
+              </span>
+              <span className="mt-0.5 block text-body-sm text-muted-foreground">
+                Deletes messages, compacted summaries, and stops current work.
+              </span>
+            </span>
+          </label>
+          <label
+            htmlFor="clear-opt-memories"
+            className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3"
+          >
+            <Checkbox
+              id="clear-opt-memories"
+              checked={clearMemories}
+              disabled={clearing}
+              onCheckedChange={(checked) => setClearMemories(Boolean(checked))}
+              className="mt-0.5"
+            />
+            <span>
+              <span className="block text-body font-medium text-foreground">
+                Bot private memories
+              </span>
+              <span className="mt-0.5 block text-body-sm text-muted-foreground">
+                Resets this bot’s MEMORY.md, private notes, and scratchpad. Space shared memory
+                stays intact.
+              </span>
+            </span>
+          </label>
+          <label
+            htmlFor="clear-opt-skills"
+            className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3"
+          >
+            <Checkbox
+              id="clear-opt-skills"
+              checked={clearSkills}
+              disabled={clearing}
+              onCheckedChange={(checked) => setClearSkills(Boolean(checked))}
+              className="mt-0.5"
+            />
+            <span>
+              <span className="block text-body font-medium text-foreground">
+                Bot private &amp; taught skills
+              </span>
+              <span className="mt-0.5 block text-body-sm text-muted-foreground">
+                Removes only skills private to this bot. Shared Space and built-in skills stay safe.
+              </span>
+            </span>
+          </label>
+        </div>
+      ) : null}
+    </ConfirmDialog>
   );
 }
 

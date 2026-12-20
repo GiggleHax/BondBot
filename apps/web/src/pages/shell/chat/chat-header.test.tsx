@@ -113,6 +113,11 @@ it("shows no gift when the account cannot invite", () => {
   expect(gift()).toBeNull();
 });
 
+it("does not render the Meetings button in the desktop chat header", () => {
+  renderHeader();
+  expect(container.querySelector('[aria-label="Meetings"]')).toBeNull();
+});
+
 it("shows the gift only in a bot chat, as mobile does", () => {
   billing.status = { referral: { url: "https://example.test/sign-up?ref=abc", rewards: 0 } };
   renderHeader({ inGroup: true });

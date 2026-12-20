@@ -1,5 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Bot, BotSection } from "@rakazo/contracts";
+import type {
+  AutoCreateMode,
+  Bot,
+  BotContextMode,
+  BotContextPreset,
+  BotSection,
+} from "@rakazo/contracts";
 import type { SnoozePreset } from "@rakazo/core";
 import { SNOOZE_PRESETS, snoozePresetTime } from "@rakazo/core";
 import {
@@ -14,6 +20,7 @@ import {
   Archive,
   Bell,
   BellDot,
+  Brain,
   Check,
   Clock,
   Copy,
@@ -22,10 +29,16 @@ import {
   Folder,
   FolderPlus,
   Globe,
+  ListChecks,
   Lock,
+  MessageSquare,
+  Pause,
   Pencil,
   Pin,
+  Play,
   Settings,
+  Shield,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { CountryFlag } from "../../../components/CountryFlag";
@@ -54,6 +67,9 @@ export function BotContextMenu({
   onArchive,
   onDelete,
   vpnMenu,
+  paused,
+  onTogglePaused,
+  contextMenu,
 }: {
   bot: ChatMenuTarget;
   onClose: () => void;
@@ -74,6 +90,17 @@ export function BotContextMenu({
   onClear?: () => void;
   onArchive?: () => void;
   onDelete?: () => void;
+  paused?: boolean;
+  onTogglePaused?: () => void;
+  contextMenu?: {
+    mode: BotContextMode;
+    autoMemoryMode: AutoCreateMode;
+    autoSkillMode: AutoCreateMode;
+    onSetMode: (mode: BotContextPreset) => void;
+    onCycleAutoMemory: () => void;
+    onCycleAutoSkills: () => void;
+    onSelectMessages?: () => void;
+  };
   vpnMenu?: {
     currentCode: string;
     currentProfile: string | null;
@@ -99,11 +126,34 @@ export function BotContextMenu({
   };
   const now = new Date();
 
+  const modeLabel = (mode: BotContextMode) =>
+    mode === "isolated"
+      ? "Isolated"
+      : mode === "chat_only"
+        ? "Chat-Only"
+        : mode === "custom"
+          ? "Custom"
+          : "Connected";
+  const autoLabel = (mode: AutoCreateMode) =>
+    mode === "ask" ? "Ask first" : mode === "off" ? "Off" : "Auto";
+
   return (
     <ContextMenuContent
       aria-label={t`Actions for ${bot.name}`}
-      className="max-h-[min(420px,calc(100vh-16px))] w-[264px] overflow-y-auto"
+      className="max-h-[min(460px,calc(100vh-16px))] w-[264px] overflow-y-auto"
     >
+      {onTogglePaused ? (
+        <>
+          <ContextMenuItem data-testid="bot-menu-toggle-pause" onClick={onTogglePaused}>
+            {paused ? <Play className="text-success" /> : <Pause className="text-warning" />}
+            <span>{paused ? "Resume bot" : "Pause bot"}</span>
+            <span className="ms-auto text-label text-muted-foreground">
+              {paused ? "Paused" : "Active"}
+            </span>
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+        </>
+      ) : null}
       <ContextMenuItem onClick={onTogglePinned}>
         <Pin />
         {bot.pinned ? t`Unpin` : t`Pin`}
@@ -231,6 +281,61 @@ export function BotContextMenu({
                 <span>{vpnMenu.locked ? "Unlock Kill Switch" : "Lock to VPN (Kill Switch)"}</span>
                 {vpnMenu.locked ? <Check className="ms-auto" /> : null}
               </ContextMenuItem>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+          <ContextMenuSeparator />
+        </>
+      ) : null}
+      {contextMenu ? (
+        <>
+          <ContextMenuSub>
+            <ContextMenuSubTrigger data-testid="bot-menu-context-isolation">
+              <Shield />
+              <span>Context &amp; Isolation</span>
+              <span className="ms-auto text-label text-muted-foreground">
+                {modeLabel(contextMenu.mode)}
+              </span>
+            </ContextMenuSubTrigger>
+            <ContextMenuSubContent className="min-w-[220px]">
+              <ContextMenuItem onClick={() => contextMenu.onSetMode("connected")}>
+                <Globe />
+                <span>Connected</span>
+                {contextMenu.mode === "connected" ? <Check className="ms-auto" /> : null}
+              </ContextMenuItem>
+              <ContextMenuItem onClick={() => contextMenu.onSetMode("isolated")}>
+                <Lock />
+                <span>Isolated</span>
+                {contextMenu.mode === "isolated" ? <Check className="ms-auto" /> : null}
+              </ContextMenuItem>
+              <ContextMenuItem onClick={() => contextMenu.onSetMode("chat_only")}>
+                <MessageSquare />
+                <span>Chat-Only</span>
+                {contextMenu.mode === "chat_only" ? <Check className="ms-auto" /> : null}
+              </ContextMenuItem>
+              <ContextMenuSeparator />
+              <ContextMenuItem onClick={contextMenu.onCycleAutoMemory}>
+                <Brain />
+                <span>Auto-memory</span>
+                <span className="ms-auto text-label text-muted-foreground">
+                  {autoLabel(contextMenu.autoMemoryMode)}
+                </span>
+              </ContextMenuItem>
+              <ContextMenuItem onClick={contextMenu.onCycleAutoSkills}>
+                <Sparkles />
+                <span>Auto-skills</span>
+                <span className="ms-auto text-label text-muted-foreground">
+                  {autoLabel(contextMenu.autoSkillMode)}
+                </span>
+              </ContextMenuItem>
+              {contextMenu.onSelectMessages ? (
+                <>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem onClick={contextMenu.onSelectMessages}>
+                    <ListChecks />
+                    <span>Select &amp; delete messages…</span>
+                  </ContextMenuItem>
+                </>
+              ) : null}
             </ContextMenuSubContent>
           </ContextMenuSub>
           <ContextMenuSeparator />

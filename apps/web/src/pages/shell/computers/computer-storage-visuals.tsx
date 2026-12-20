@@ -386,7 +386,11 @@ export function ExpandComputerStorageDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
-            <Trans>Give {botName} more space</Trans>
+            {limitGb < currentGb ? (
+              <Trans>Adjust {botName}&apos;s storage</Trans>
+            ) : (
+              <Trans>Give {botName} more space</Trans>
+            )}
           </DialogTitle>
           <DialogDescription>
             {usedBytes !== null ? (
@@ -499,7 +503,13 @@ export function ExpandComputerStorageDialog({
             data-testid="confirm-expand-storage"
             onClick={() => onConfirm(limitGb)}
           >
-            {saving ? <Trans>Updating…</Trans> : <Trans>Give {limitGb} GB</Trans>}
+            {saving ? (
+              <Trans>Updating…</Trans>
+            ) : limitGb < currentGb ? (
+              <Trans>Reduce to {limitGb} GB</Trans>
+            ) : (
+              <Trans>Give {limitGb} GB</Trans>
+            )}
           </Button>
         </DialogFooter>
       </DialogContent>

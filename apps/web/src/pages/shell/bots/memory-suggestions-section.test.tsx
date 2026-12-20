@@ -42,7 +42,15 @@ vi.mock("@rakazo/ui-web", () => ({
 import { MemorySuggestionsSection } from "./memory-suggestions-section";
 
 function suggestion(id: string, content: string, mine = false): MemorySuggestion {
-  return { id, botId: "bot-fixture", content, mine, createdAt: "2026-01-01T00:00:00.000Z" };
+  return {
+    id,
+    botId: "bot-fixture",
+    kind: "memory",
+    targetScope: "bot",
+    content,
+    mine,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
 }
 
 let queryClient: QueryClient;
@@ -112,13 +120,15 @@ it("approves and declines a suggestion as written", async () => {
   });
   memoryApi.suggestions.mockResolvedValue({ canReview: true, suggestions: [remaining] });
   const rows = container.querySelectorAll('[data-testid="memory-suggestion"]');
-  await act(async () =>
-    rows[0]?.querySelector<HTMLButtonElement>('[aria-label="Approve"]')?.click(),
+  const savePrivate = [...(rows[0]?.querySelectorAll("button") ?? [])].find((entry) =>
+    entry.textContent?.includes("Save Private"),
   );
+  await act(async () => savePrivate?.click());
   await act(flush);
   expect(memoryApi.reviewSuggestion).toHaveBeenLastCalledWith({
     suggestionId: "suggestion-a",
     decision: "approve",
+    targetScope: "bot",
   });
   expect(container.textContent).not.toContain("Use metric units");
   expect(container.textContent).toContain("Reply in English");

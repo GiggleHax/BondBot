@@ -7,6 +7,8 @@ import type {
   ThreadSnapshot,
 } from "@rakazo/contracts";
 import { chatThreadKey, messageAuthorName, shownBotThreadId } from "@rakazo/core";
+import { Button } from "@rakazo/ui-web";
+import { Pause, Play } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useEffect } from "react";
 import { forwardComposerOffers } from "../../../lib/composer/composer-draft";
@@ -49,6 +51,7 @@ export function ChatComposerArea({
   setPanel,
   setModelFocusRequest,
   vpn,
+  onResumeBot,
 }: {
   composer: ReturnType<typeof useComposerActions>;
   inGroup: boolean;
@@ -84,6 +87,7 @@ export function ChatComposerArea({
   setPanel: (panel: Panel) => void;
   setModelFocusRequest: (request: number) => void;
   vpn?: ComputerVpnController;
+  onResumeBot?: (bot: Bot) => void;
 }) {
   const { t } = useLingui();
   const chatKey = inGroup ? `group:${groupId}` : `bot:${active?.id}`;
@@ -105,6 +109,7 @@ export function ChatComposerArea({
       bot: t`Bot`,
     });
   const replyTargetName = replyTarget ? authorOf(replyTarget) : undefined;
+  const paused = !inGroup && Boolean(active?.pausedAt);
   const pointProps = point?.composerProps?.(point.state, point.active, active, inGroup);
   return (
     // Let messages continue behind the composer's rounded top corners.
@@ -112,6 +117,37 @@ export function ChatComposerArea({
       {recordingSkill ? (
         <div className="pointer-events-auto bg-background px-6 pb-2 text-center text-body-sm text-destructive">
           <Trans>Teaching in progress. Stop teaching before sending a new message.</Trans>
+        </div>
+      ) : null}
+      {paused && active ? (
+        <div
+          data-testid="bot-paused-banner"
+          className="pointer-events-auto mb-3 px-3 md:px-[max(1.5rem,calc((100%_-_var(--chat-column-width))/2))]"
+        >
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-warning/35 bg-warning/10 px-3.5 py-2.5 text-body-sm">
+            <div className="flex min-w-0 items-center gap-2 text-foreground">
+              <Pause size={14} className="shrink-0 text-warning" aria-hidden="true" />
+              <span className="truncate">
+                <strong className="font-medium">{active.name} is paused</strong>
+                <span className="text-muted-foreground">
+                  {" "}
+                  · Routines, webhooks &amp; peer replies on standby. You can delete messages or
+                  switch models safely.
+                </span>
+              </span>
+            </div>
+            {onResumeBot ? (
+              <Button
+                size="sm"
+                data-testid="bot-paused-resume"
+                onClick={() => onResumeBot(active)}
+                className="shrink-0"
+              >
+                <Play size={13} aria-hidden="true" />
+                Resume
+              </Button>
+            ) : null}
+          </div>
         </div>
       ) : null}
       {!inGroup && active && vpn ? (
@@ -139,7 +175,7 @@ export function ChatComposerArea({
         }
         activeName={inGroup ? (activeGroup?.name ?? activeSnapshot?.groupName) : active?.name}
         running={running}
-        disabled={recordingSkill || pointProps?.disabled}
+        disabled={recordingSkill || paused || pointProps?.disabled}
         pendingAttachments={composer.activePendingAttachments}
         attachmentNotice={composer.attachmentNotice}
         sendError={composer.sendError}

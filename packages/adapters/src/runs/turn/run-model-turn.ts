@@ -215,6 +215,7 @@ function modelTurnRequest(
     botId: bot.id,
     verbatimMcpServers,
     threadId: thread.id,
+    contextEpoch: thread.contextEpoch,
     runId,
     usageOperationKind: run.trigger === BACKGROUND_HELPER_TRIGGER ? "subagent" : "answer",
     routineId: run.routineId,

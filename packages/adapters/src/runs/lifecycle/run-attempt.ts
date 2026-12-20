@@ -100,6 +100,24 @@ export async function findContinuableRun(
   if (await spacePaused(deps.prisma, run.spaceId)) {
     if (await cancelPausedSpaceRuns(deps.prisma, deps.events, run.spaceId, runId)) return;
   }
+  // Full Standby: a paused bot never executes queued runs (routines, webhooks, peer messages, groups).
+  const botPause = await deps.prisma.bot.findUnique({
+    where: { id: run.botId },
+    select: { pausedAt: true },
+  });
+  if (botPause?.pausedAt) {
+    const cancelled = await deps.prisma.$transaction((tx) =>
+      cancelRunsInTransaction(
+        tx,
+        [{ id: run.id, taskId: run.taskId, userId: run.userId, spaceId: run.spaceId }],
+        new Date(),
+      ),
+    );
+    if (cancelled.length > 0) {
+      await deps.events.publishSpaceChange?.(run.spaceId, "runs");
+      return;
+    }
+  }
   if (await cancelRunOfFormerMember(deps, run)) return;
   return run;
 }

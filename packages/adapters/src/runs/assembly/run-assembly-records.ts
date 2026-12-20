@@ -2,6 +2,7 @@ import type { AgentRunModel, SemanticMemoryProvider } from "@rakazo/adapter-kit"
 import {
   commandVariableName,
   hasLab,
+  resolveBotContextPolicy,
   resolveLabs,
   spaceToolAllowed,
   spaceToolKey,
@@ -325,6 +326,7 @@ export async function loadRunRecords(
     listAgentSkillRecords(deps.prisma, {
       spaceId: run.spaceId,
       userId: run.userId,
+      botId: run.botId,
     }),
     loadCommandVariables(deps.prisma, deps.secretStore, run),
     loadLoginPasswordRedactions(deps.prisma, deps.secretStore, run),
@@ -459,6 +461,27 @@ export async function loadRunRecords(
   const memberComputer = privateMemberUserId
     ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
     : undefined;
+  const botContextPolicy = resolveBotContextPolicy(bot);
+  const effectiveAgentSkills =
+    !botContextPolicy.allowOwnSkills && !botContextPolicy.allowSharedSkills
+      ? []
+      : !botContextPolicy.allowSharedSkills
+        ? await listAgentSkillRecords(deps.prisma, {
+            spaceId: run.spaceId,
+            userId: run.userId,
+            botId: run.botId,
+            includeOwnSkills: botContextPolicy.allowOwnSkills,
+            includeSharedSkills: false,
+          })
+        : !botContextPolicy.allowOwnSkills
+          ? await listAgentSkillRecords(deps.prisma, {
+              spaceId: run.spaceId,
+              userId: run.userId,
+              botId: run.botId,
+              includeOwnSkills: false,
+              includeSharedSkills: true,
+            })
+          : agentSkills;
   return {
     privateMemberUserId,
     // A private bot's shared computer is off for every chat; a private chat's run gets its member's own.
@@ -486,10 +509,12 @@ export async function loadRunRecords(
     settings,
     configuredMemory,
     // A member's private skills reach only their own private chat.
-    savedSkills: savedSkills.filter(
-      (skill) => !skill.memberUserId || skill.memberUserId === privateMemberUserId,
-    ),
-    agentSkills,
+    savedSkills: botContextPolicy.allowOwnSkills
+      ? savedSkills.filter(
+          (skill) => !skill.memberUserId || skill.memberUserId === privateMemberUserId,
+        )
+      : [],
+    agentSkills: effectiveAgentSkills,
     nonOwnerChatRun,
     replaysToolHistory,
     ticketBoardEnabled,
@@ -558,13 +583,18 @@ export async function connectRun(
     signal: runAbortController.signal,
     ...connectedContext(connectedPlugins),
   };
-  const memoryScope = configuredMemory
-    ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
-    : null;
-  // A member's private chat sends nothing to the Space's outside memory connection.
-  const semanticMemory: SemanticMemoryProvider | null = privateMemberUserId
-    ? null
-    : (configuredMemory?.provider ?? null);
+  const botContextPolicy = resolveBotContextPolicy(bot);
+  const memoryScope =
+    configuredMemory && botContextPolicy.allowOwnMemory
+      ? botContextPolicy.allowSharedMemory
+        ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
+        : "isolated"
+      : null;
+  // A member's private chat or a chat-only bot sends nothing to the Space's outside memory connection.
+  const semanticMemory: SemanticMemoryProvider | null =
+    privateMemberUserId || !botContextPolicy.allowOwnMemory
+      ? null
+      : (configuredMemory?.provider ?? null);
 
   await deps.events.append({
     spaceId: run.spaceId,

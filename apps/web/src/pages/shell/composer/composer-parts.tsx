@@ -262,13 +262,19 @@ export function SlashPicker({
   onAction: (action: SlashActionId) => void;
 }) {
   const { t } = useLingui();
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const active = listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    active?.scrollIntoView?.({ block: "nearest" });
+  }, [activeIndex, skills.length, actions.length]);
   return (
     <div
+      ref={listRef}
       id={listboxId}
       role="listbox"
       aria-label={t`Command menu`}
       data-testid="slash-picker"
-      className="mb-2 overflow-hidden rounded-[14px] border border-border bg-muted"
+      className="mb-2 max-h-80 overflow-y-auto rounded-[14px] border border-border bg-popover p-1.5 shadow-sm animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none"
     >
       {skills.map((skill, index) => (
         <button
@@ -363,7 +369,6 @@ export function ComposerActions({
   running,
   showTalk,
   talkUnavailableHint,
-  voiceCall,
   talkDisabled,
   sendDisabled,
   sending,
@@ -399,7 +404,6 @@ export function ComposerActions({
         "--chat-user-foreground": sendColors.foreground,
       } as CSSProperties)
     : undefined;
-  const callLabel = voiceCall?.active ? t`Open call` : t`Start voice chat`;
   const sendClassName = `shrink-0 rounded-full transition-transform active:scale-95 disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100 ${sendColors ? "bg-chat-user text-chat-user-foreground hover:bg-chat-user/90" : ""}`;
   const voice = showTalk === "voice" && !talkDisabled && !talk.recording;
   const talkControl =
@@ -443,24 +447,7 @@ export function ComposerActions({
       ) : (
         <>
           {talkControl}
-          {voiceCall ? (
-            <IconTooltip label={callLabel}>
-              <Button
-                size="icon"
-                aria-label={callLabel}
-                data-testid="call-button"
-                data-voice-ready={voiceCall.ready ? "" : undefined}
-                disabled={sending || Boolean(talk.recording) || talk.transcribing}
-                onClick={voiceCall.open}
-                style={sendStyle}
-                className={sendClassName}
-              >
-                <AudioLines className="size-[18px]" strokeWidth={2.4} />
-              </Button>
-            </IconTooltip>
-          ) : (
-            sendButton
-          )}
+          {sendButton}
           {running ? (
             <Button
               variant="outline"

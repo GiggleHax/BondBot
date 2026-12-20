@@ -8,6 +8,8 @@ export type BulkBotTarget = Pick<
   | "name"
   | "pinned"
   | "sectionId"
+  | "pausedAt"
+  | "contextMode"
   | "unread"
   | "status"
   | "modelProvider"

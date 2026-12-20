@@ -79,8 +79,15 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
     if (!hasKey && !hasValidWebhookSignature(signed, target.expected, bytes)) {
       return unauthorized();
     }
-    // A paused Space drops deliveries: accepted, so the sender does not retry them later.
+    // A paused Space or paused bot drops deliveries: accepted, so the sender does not retry them later.
     if (await spacePaused(deps.prisma, target.bot.spaceId)) {
+      return c.json({ ok: true, ignored: true });
+    }
+    const botState = await deps.prisma.bot.findUnique({
+      where: { id: target.bot.id },
+      select: { pausedAt: true },
+    });
+    if (botState?.pausedAt) {
       return c.json({ ok: true, ignored: true });
     }
     const raw = new TextDecoder().decode(bytes);

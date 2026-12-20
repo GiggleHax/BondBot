@@ -200,9 +200,11 @@ export function useComputerState({
     const url = embeddableScreenUrl(screenUrl);
     if (!isProxiedScreenUrl(url)) return;
     let cancelled = false;
-    void probeScreen(url, t`Could not connect to the computer screen`).then((error) => {
-      if (!cancelled && error && !screenFrameReported.current) setScreenLoadError(error);
-    });
+    void probeScreen(screenProbeUrl(url), t`Could not connect to the computer screen`).then(
+      (error) => {
+        if (!cancelled && error && !screenFrameReported.current) setScreenLoadError(error);
+      },
+    );
     return () => {
       cancelled = true;
     };

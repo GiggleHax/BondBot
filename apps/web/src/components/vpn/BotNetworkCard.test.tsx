@@ -6,13 +6,11 @@ import { expect, it, vi } from "vitest";
 import type { ComputerVpnController } from "../../pages/shell/use-computer-vpn";
 import { BotNetworkCard } from "./BotNetworkCard";
 
-it("renders Dismiss and Dismiss all buttons for privacy warnings in BotNetworkCard", async () => {
+it("hides privacy warnings in BotNetworkCard", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  const dismissOpsecWarning = vi.fn();
-  const dismissAllOpsecWarnings = vi.fn();
   const vpn: ComputerVpnController = {
     overview: {
       supported: true,
@@ -47,8 +45,6 @@ it("renders Dismiss and Dismiss all buttons for privacy warnings in BotNetworkCa
     pendingBotId: null,
     refreshVpn: vi.fn(async () => undefined),
     setBotVpn: vi.fn(async () => null),
-    dismissOpsecWarning,
-    dismissAllOpsecWarnings,
     opsec: [
       {
         id: "shared-ip:ip:203.0.113.9:bot-a,bot-b",
@@ -57,13 +53,6 @@ it("renders Dismiss and Dismiss all buttons for privacy warnings in BotNetworkCa
         botIds: ["bot-a", "bot-b"],
         message: "Warning: These two bots are sharing the same IP address: A and B.",
       },
-      {
-        id: "wrong-country:bot-a:US",
-        kind: "wrong-country",
-        tone: "warning",
-        botIds: ["bot-a"],
-        message: "A's VPN is labelled Germany but comes out in United States.",
-      },
     ],
   };
 
@@ -71,27 +60,8 @@ it("renders Dismiss and Dismiss all buttons for privacy warnings in BotNetworkCa
     await act(async () => {
       root.render(<BotNetworkCard botId="bot-a" vpn={vpn} />);
     });
-    expect(container.textContent).toContain("sharing the same IP address: A and B");
-    const dismissBtns = container.querySelectorAll<HTMLButtonElement>(
-      '[data-testid="opsec-dismiss-button"]',
-    );
-    expect(dismissBtns).toHaveLength(2);
-    await act(async () => {
-      dismissBtns[0]?.click();
-    });
-    expect(dismissOpsecWarning).toHaveBeenCalledWith("shared-ip:ip:203.0.113.9:bot-a,bot-b");
-
-    const dismissAllBtn = container.querySelector<HTMLButtonElement>(
-      '[data-testid="network-card-dismiss-all-warnings"]',
-    );
-    expect(dismissAllBtn?.textContent).toBe("Dismiss all");
-    await act(async () => {
-      dismissAllBtn?.click();
-    });
-    expect(dismissAllOpsecWarnings).toHaveBeenCalledWith([
-      "shared-ip:ip:203.0.113.9:bot-a,bot-b",
-      "wrong-country:bot-a:US",
-    ]);
+    expect(container.textContent).not.toContain("sharing the same IP address");
+    expect(container.querySelector('[data-testid="opsec-dismiss-button"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -150,7 +120,23 @@ it("shows compact IP/country, latency, and clickable Kill Switch icon without ve
     });
     expect(container.textContent).toContain("Singapore");
     expect(container.querySelector('[data-testid="bot-network-ip"]')?.textContent).toBe(
+      "•••.•••.•••.•••",
+    );
+    const toggleBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="bot-network-ip-toggle"]',
+    );
+    expect(toggleBtn).not.toBeNull();
+    await act(async () => {
+      toggleBtn?.click();
+    });
+    expect(container.querySelector('[data-testid="bot-network-ip"]')?.textContent).toBe(
       "159.26.115.11",
+    );
+    await act(async () => {
+      toggleBtn?.click();
+    });
+    expect(container.querySelector('[data-testid="bot-network-ip"]')?.textContent).toBe(
+      "•••.•••.•••.•••",
     );
     expect(container.textContent).toContain("18ms");
     expect(container.textContent).not.toContain("On: never online without the VPN");

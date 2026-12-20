@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { BotSection } from "@rakazo/contracts";
+import type { BotContextPreset, BotSection } from "@rakazo/contracts";
 import {
   ContextMenuContent,
   ContextMenuItem,
@@ -8,7 +8,23 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
 } from "@rakazo/ui-web";
-import { Archive, Bell, BellDot, Cpu, Folder, Monitor, Pin, Send, Trash2 } from "lucide-react";
+import {
+  Archive,
+  Bell,
+  BellDot,
+  Cpu,
+  Folder,
+  Globe,
+  Lock,
+  MessageSquare,
+  Monitor,
+  Pause,
+  Pin,
+  Play,
+  Send,
+  Shield,
+  Trash2,
+} from "lucide-react";
 import type { BulkBotTarget } from "./bulk-bot-actions";
 
 /** Right-click context menu for bulk-selected bots in the sidebar roster. */
@@ -23,6 +39,8 @@ export function BulkBotContextMenu({
   onMoveToSection,
   onTogglePinned,
   onToggleUnread,
+  onTogglePaused,
+  onSetContextMode,
   onArchive,
   onDelete,
 }: {
@@ -37,6 +55,8 @@ export function BulkBotContextMenu({
   onMoveToSection: (sectionId: string | null) => void;
   onTogglePinned: (pinned: boolean) => void;
   onToggleUnread: (unread: boolean) => void;
+  onTogglePaused?: (paused: boolean) => void;
+  onSetContextMode?: (mode: BotContextPreset) => void;
   onArchive: () => void;
   onDelete: () => void;
 }) {
@@ -44,6 +64,7 @@ export function BulkBotContextMenu({
   const count = bots.length;
   const anyUnpinned = bots.some((bot) => !bot.pinned);
   const anyRead = bots.some((bot) => !bot.unread);
+  const anyActive = bots.some((bot) => !bot.pausedAt);
   const allActiveSpace =
     Boolean(activeSpaceId) && bots.every((bot) => bot.spaceId === activeSpaceId);
   const canMove =
@@ -59,6 +80,37 @@ export function BulkBotContextMenu({
         {count === 1 ? t`1 bot selected` : t`${count} bots selected`}
       </div>
       <ContextMenuSeparator />
+      {onTogglePaused ? (
+        <ContextMenuItem
+          data-testid="bulk-menu-toggle-pause"
+          onClick={() => onTogglePaused(anyActive)}
+        >
+          {anyActive ? <Pause /> : <Play />}
+          {anyActive ? "Pause all" : "Resume all"}
+        </ContextMenuItem>
+      ) : null}
+      {onSetContextMode ? (
+        <ContextMenuSub>
+          <ContextMenuSubTrigger data-testid="bulk-menu-isolation">
+            <Shield />
+            Set Isolation Mode
+          </ContextMenuSubTrigger>
+          <ContextMenuSubContent className="min-w-[180px]">
+            <ContextMenuItem onClick={() => onSetContextMode("connected")}>
+              <Globe />
+              Connected
+            </ContextMenuItem>
+            <ContextMenuItem onClick={() => onSetContextMode("isolated")}>
+              <Lock />
+              Isolated
+            </ContextMenuItem>
+            <ContextMenuItem onClick={() => onSetContextMode("chat_only")}>
+              <MessageSquare />
+              Chat-Only
+            </ContextMenuItem>
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+      ) : null}
       <ContextMenuItem data-testid="bulk-menu-change-model" onClick={onChangeModel}>
         <Cpu />
         {t`Change Model…`}

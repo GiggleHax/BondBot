@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { runJobKey } from "@rakazo/adapter-kit";
 import {
   archiveBot,
   carriedBotModelPin,
@@ -14,18 +15,23 @@ import {
   botInboundPath,
   botInboundUrl,
   COMPUTER_DISK_BYTES_PER_GIB,
+  deriveBotContextMode,
   disabledBuiltinToolSet,
+  presetContextPolicy,
   resolveBotAvatarSet,
+  resolveBotContextPolicy,
 } from "@rakazo/contracts";
 import { ClientError, displayName } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   assertCanChangeBot,
   botProfileLabelsChanged,
+  cancelRunsInTransaction,
   commitBotUpdate,
   conversationModeOf,
   deploymentModelChangesScope,
   distributeBot,
+  expireComputerExecutionLeases,
   getBotAccess,
   IsolationError,
   isRecordNotFound,
@@ -33,7 +39,7 @@ import {
   recordSecurityEvent,
   setBotAccess,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import type { AgentImportServices } from "../bots/agent-import.js";
 import {
@@ -259,6 +265,65 @@ export function botsRoutes(ctx: RouterContext) {
                 thinkingLevel: existing.thinkingLevel,
               }
             : undefined;
+        const hasContextInput =
+          input.contextMode !== undefined ||
+          input.allowOwnMemory !== undefined ||
+          input.allowSharedMemory !== undefined ||
+          input.autoMemoryMode !== undefined ||
+          input.allowOwnSkills !== undefined ||
+          input.allowSharedSkills !== undefined ||
+          input.autoSkillMode !== undefined ||
+          input.allowInterBotComms !== undefined;
+        let contextPatch: Record<string, unknown> = {};
+        if (hasContextInput) {
+          const base =
+            input.contextMode !== undefined
+              ? presetContextPolicy(input.contextMode)
+              : resolveBotContextPolicy(existing);
+          const allowOwnMemory = input.allowOwnMemory ?? base.allowOwnMemory;
+          const allowSharedMemory = allowOwnMemory
+            ? (input.allowSharedMemory ?? base.allowSharedMemory)
+            : false;
+          const autoMemoryMode = allowOwnMemory
+            ? (input.autoMemoryMode ?? base.autoMemoryMode)
+            : "off";
+          const allowOwnSkills = input.allowOwnSkills ?? base.allowOwnSkills;
+          const allowSharedSkills = input.allowSharedSkills ?? base.allowSharedSkills;
+          const autoSkillMode = allowOwnSkills
+            ? (input.autoSkillMode ?? base.autoSkillMode)
+            : "off";
+          const allowInterBotComms = input.allowInterBotComms ?? base.allowInterBotComms;
+          const derivedMode = deriveBotContextMode({
+            allowOwnMemory,
+            allowSharedMemory,
+            autoMemoryMode,
+            allowOwnSkills,
+            allowSharedSkills,
+            autoSkillMode,
+            allowInterBotComms,
+          });
+          contextPatch = {
+            contextMode: derivedMode,
+            allowOwnMemory,
+            allowSharedMemory,
+            autoMemoryMode,
+            allowOwnSkills,
+            allowSharedSkills,
+            autoSkillMode,
+            allowInterBotComms,
+            ...(input.memoryScope === undefined
+              ? {
+                  memoryScope: allowSharedMemory
+                    ? existing.memoryScope === "isolated"
+                      ? null
+                      : existing.memoryScope
+                    : "isolated",
+                }
+              : {}),
+          };
+        }
+        const providerSwitched =
+          modelPatch !== undefined && modelPatch.modelProvider !== existing.modelProvider;
         const updated = await commitBotUpdate({
           onModeSwitch: memberComputersOnModeSwitch(deps, context.actor, input),
           actor: context.actor,
@@ -272,6 +337,7 @@ export function botsRoutes(ctx: RouterContext) {
             input.expectedSettings !== undefined ||
             input.dailyCheckIns !== undefined ||
             input.replyMode !== undefined ||
+            hasContextInput ||
             modeChange,
           expectedInstructions: input.expectedInstructions,
           expectedModel,
@@ -294,6 +360,7 @@ export function botsRoutes(ctx: RouterContext) {
             avatarSetPinned: owner && avatarSet !== resolveBotAvatarSet(owner.botAvatarSet),
             pinned: input.pinned,
             memoryScope: input.memoryScope,
+            ...contextPatch,
             sectionId: input.sectionId,
             voiceId: input.voiceId,
             autoSpeak: input.autoSpeak,
@@ -335,6 +402,20 @@ export function botsRoutes(ctx: RouterContext) {
           deps.analytics?.capture(context.actor.userId, { name: "bot_setting_changed", setting });
         }
         await recordModelSwitch(deps, context.actor.spaceId, existing, input);
+        if (providerSwitched) {
+          // Rotate session cache affinity on cross-provider switches for clean handoff.
+          await deps.prisma.thread
+            .update({
+              where: { id: existing.thread.id },
+              data: { contextEpoch: { increment: 1 } },
+            })
+            .catch(() => undefined);
+        }
+        if (hasContextInput) {
+          await deps.events.publishRosterChange?.({
+            spaceIds: [context.actor.spaceId],
+          });
+        }
         return repos.getBotView(context.actor, input.botId);
       }),
       getAccess: authed.bots.getAccess.handler(({ context, input }) =>
@@ -419,6 +500,47 @@ export function botsRoutes(ctx: RouterContext) {
         await restoreBotAndRoutines(deps, context.actor, bot);
         await templateListingChanged(await anySharedAsTemplate(deps.prisma, [bot.id]));
         return { ok: true as const };
+      }),
+      setPaused: authed.bots.setPaused.handler(async ({ context, input }) => {
+        const bot = await repos.getBot(context.actor, input.botId);
+        await assertCanChangeBot(deps.prisma, context.actor, bot);
+        const now = new Date();
+        const cancelledRunIds = await deps.prisma.$transaction(async (tx) => {
+          let cancelled: string[] = [];
+          if (input.paused) {
+            const activeRuns = await tx.run.findMany({
+              where: {
+                spaceId: context.actor.spaceId,
+                botId: bot.id,
+                status: {
+                  in: ["queued", "leased", "running", "waiting_input", "waiting_takeover"],
+                },
+              },
+              select: { id: true, taskId: true, userId: true, spaceId: true },
+            });
+            if (activeRuns.length > 0) {
+              cancelled = (await cancelRunsInTransaction(tx, activeRuns, now)).map((run) => run.id);
+              await expireComputerExecutionLeases(tx, { runId: { in: cancelled } });
+            }
+          }
+          await tx.bot.update({
+            where: { id: bot.id, spaceId: context.actor.spaceId },
+            data: { pausedAt: input.paused ? now : null },
+          });
+          return cancelled;
+        });
+        await Promise.all(
+          cancelledRunIds.map((runId) =>
+            bestEffort("cancel paused bot run job", deps.jobs.cancel(runJobKey(runId))),
+          ),
+        );
+        if (cancelledRunIds.length > 0) {
+          await deps.events.publishSpaceChange?.(context.actor.spaceId, "runs");
+        }
+        await deps.events.publishRosterChange?.({
+          spaceIds: [context.actor.spaceId],
+        });
+        return repos.getBotView(context.actor, input.botId);
       }),
       remove: authed.bots.remove.handler(async ({ context, input }) => {
         // Read first: the bot's requests are deleted with it.

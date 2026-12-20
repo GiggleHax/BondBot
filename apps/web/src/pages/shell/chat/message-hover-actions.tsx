@@ -17,6 +17,7 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   Popover,
   PopoverContent,
@@ -28,13 +29,16 @@ import {
   Copy,
   Hash,
   ImageOff,
+  ListChecks,
   MessageSquareDot,
   MoreHorizontal,
   Pin,
   PinOff,
   Reply,
+  Scissors,
   Smile,
   Square,
+  Trash2,
   Volume2,
 } from "lucide-react";
 import { useState } from "react";
@@ -65,6 +69,9 @@ type MessageHoverActionsProps = {
   markedUnread?: boolean;
   skipImageTarget?: ArtifactTarget;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  onDelete?: (message: ThreadMessage) => void;
+  onDeleteFromHere?: (message: ThreadMessage) => void;
+  onSelectMessages?: (message: ThreadMessage) => void;
   speech?: { speaking: boolean; disabled: boolean; onSpeak: () => void };
 };
 
@@ -117,6 +124,9 @@ function MessageActions({
   markedUnread = false,
   skipImage,
   onReact,
+  onDelete,
+  onDeleteFromHere,
+  onSelectMessages,
   speech,
 }: MessageHoverActionsProps & {
   skipImage?: {
@@ -286,10 +296,6 @@ function MessageActions({
                       </DropdownMenuItem>
                     ))
                   : null}
-                <DropdownMenuItem onClick={copyMessage}>
-                  <Copy size={14} strokeWidth={1.7} />
-                  <Trans>Copy</Trans>
-                </DropdownMenuItem>
                 {canMarkMessageUnread(message) ? (
                   <DropdownMenuItem onClick={copyMessageId}>
                     <Hash size={14} strokeWidth={1.7} />
@@ -307,6 +313,49 @@ function MessageActions({
                     <Volume2 size={14} strokeWidth={1.7} />
                     <Trans>Read aloud</Trans>
                   </DropdownMenuItem>
+                ) : null}
+                {onSelectMessages || onDelete || onDeleteFromHere ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    {onSelectMessages ? (
+                      <DropdownMenuItem
+                        data-testid="message-menu-select"
+                        onClick={() => {
+                          setMoreOpen(false);
+                          onSelectMessages(message);
+                        }}
+                      >
+                        <ListChecks size={14} strokeWidth={1.7} />
+                        <span>Select messages…</span>
+                      </DropdownMenuItem>
+                    ) : null}
+                    {onDelete ? (
+                      <DropdownMenuItem
+                        variant="destructive"
+                        data-testid="message-menu-delete"
+                        onClick={() => {
+                          setMoreOpen(false);
+                          onDelete(message);
+                        }}
+                      >
+                        <Trash2 size={14} strokeWidth={1.7} />
+                        <span>Delete message</span>
+                      </DropdownMenuItem>
+                    ) : null}
+                    {onDeleteFromHere ? (
+                      <DropdownMenuItem
+                        variant="destructive"
+                        data-testid="message-menu-delete-from-here"
+                        onClick={() => {
+                          setMoreOpen(false);
+                          onDeleteFromHere(message);
+                        }}
+                      >
+                        <Scissors size={14} strokeWidth={1.7} />
+                        <span>Delete from here down</span>
+                      </DropdownMenuItem>
+                    ) : null}
+                  </>
                 ) : null}
               </>
             ) : null}

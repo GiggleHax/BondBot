@@ -1,8 +1,8 @@
 import { Trans } from "@lingui/react/macro";
-import { Button } from "@rakazo/ui-web";
+import { Button, toast } from "@rakazo/ui-web";
 import { Plus } from "lucide-react";
 import type { ComponentProps, PointerEvent } from "react";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { CallReturnBar } from "../../../components/call/CallCard";
 import { toolActivityPreference } from "../../../lib/chat/tool-activity-preference";
 import { composerEnterToSendPreference } from "../../../lib/composer/composer-enter-to-send-pref";
@@ -11,6 +11,7 @@ import type { useChatPreferences } from "../../../lib/preferences/chat-preferenc
 import { multiviewOpenPreference } from "../../../lib/preferences/multiview-pref";
 import type { spaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc, selectedSpaceId } from "../../../lib/query/rpc";
+import { errorText } from "../../../lib/query/user-error";
 import { screenDockPreference } from "../../../lib/screen-dock";
 import { ChatComposerArea } from "../composer/chat-composer-area";
 import type { useComposerActions } from "../composer/use-composer-actions";
@@ -124,6 +125,8 @@ export function ShellChatArea({
   showNewBotPrompt,
   roster,
   onEmptyAreaPointerDown,
+  onResumeBot,
+  selectMessagesRequest,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: ReturnType<typeof spaceQueries>;
@@ -194,8 +197,75 @@ export function ShellChatArea({
   showNewBotPrompt: boolean;
   roster: Roster;
   onEmptyAreaPointerDown?: (event: PointerEvent<HTMLElement>) => void;
+  onResumeBot?: (bot: NonNullable<ReturnType<typeof useActiveChat>["active"]>) => void;
+  selectMessagesRequest?: number;
 }) {
   const { bootstrapMe, bots, botsRef, archivedBots, setBots, refreshBots } = roster;
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(() => new Set());
+  const [deletingMessages, setDeletingMessages] = useState(false);
+  const lastSelectedIdRef = useRef<string | null>(null);
+  const chatIdentity = inGroup ? `g:${groupId ?? ""}` : `b:${active?.id ?? ""}`;
+  useEffect(() => {
+    setSelectMode(false);
+    setSelectedMessageIds(new Set());
+    lastSelectedIdRef.current = null;
+  }, [chatIdentity]);
+  useEffect(() => {
+    if (selectMessagesRequest) {
+      setSelectMode(true);
+      setSelectedMessageIds(new Set());
+      lastSelectedIdRef.current = null;
+    }
+  }, [selectMessagesRequest]);
+  const deleteTarget = inGroup && groupId ? { groupId } : active ? { botId: active.id } : null;
+  const runDeleteMessages = useCallback(
+    async (input: { messageIds?: string[]; fromMessageId?: string }) => {
+      if (!deleteTarget) return;
+      setDeletingMessages(true);
+      try {
+        const res = await rpc.threads.deleteMessages({ ...deleteTarget, ...input });
+        setSelectMode(false);
+        setSelectedMessageIds(new Set());
+        lastSelectedIdRef.current = null;
+        await refreshActiveThread();
+        void refreshBots();
+        toast.success(
+          res.deletedCount === 1 ? "Deleted 1 message" : `Deleted ${res.deletedCount} messages`,
+        );
+      } catch (error) {
+        toast.error(errorText(error, "Could not delete messages"));
+      } finally {
+        setDeletingMessages(false);
+      }
+    },
+    [deleteTarget, rpc, refreshActiveThread, refreshBots],
+  );
+  const handleToggleSelectMessage = useCallback(
+    (messageId: string, shiftKey: boolean, visibleOrder: string[]) => {
+      setSelectedMessageIds((current) => {
+        const next = new Set(current);
+        if (shiftKey && lastSelectedIdRef.current) {
+          const from = visibleOrder.indexOf(lastSelectedIdRef.current);
+          const to = visibleOrder.indexOf(messageId);
+          if (from !== -1 && to !== -1) {
+            const [start, end] = from < to ? [from, to] : [to, from];
+            for (let i = start; i <= end; i += 1) {
+              const id = visibleOrder[i];
+              if (id) next.add(id);
+            }
+            lastSelectedIdRef.current = messageId;
+            return next;
+          }
+        }
+        if (next.has(messageId)) next.delete(messageId);
+        else next.add(messageId);
+        lastSelectedIdRef.current = messageId;
+        return next;
+      });
+    },
+    [],
+  );
   const { computerBot, openComputer } = computerControls;
   const { computerOpen } = computerState;
   const { activeSnapshot, composerRunning } = view;
@@ -303,13 +373,11 @@ export function ShellChatArea({
                   screenBotId={computerState.screenBotId ?? null}
                   screenFrameKey={computerState.screenFrameKey}
                   heldScreen={computerState.heldScreen}
-                  screenFrameRef={
-                    chatPanelOpen && isMobileSidebar ? undefined : computerState.setScreenFrame
-                  }
+                  screenFrameRef={computerState.setScreenFrame}
                   computerScreenError={computerControls.computerScreenError}
                   computerBooting={computerControls.computerBooting}
                   booting={computerState.booting}
-                  onWake={() => void openComputer(undefined, false, true)}
+                  onWake={() => void computerControls.wakeComputer()}
                   onRefresh={computerControls.refreshDockedComputer}
                   hasControl={computerControls.hasControl}
                   onTakeControl={computerControls.takeDockedControl}
@@ -350,6 +418,7 @@ export function ShellChatArea({
               setPanel={setPanel}
               setModelFocusRequest={setModelFocusRequest}
               vpn={vpn}
+              onResumeBot={onResumeBot}
             />
           }
         >
@@ -403,6 +472,38 @@ export function ShellChatArea({
                 onOpenAgentImport={openAgentImport}
                 onConnectModel={() => openSettings("models")}
                 rpc={rpc}
+                selectMode={selectMode}
+                selectedMessageIds={selectedMessageIds}
+                deletingMessages={deletingMessages}
+                onToggleSelectMessage={handleToggleSelectMessage}
+                onExitSelectMode={() => {
+                  setSelectMode(false);
+                  setSelectedMessageIds(new Set());
+                  lastSelectedIdRef.current = null;
+                }}
+                onEnterSelectMode={
+                  deleteTarget
+                    ? (message) => {
+                        setSelectMode(true);
+                        setSelectedMessageIds(new Set([message.id]));
+                        lastSelectedIdRef.current = message.id;
+                      }
+                    : undefined
+                }
+                onDeleteMessage={
+                  deleteTarget
+                    ? (message) => void runDeleteMessages({ messageIds: [message.id] })
+                    : undefined
+                }
+                onDeleteFromHere={
+                  deleteTarget
+                    ? (message) => void runDeleteMessages({ fromMessageId: message.id })
+                    : undefined
+                }
+                onDeleteSelectedMessages={() => {
+                  const ids = [...selectedMessageIds];
+                  if (ids.length > 0) void runDeleteMessages({ messageIds: ids });
+                }}
               />
             </ChatSwitchFade>
           )}

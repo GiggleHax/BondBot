@@ -125,7 +125,7 @@ function stubVoiceNotesSupported() {
   });
 }
 
-it("switches between voice chat and sending text or attachments without hiding voice notes", () => {
+it("never renders a voice chat button even when the composer is empty", () => {
   stubVoiceNotesSupported();
   const open = vi.fn();
   const field = renderComposer(vi.fn(), {
@@ -134,22 +134,22 @@ it("switches between voice chat and sending text or attachments without hiding v
   });
   const call = () => container?.querySelector<HTMLButtonElement>('[data-testid="call-button"]');
   const send = () => container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
-  expect(send()).toBeNull();
-  act(() => call()?.click());
-  expect(open).toHaveBeenCalledOnce();
+  expect(call()).toBeNull();
+  expect(send()?.disabled).toBe(true);
+  expect(container?.querySelector('button[aria-label="Record voice note"]')).not.toBeNull();
   type(field, "hello");
   expect(call()).toBeNull();
   expect(send()?.disabled).toBe(false);
   expect(container?.querySelector('button[aria-label="Record voice note"]')).not.toBeNull();
   type(field, "");
-  expect(call()).toBeTruthy();
+  expect(call()).toBeNull();
   rerenderComposer({
     pendingAttachments: [{ id: "file", file: new File(["text"], "note.txt"), threadKey: "bot-1" }],
   });
   expect(call()).toBeNull();
   expect(send()?.disabled).toBe(false);
   rerenderComposer({ pendingAttachments: [], running: true, sending: true });
-  expect(call()?.disabled).toBe(true);
+  expect(call()).toBeNull();
   expect(container?.querySelector('button[aria-label="Stop"]')).not.toBeNull();
   rerenderComposer({ sending: false, voiceCall: undefined });
   expect(call()).toBeNull();
@@ -1014,13 +1014,16 @@ describe("Composer", () => {
     createdAt: "2026-01-01T00:00:00.000Z",
   };
   const quoted = { replyTarget: reply, replyQuotes: [{ message: reply, text: "original" }] };
-  it("offers voice chat for an empty reply and Send for a sendable quote", () => {
+  it("keeps Send and omits voice chat for both an empty reply and a sendable quote", () => {
     renderComposer(vi.fn(), {
       phoneCallsEnabled: true,
       voiceCall: { open: vi.fn(), ready: true, active: false },
       replyTarget: reply,
     });
-    expect(container?.querySelector('[data-testid="call-button"]')).toBeTruthy();
+    expect(container?.querySelector('[data-testid="call-button"]')).toBeNull();
+    expect(container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(
+      true,
+    );
     rerenderComposer(quoted);
     expect(container?.querySelector('[data-testid="call-button"]')).toBeNull();
     expect(container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(

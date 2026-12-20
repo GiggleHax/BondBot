@@ -1,6 +1,10 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { APP_USAGE_TODAY, disabledBuiltinToolSet } from "@rakazo/contracts";
+import {
+  APP_USAGE_TODAY,
+  disabledBuiltinToolSet,
+  resolveBotContextPolicy,
+} from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   chatAppConnectNote,
@@ -122,7 +126,7 @@ export async function startTurnModel(
   hold: RunHold,
   parts: { saved: SavedTurn; records: RunRecords },
 ) {
-  const { deps, run, runId, workerId, fence, attempt, secrets: runSecrets } = hold;
+  const { deps, run, workerId, fence, attempt, secrets: runSecrets } = hold;
   const { pinnedTurnFailure, pinnedTurnModels } = parts.saved;
   const { bot, main, modelChoice, modelLocked, lockedTurnError, overrideCredential, settings } =
     parts.records;
@@ -768,15 +772,18 @@ export async function selectRunTools(
           (sourceMessage && mayBeChannelMessage(sourceMessage)),
       ),
   );
+  const botContextPolicy = resolveBotContextPolicy(bot);
   // Parallelize teammate directory, other-group membership, and dev sandbox availability.
-  // Groups use their own roster. Owner-computer routines cannot read or message other bots.
+  // Groups use their own roster. Owner-computer routines and isolated bots cannot read or message other bots.
   const [teammates, otherGroups, sandbox] = await Promise.all([
-    conversationThread.groupId || ownerComputerRoutine
+    conversationThread.groupId || ownerComputerRoutine || !botContextPolicy.allowInterBotComms
       ? Promise.resolve([])
       : deps.prisma.bot.findMany({
           where: {
             spaceId: run.spaceId,
             archivedAt: null,
+            allowInterBotComms: true,
+            contextMode: { not: "chat_only" },
             id: { not: bot.id },
             thread: { isNot: null },
           },
@@ -785,30 +792,32 @@ export async function selectRunTools(
           take: BOT_DIRECTORY_LIMIT,
         }),
     // Another group the bot belongs to, which post_to_group can post into.
-    deps.prisma.chatGroup.findMany({
-      where: {
-        spaceId: run.spaceId,
-        archivedAt: null,
-        thread: { isNot: null },
-        members: { some: { botId: bot.id } },
-        ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
-      },
-      select: { id: true },
-      take: 1,
-    }),
+    !botContextPolicy.allowInterBotComms
+      ? Promise.resolve([])
+      : deps.prisma.chatGroup.findMany({
+          where: {
+            spaceId: run.spaceId,
+            archivedAt: null,
+            thread: { isNot: null },
+            members: { some: { botId: bot.id } },
+            ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
+          },
+          select: { id: true },
+          take: 1,
+        }),
     computerAvailable
       ? devSandboxAvailability(deps.sandbox, run.userId, parts.capabilities.computerKind)
       : Promise.resolve(undefined),
   ]);
   const builtins = [
     ...selectBuiltinToolsForRun({
-      ticketBoardEnabled,
+      ticketBoardEnabled: ticketBoardEnabled && botContextPolicy.allowInterBotComms,
       macApps: await macAppsAvailable(deps.prisma, run, sourceMessage?.nativeCalendarDeviceDigest),
       calendarEnabled,
       collectionsEnabled,
       ...(await phoneCallToolAccess(deps, run, parts)),
       historyRetrievalEnabled: contextStrategy !== "current" && !unknownChannelSourceId,
-      historyMyChats: myChatsAllowed,
+      historyMyChats: myChatsAllowed && botContextPolicy.allowInterBotComms,
       ownPromptOnly: ownerComputerRoutine,
       routineItemsEnabled: Boolean(parts.records.routineItems),
       meetingTranscriptsAvailable: parts.meetingTranscriptsAvailable,
@@ -843,9 +852,9 @@ export async function selectRunTools(
       disabledBuiltinTools: groupReplyOptional
         ? [...(bot.disabledBuiltinTools ?? []), "handoff_to_bot"]
         : bot.disabledBuiltinTools,
-      fleetManagement: bot.fleetManagement,
+      fleetManagement: bot.fleetManagement && botContextPolicy.allowInterBotComms,
       createBotsAllowed: await mayCreateBots(deps.prisma, run),
-      hasTeammates: teammates.length > 0,
+      hasTeammates: teammates.length > 0 && botContextPolicy.allowInterBotComms,
       onlyRequester:
         teammates.length === 1 && teammates[0]?.id === parts.records.peerMessage?.fromBotId,
       peerIntent: parts.records.peerMessage?.intent,
@@ -858,6 +867,7 @@ export async function selectRunTools(
       emailInbox,
       emailClaimable: Boolean(deps.inboundEmailDomain) && !emailName && run.userId === bot.userId,
       emailSend: Boolean(deps.email),
+      contextPolicy: botContextPolicy,
     }).filter(
       (tool) => tool.name !== "run_subagent" || backgroundHelpersAllowed({ trigger: run.trigger }),
     ),
@@ -867,6 +877,7 @@ export async function selectRunTools(
     ...(run.userId === bot.userId &&
     !ownerComputerRoutine &&
     !privateMemberUserId &&
+    botContextPolicy.allowInterBotComms &&
     offersAgentConnectionTools({
       hasMessagingIdentity,
       crossSpaceCommunication: bot.crossSpaceCommunication === true,

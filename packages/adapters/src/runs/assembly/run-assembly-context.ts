@@ -1,5 +1,9 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { meetingSummaryInstruction, recordedSpeech } from "@rakazo/contracts";
+import {
+  meetingSummaryInstruction,
+  recordedSpeech,
+  resolveBotContextPolicy,
+} from "@rakazo/contracts";
 import {
   expandSkillReferencesInPrompt,
   formatSkillRunPrompt,
@@ -355,12 +359,18 @@ export async function buildTurnPrompt(
   const pluginLine = ownerComputerRoutine
     ? undefined
     : connectedPluginsInstruction(connectedPlugins);
-  const runSavedSkills = nonOwnerChatRun || ownerComputerRoutine ? [] : savedSkills;
-  const runAgentSkills = ownerComputerRoutine
-    ? []
-    : nonOwnerChatRun
-      ? builtinAgentSkillRecords()
-      : agentSkills;
+  const botContextPolicy = resolveBotContextPolicy(ctx.bot);
+  const runSavedSkills =
+    nonOwnerChatRun || ownerComputerRoutine || !botContextPolicy.allowOwnSkills ? [] : savedSkills;
+  const runAgentSkills =
+    ownerComputerRoutine ||
+    (!botContextPolicy.allowOwnSkills && !botContextPolicy.allowSharedSkills)
+      ? []
+      : nonOwnerChatRun
+        ? botContextPolicy.allowSharedSkills
+          ? builtinAgentSkillRecords()
+          : []
+        : agentSkills;
   const taughtSkillIndex = runSavedSkills.slice(0, 20);
   const taughtSkillsLine = taughtSkillsInstruction(
     taughtSkillIndex.map((skill) => ({
@@ -591,10 +601,11 @@ export async function buildTurnPrompt(
       )
     : replayHistory;
   const runtimeHistory = [...historicalContext, ...historyWithImages, ...recalledContext];
-  const botDirectory =
-    [renderBotDirectory(parts.tools.teammates, parts.tools.strategicBuiltins), groupDirectory]
-      .filter(Boolean)
-      .join("\n\n") || undefined;
+  const botDirectory = botContextPolicy.allowInterBotComms
+    ? [renderBotDirectory(parts.tools.teammates, parts.tools.strategicBuiltins), groupDirectory]
+        .filter(Boolean)
+        .join("\n\n") || undefined
+    : undefined;
   return {
     pluginLine,
     taughtSkillsLine,

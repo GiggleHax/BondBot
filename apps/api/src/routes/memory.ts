@@ -11,7 +11,12 @@ import {
   reviewMemorySuggestion,
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope } from "@rakazo/contracts";
-import { isDeletableMemoryDocument, MEMORY_INDEX_PATH } from "@rakazo/contracts";
+import {
+  isDeletableMemoryDocument,
+  MEMORY_ARCHIVE_PATH,
+  MEMORY_INDEX_PATH,
+  resolveBotContextPolicy,
+} from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -174,6 +179,7 @@ export function memoryRoutes(ctx: RouterContext) {
       }),
       budget: authed.memory.budget.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
+        const policy = resolveBotContextPolicy(bot);
         // Read through the store a run uses, so the numbers match what the bot receives.
         const documents = await readAgentMemory(
           deps.memory,
@@ -188,8 +194,152 @@ export function memoryRoutes(ctx: RouterContext) {
           },
           latestEndedDate(new Date()),
           isPrivateBot(bot) ? context.actor.userId : undefined,
+          {
+            includeOwnMemory: policy.allowOwnMemory,
+            includeSharedMemory: policy.allowSharedMemory,
+          },
         );
         return buildAgentMemoryPrompt(documents).plan;
+      }),
+      create: authed.memory.create.handler(async ({ context, input }) => {
+        const rawPath = input.path.trim().replace(/^\/+/, "");
+        const normalized = rawPath.toLowerCase().endsWith(".md") ? rawPath : `${rawPath}.md`;
+        if (
+          !normalized ||
+          normalized.includes("..") ||
+          normalized.includes("/") ||
+          normalized.includes("\\") ||
+          normalized === MEMORY_INDEX_PATH ||
+          normalized === MEMORY_ARCHIVE_PATH
+        ) {
+          throw new ClientError(
+            "BAD_REQUEST",
+            "Use a simple filename like notes.md (not MEMORY.md or ARCHIVE.md).",
+          );
+        }
+        if (input.scope === "bot") {
+          if (!input.botId) throw new ClientError("BAD_REQUEST", "Private memory needs its bot.");
+          const bot = await repos.getBot(context.actor, input.botId);
+          await assertCanChangeBot(deps.prisma, context.actor, bot);
+        }
+        const owner =
+          input.scope === "bot"
+            ? { scope: "bot" as const, botId: input.botId! }
+            : { scope: "user" as const };
+        const existing = await deps.memory.read(
+          { ...owner, path: normalized },
+          memoryContext(context.actor, input.botId, context.signal),
+        );
+        if (existing.documents.length > 0) {
+          throw new ClientError(
+            "CONFLICT",
+            `A memory document named ${normalized} already exists.`,
+          );
+        }
+        const created = await deps.memory.commit(
+          {
+            ...owner,
+            path: normalized,
+            content: input.content,
+            expectedRevision: 0,
+          },
+          {
+            ...memoryContext(context.actor, input.botId, context.signal),
+            manualEdit: true,
+          },
+        );
+        await memoryDocumentChanged(context.actor, input.scope);
+        return {
+          id: created.id,
+          scope: input.scope,
+          botId: input.scope === "bot" ? (input.botId ?? null) : null,
+          path: created.path,
+          content: created.content,
+          revision: created.revision,
+          updatedAt: new Date().toISOString(),
+        };
+      }),
+      setScope: authed.memory.setScope.handler(async ({ context, input }) => {
+        const doc = await editableMemoryDocument(context.actor, input.documentId);
+        if (doc.scope === "member") {
+          throw new ClientError("BAD_REQUEST", "Member private memory cannot change scope.");
+        }
+        if (!isDeletableMemoryDocument(doc.path)) {
+          throw new ClientError("BAD_REQUEST", `${doc.path} cannot be moved between scopes.`);
+        }
+        const source = await deps.prisma.memoryDocument.findFirst({
+          where: { id: doc.id, spaceId: context.actor.spaceId },
+        });
+        if (!source) throw new IsolationError();
+        if (input.targetScope === "bot") {
+          const targetBotId = input.botId ?? source.botId;
+          if (!targetBotId) {
+            throw new ClientError("BAD_REQUEST", "Choose a bot for private memory.");
+          }
+          const bot = await repos.getBot(context.actor, targetBotId);
+          await assertCanChangeBot(deps.prisma, context.actor, bot);
+        }
+        const targetBotId = input.targetScope === "bot" ? (input.botId ?? source.botId!) : null;
+        if (source.scope === input.targetScope && source.botId === targetBotId) {
+          return {
+            id: source.id,
+            scope: source.scope as "bot" | "user",
+            botId: source.botId,
+            path: source.path,
+            content: source.content,
+            revision: source.revision,
+            updatedAt: source.updatedAt.toISOString(),
+          };
+        }
+        const targetOwner =
+          input.targetScope === "bot"
+            ? { scope: "bot" as const, botId: targetBotId! }
+            : { scope: "user" as const };
+        const memCtx = {
+          ...memoryContext(context.actor, targetBotId ?? undefined, context.signal),
+          manualEdit: true,
+        };
+        const existingAtTarget = await deps.memory.read(
+          { ...targetOwner, path: source.path },
+          memCtx,
+        );
+        if (existingAtTarget.documents.length > 0) {
+          throw new ClientError(
+            "CONFLICT",
+            `A document named ${source.path} already exists in ${input.targetScope === "user" ? "Shared Space memory" : "this bot's private memory"}.`,
+          );
+        }
+        const created = await deps.memory.commit(
+          {
+            ...targetOwner,
+            path: source.path,
+            content: source.content,
+            expectedRevision: 0,
+          },
+          memCtx,
+        );
+        await deps.memory.remove(
+          {
+            id: source.id,
+            scope: doc.scope,
+            botId: source.botId ?? undefined,
+            path: source.path,
+          },
+          memCtx,
+        );
+        await Promise.all([
+          memoryDocumentChanged(context.actor, "bot"),
+          memoryDocumentChanged(context.actor, "user"),
+        ]);
+        return {
+          id: created.id,
+          scope: input.targetScope,
+          botId: targetBotId,
+          path: created.path,
+          content: created.content,
+          revision: created.revision,
+          updatedAt: new Date().toISOString(),
+        };
       }),
       update: authed.memory.update.handler(async ({ context, input }) => {
         const doc = await editableMemoryDocument(context.actor, input.documentId);
@@ -260,6 +410,10 @@ export function memoryRoutes(ctx: RouterContext) {
           suggestions: suggestions.map((suggestion) => ({
             id: suggestion.id,
             botId: suggestion.botId,
+            kind: (suggestion.kind === "skill" ? "skill" : "memory") as "memory" | "skill",
+            title: suggestion.title,
+            description: suggestion.description,
+            targetScope: (suggestion.targetScope === "user" ? "user" : "bot") as "bot" | "user",
             content: suggestion.content,
             mine: suggestion.proposerUserId === context.actor.userId,
             createdAt: suggestion.createdAt.toISOString(),

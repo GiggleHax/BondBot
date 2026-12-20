@@ -1,5 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Bot, BotSection, Group, Space, SpaceBot, SpaceGroup } from "@rakazo/contracts";
+import type {
+  AutoCreateMode,
+  Bot,
+  BotContextPreset,
+  BotSection,
+  Group,
+  Space,
+  SpaceBot,
+  SpaceGroup,
+} from "@rakazo/contracts";
+import { resolveBotContextPolicy } from "@rakazo/contracts";
 import { chatSnoozed, chatWoke } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { ContextMenu, toast } from "@rakazo/ui-web";
@@ -185,6 +195,7 @@ export function ChatContextMenu({
   openSpaceChat,
   vpn,
   onTeamVpnConfirm,
+  onSelectMessagesForBot,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   bot: MenuBot | BulkBotTarget | undefined;
@@ -204,6 +215,7 @@ export function ChatContextMenu({
   openSpaceChat: (spaceId: string, path: string) => void;
   vpn?: ComputerVpnController;
   onTeamVpnConfirm?: (choice: PendingVpnChoice) => void;
+  onSelectMessagesForBot?: (botId: string, spaceId: string) => void;
 }) {
   const { t } = useLingui();
   if (bot && bulkBots.length >= 1 && bulkBots.some((item) => item.id === bot.id)) {
@@ -254,6 +266,25 @@ export function ChatContextMenu({
                 { botId: target.id, pinned },
                 { context: { spaceId: target.spaceId } },
               ),
+          )
+        }
+        onTogglePaused={(paused) =>
+          runQuickBulk(
+            paused ? "Pause bots" : "Resume bots",
+            bulkBots.filter((target) => Boolean(target.pausedAt) !== paused),
+            (target) =>
+              rpc.bots.setPaused(
+                { botId: target.id, paused },
+                { context: { spaceId: target.spaceId } },
+              ),
+          )
+        }
+        onSetContextMode={(mode: BotContextPreset) =>
+          runQuickBulk("Isolation mode update", bulkBots, (target) =>
+            rpc.bots.update(
+              { botId: target.id, contextMode: mode },
+              { context: { spaceId: target.spaceId } },
+            ),
           )
         }
         onMoveToSection={(sectionId) =>
@@ -360,12 +391,77 @@ export function ChatContextMenu({
           },
         }
       : undefined;
+  const canEditSingleBot = Boolean(singleBot && (singleBot.canEdit ?? true));
+  const singleBotPolicy = singleBot ? resolveBotContextPolicy(singleBot) : null;
+  const nextAutoMode = (mode: AutoCreateMode): AutoCreateMode =>
+    mode === "auto" ? "ask" : mode === "ask" ? "off" : "auto";
+  const botContextMenu =
+    singleBot && canEditSingleBot && singleBotPolicy
+      ? {
+          mode: singleBotPolicy.contextMode,
+          autoMemoryMode: singleBotPolicy.autoMemoryMode,
+          autoSkillMode: singleBotPolicy.autoSkillMode,
+          onSetMode: (mode: BotContextPreset) => {
+            onClose();
+            void client.bots
+              .update({ botId: singleBot.id, contextMode: mode })
+              .then(() => refreshBots())
+              .catch((error: unknown) =>
+                toast.error(errorText(error, "Could not update isolation mode")),
+              );
+          },
+          onCycleAutoMemory: () => {
+            onClose();
+            const next = nextAutoMode(singleBotPolicy.autoMemoryMode);
+            void client.bots
+              .update({ botId: singleBot.id, autoMemoryMode: next })
+              .then(() => refreshBots())
+              .catch((error: unknown) =>
+                toast.error(errorText(error, "Could not update auto-memory setting")),
+              );
+          },
+          onCycleAutoSkills: () => {
+            onClose();
+            const next = nextAutoMode(singleBotPolicy.autoSkillMode);
+            void client.bots
+              .update({ botId: singleBot.id, autoSkillMode: next })
+              .then(() => refreshBots())
+              .catch((error: unknown) =>
+                toast.error(errorText(error, "Could not update auto-skills setting")),
+              );
+          },
+          onSelectMessages: onSelectMessagesForBot
+            ? () => {
+                onClose();
+                onSelectMessagesForBot(singleBot.id, singleBot.spaceId);
+              }
+            : undefined,
+        }
+      : undefined;
   return (
     <BotContextMenu
       bot={chat}
       onClose={onClose}
       sections={sections}
       vpnMenu={vpnMenu}
+      paused={Boolean(singleBot?.pausedAt)}
+      onTogglePaused={
+        singleBot && canEditSingleBot
+          ? () => {
+              onClose();
+              const nextPaused = !singleBot.pausedAt;
+              void client.bots
+                .setPaused({ botId: singleBot.id, paused: nextPaused })
+                .then(() => refreshBots())
+                .catch((error: unknown) =>
+                  toast.error(
+                    errorText(error, nextPaused ? "Could not pause bot" : "Could not resume bot"),
+                  ),
+                );
+            }
+          : undefined
+      }
+      contextMenu={botContextMenu}
       onTogglePinned={() => {
         onClose();
         const request = singleBot

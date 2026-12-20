@@ -17,9 +17,11 @@ type Scope = {
   availableIn?: { some: { spaceId: string } };
   spaceId?: string;
   userId?: string;
+  botId?: string | null;
   name?: { equals: string } | string;
   NOT?: { id: string };
   OR?: Scope[];
+  AND?: Scope[];
 };
 /** The owner's rows here: added in this space or available in all of the owner's spaces. */
 function inScope(row: Record<string, unknown>, where: Scope): boolean {
@@ -30,6 +32,7 @@ function inScope(row: Record<string, unknown>, where: Scope): boolean {
   if (where.allSpaces && !row.allSpaces) return false;
   if (where.userId && row.userId !== where.userId) return false;
   if (where.spaceId && row.spaceId !== where.spaceId) return false;
+  if ("botId" in where && (row.botId ?? null) !== (where.botId ?? null)) return false;
   if (
     typeof where.name === "object" &&
     String(row.name).toLowerCase() !== where.name.equals.toLowerCase()
@@ -37,6 +40,7 @@ function inScope(row: Record<string, unknown>, where: Scope): boolean {
     return false;
   if (where.NOT && row.id === where.NOT.id) return false;
   if (where.OR && !where.OR.some((branch) => inScope(row, branch))) return false;
+  if (where.AND && !where.AND.every((branch) => inScope(row, branch))) return false;
   return true;
 }
 
@@ -286,7 +290,7 @@ describe("skill tools", () => {
       files: ["notes.txt", "references/rates.md"],
     });
     expect(prisma.agentSkill.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ select: { id: true, name: true } }),
+      expect.objectContaining({ select: { id: true, name: true, botId: true } }),
     );
     expect(prisma.agentSkill.findFirst).toHaveBeenCalledTimes(1);
     expect(prisma.agentSkill.findFirst).toHaveBeenCalledWith(
@@ -735,5 +739,43 @@ describe("skill tools", () => {
         newName: longName,
       }),
     ).toEqual({ error: "Skill name must be at most 80 characters." });
+  });
+
+  it("isolates bot-private skills and enforces includeOwnSkills / includeSharedSkills", async () => {
+    const botA = { ...owner, botId: "bot-a" };
+    const botB = { ...owner, botId: "bot-b" };
+    await skillCreateFromTool(prisma as never, botA, {
+      name: "DMCA Workflow",
+      description: "Private to bot A",
+      body: "Step 1",
+    });
+    await skillCreateFromTool(prisma as never, owner, {
+      name: "Shared SOP",
+      description: "Available space-wide",
+      body: "Step 2",
+    });
+
+    const listA = await listAgentSkillRecords(prisma as never, botA);
+    expect(listA.map((entry) => entry.name)).toContain("DMCA Workflow");
+    expect(listA.map((entry) => entry.name)).toContain("Shared SOP");
+
+    const listB = await listAgentSkillRecords(prisma as never, botB);
+    expect(listB.map((entry) => entry.name)).not.toContain("DMCA Workflow");
+    expect(listB.map((entry) => entry.name)).toContain("Shared SOP");
+
+    const isolatedA = await listAgentSkillRecords(prisma as never, {
+      ...botA,
+      includeOwnSkills: true,
+      includeSharedSkills: false,
+    });
+    expect(isolatedA.map((entry) => entry.name)).toContain("DMCA Workflow");
+    expect(isolatedA.map((entry) => entry.name)).not.toContain("Shared SOP");
+
+    const chatOnlyA = await listAgentSkillRecords(prisma as never, {
+      ...botA,
+      includeOwnSkills: false,
+      includeSharedSkills: false,
+    });
+    expect(chatOnlyA).toEqual([]);
   });
 });

@@ -28,8 +28,8 @@ import {
 } from "@rakazo/core";
 import { modelRetryLabel } from "@rakazo/i18n/run-error";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
-import { Button, Spinner } from "@rakazo/ui-web";
-import { ArrowDown, Reply } from "lucide-react";
+import { Button, Checkbox, Spinner } from "@rakazo/ui-web";
+import { ArrowDown, Reply, Trash2, X } from "lucide-react";
 import type { CSSProperties, RefObject } from "react";
 import {
   Fragment,
@@ -146,6 +146,15 @@ export const Transcript = memo(function Transcript({
   onConnectModel,
   onOpenApprovalSettings,
   rpc,
+  selectMode = false,
+  selectedMessageIds,
+  onToggleSelectMessage,
+  onExitSelectMode,
+  onDeleteSelectedMessages,
+  onDeleteMessage,
+  onDeleteFromHere,
+  onEnterSelectMode,
+  deletingMessages = false,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   scrollRequest: { messageId: string; nonce: number } | null;
@@ -210,6 +219,15 @@ export const Transcript = memo(function Transcript({
   onConnectModel?: () => void;
   onOpenApprovalSettings?: () => void;
   rpc: ReturnType<typeof createSpaceRpc>;
+  selectMode?: boolean;
+  selectedMessageIds?: ReadonlySet<string>;
+  onToggleSelectMessage?: (messageId: string, shiftKey: boolean, visibleOrder: string[]) => void;
+  onExitSelectMode?: () => void;
+  onDeleteSelectedMessages?: () => void;
+  onDeleteMessage?: (message: ThreadMessage) => void;
+  onDeleteFromHere?: (message: ThreadMessage) => void;
+  onEnterSelectMode?: (message: ThreadMessage) => void;
+  deletingMessages?: boolean;
 }) {
   const { t } = useLingui();
   const replySwipe = useReplySwipe(scrollRef, onReply);
@@ -1006,6 +1024,18 @@ export const Transcript = memo(function Transcript({
             }
             const message = item.message;
             const peerReceipt = isPeerReceiptBlocks(message.blocks);
+            const selectable = selectMode && !peerReceipt && !message.id.startsWith("progress:");
+            const isSelected = Boolean(selectable && selectedMessageIds?.has(message.id));
+            const visibleSelectableIds = selectMode
+              ? shownItems
+                  .filter(
+                    (row): row is Extract<typeof row, { kind: "message" }> =>
+                      row.kind === "message" &&
+                      !isPeerReceiptBlocks(row.message.blocks) &&
+                      !row.message.id.startsWith("progress:"),
+                  )
+                  .map((row) => row.message.id)
+              : [];
             const promptCard = message.blocks.some(
               (block) =>
                 block.kind === "ask" ||
@@ -1013,7 +1043,7 @@ export const Transcript = memo(function Transcript({
                 block.kind === "tool_question",
             );
             const productCards = message.blocks.some((block) => block.kind === "products");
-            const swipe = peerReceipt ? undefined : replySwipe(message);
+            const swipe = peerReceipt || selectMode ? undefined : replySwipe(message);
             const messageReactions = reactionView.reactions.get(message.id);
             return (
               <Fragment key={rowKey(message.id)}>
@@ -1023,11 +1053,52 @@ export const Transcript = memo(function Transcript({
                 {message.id === unreadDividerId ? (
                   <UnreadDivider afterSeparator={separatorIds.has(message.id)} />
                 ) : null}
+                {/* biome-ignore lint/a11y/noStaticElementInteractions: row click toggles selection while preserving inner message button semantics */}
                 <div
                   data-message-id={message.id}
-                  className={peerReceipt ? "relative" : "group/message relative hover:z-[1]"}
+                  data-message-selected={isSelected ? "true" : undefined}
+                  onClick={
+                    selectable && onToggleSelectMessage
+                      ? (event) => {
+                          event.stopPropagation();
+                          onToggleSelectMessage(message.id, event.shiftKey, visibleSelectableIds);
+                        }
+                      : undefined
+                  }
+                  onKeyDown={
+                    selectable && onToggleSelectMessage
+                      ? (event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            onToggleSelectMessage(message.id, event.shiftKey, visibleSelectableIds);
+                          }
+                        }
+                      : undefined
+                  }
+                  className={`${peerReceipt ? "relative" : "group/message relative hover:z-[1]"} ${
+                    selectable ? "cursor-pointer rounded-xl px-1.5 py-0.5 transition-colors" : ""
+                  } ${isSelected ? "bg-link/12 ring-1 ring-link/35" : ""}`}
                 >
-                  <div className={peerReceipt ? undefined : "relative flex"}>
+                  <div
+                    className={
+                      peerReceipt
+                        ? undefined
+                        : `relative flex ${selectable ? "items-start gap-2.5" : ""}`
+                    }
+                  >
+                    {selectable && onToggleSelectMessage ? (
+                      <button
+                        type="button"
+                        aria-label="Select message"
+                        className="mt-2 shrink-0"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onToggleSelectMessage(message.id, event.shiftKey, visibleSelectableIds);
+                        }}
+                      >
+                        <Checkbox checked={isSelected} aria-hidden="true" tabIndex={-1} />
+                      </button>
+                    ) : null}
                     <div
                       {...swipe}
                       data-testid={peerReceipt ? undefined : "message-bubble-frame"}
@@ -1121,6 +1192,9 @@ export const Transcript = memo(function Transcript({
                         onReply={onReply}
                         onMarkUnread={onMarkUnread}
                         onReact={onReact}
+                        onDeleteMessage={selectMode ? undefined : onDeleteMessage}
+                        onDeleteFromHere={selectMode ? undefined : onDeleteFromHere}
+                        onSelectMessages={selectMode ? undefined : onEnterSelectMode}
                       />
                     </div>
                   </div>
@@ -1161,6 +1235,31 @@ export const Transcript = memo(function Transcript({
         {announcement}
       </span>
       {quoteDraft ? <QuoteSelectionButton range={quoteDraft.range} onQuote={applyQuote} /> : null}
+      {selectMode && onExitSelectMode && onDeleteSelectedMessages ? (
+        <div
+          data-testid="message-select-bar"
+          className="absolute bottom-12 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-border bg-popover/95 px-4 py-2 text-body-sm shadow-lg backdrop-blur"
+        >
+          <span className="font-medium text-foreground">
+            {selectedMessageIds?.size ?? 0} selected
+          </span>
+          <span className="hidden text-muted-foreground sm:inline">Shift+click for range</span>
+          <Button size="sm" variant="ghost" disabled={deletingMessages} onClick={onExitSelectMode}>
+            <X size={14} aria-hidden="true" />
+            Cancel
+          </Button>
+          <Button
+            size="sm"
+            variant="destructive"
+            data-testid="message-select-delete"
+            disabled={deletingMessages || (selectedMessageIds?.size ?? 0) === 0}
+            onClick={onDeleteSelectedMessages}
+          >
+            <Trash2 size={14} aria-hidden="true" />
+            {deletingMessages ? "Deleting…" : `Delete ${selectedMessageIds?.size ?? 0}`}
+          </Button>
+        </div>
+      ) : null}
       <Button
         ref={jumpButtonRef}
         variant="floating"

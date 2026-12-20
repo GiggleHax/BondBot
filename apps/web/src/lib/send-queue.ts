@@ -393,6 +393,12 @@ class SendQueue {
       fraction: 0,
       bps: 0,
     };
+    // Publish synchronously so the bubble lands on the exact frame the composer clears.
+    const nextItems = [
+      ...this.snapshot.items.filter((row) => row.clientNonce !== item.clientNonce),
+      item,
+    ];
+    this.publish(nextItems, this.snapshot.companions);
     await this.write((store) => store.putSend(item));
     await this.refresh();
     this.kick();

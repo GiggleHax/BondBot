@@ -227,15 +227,6 @@ export function ChatHeader({
               </Button>
             </IconTooltip>
           ) : null}
-          {!inGroup && active ? (
-            <MeetingsControl
-              key={active.id}
-              bot={meetingDestination(
-                active,
-                shownBotThreadId(active.id, activeSnapshot, active.threadId),
-              )}
-            />
-          ) : null}
           {referral && !inGroup && active ? (
             <IconTooltip label={t`Invite a friend`}>
               <Button

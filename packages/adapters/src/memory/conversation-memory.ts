@@ -6,6 +6,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { memoryRetainTurnJob } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
+import { resolveBotContextPolicy } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   effectiveMemoryScope,
@@ -219,6 +220,20 @@ export async function retainRunConversation(
   });
   if (!thread || thread.spaceId !== run.spaceId || (thread.botId !== run.botId && !thread.groupId))
     return done;
+  const botRecord = await deps.prisma.bot.findUnique({
+    where: { id: run.botId },
+    select: {
+      contextMode: true,
+      allowOwnMemory: true,
+      allowSharedMemory: true,
+      autoMemoryMode: true,
+      memoryScope: true,
+    },
+  });
+  const contextPolicy = resolveBotContextPolicy(botRecord);
+  if (!contextPolicy.allowOwnMemory || contextPolicy.autoMemoryMode !== "auto") {
+    return done;
+  }
   const inGroup = Boolean(thread.groupId);
   const configured = await deps.memoryProviders.resolve(run.spaceId);
   const provider = configured?.provider;

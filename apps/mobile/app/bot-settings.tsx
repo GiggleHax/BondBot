@@ -1,6 +1,13 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { Bot, BotAvatarSet, ComputerMode, ThinkingLevel } from "@rakazo/contracts";
+import type {
+  AutoCreateMode,
+  Bot,
+  BotAvatarSet,
+  BotContextPreset,
+  ComputerMode,
+  ThinkingLevel,
+} from "@rakazo/contracts";
 import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
@@ -9,6 +16,7 @@ import {
   memberLimits,
   parseWardrobe,
   resolveBotAvatarSet,
+  resolveBotContextPolicy,
 } from "@rakazo/contracts";
 import {
   botLookState,
@@ -183,6 +191,31 @@ function BotSettings() {
     bot?.conversationMode ?? "shared",
     { onFailed: saveFailed },
   );
+  const pauseSave = useSave({
+    save: (paused: boolean, send) => send("bots/setPaused", { botId, paused }),
+    onSaved: () => {
+      void botQuery.refetch();
+    },
+    onFailed: saveFailed,
+  });
+  const contextSave = useSave({
+    save: (
+      patch: {
+        contextMode?: BotContextPreset;
+        allowSharedMemory?: boolean;
+        allowSharedSkills?: boolean;
+        allowInterBotComms?: boolean;
+        autoMemoryMode?: AutoCreateMode;
+        autoSkillMode?: AutoCreateMode;
+      },
+      send,
+    ) => send("bots/update", { botId, ...patch }),
+    onSaved: () => {
+      void botQuery.refetch();
+    },
+    onFailed: saveFailed,
+  });
+  const contextPolicy = bot ? resolveBotContextPolicy(bot) : null;
   // Save leaves the screen, so it waits for the settings that save at once.
   const settingsSaving =
     nameSetting.pending ||
@@ -638,6 +671,89 @@ function BotSettings() {
             />
           </SettingsGroup>
         </View>
+        {bot && contextPolicy ? (
+          <View style={{ marginTop: 24, gap: 24 }}>
+            <SettingsGroup label="Bot status">
+              <SettingsSwitch
+                label={bot.pausedAt ? "Paused (standby)" : "Active"}
+                value={!bot.pausedAt}
+                disabled={pauseSave.pending || !canEdit}
+                onChange={(active) => pauseSave.run(!active)}
+              />
+            </SettingsGroup>
+            <SettingsGroup label="Context & Isolation">
+              <MenuPicker
+                label="Isolation mode"
+                value={
+                  contextPolicy.contextMode === "custom" ? "isolated" : contextPolicy.contextMode
+                }
+                disabled={contextSave.pending || !canEdit}
+                choices={[
+                  { key: "connected", label: "Connected" },
+                  { key: "isolated", label: "Isolated" },
+                  { key: "chat_only", label: "Chat-Only" },
+                ]}
+                onChange={(next) => {
+                  if (next === "connected" || next === "isolated" || next === "chat_only") {
+                    contextSave.run({ contextMode: next });
+                  }
+                }}
+              />
+              <SettingsSwitch
+                label="Use Space shared memory"
+                value={contextPolicy.allowSharedMemory}
+                disabled={
+                  contextSave.pending || !canEdit || contextPolicy.contextMode === "chat_only"
+                }
+                onChange={(value) => contextSave.run({ allowSharedMemory: value })}
+              />
+              <SettingsSwitch
+                label="Use Space shared skills"
+                value={contextPolicy.allowSharedSkills}
+                disabled={
+                  contextSave.pending || !canEdit || contextPolicy.contextMode === "chat_only"
+                }
+                onChange={(value) => contextSave.run({ allowSharedSkills: value })}
+              />
+              <SettingsSwitch
+                label="Inter-bot communication"
+                value={contextPolicy.allowInterBotComms}
+                disabled={contextSave.pending || !canEdit}
+                onChange={(value) => contextSave.run({ allowInterBotComms: value })}
+              />
+              <MenuPicker
+                label="Auto-create memories"
+                value={contextPolicy.autoMemoryMode}
+                disabled={contextSave.pending || !canEdit || !contextPolicy.allowOwnMemory}
+                choices={[
+                  { key: "auto", label: "Auto" },
+                  { key: "ask", label: "Ask first" },
+                  { key: "off", label: "Off" },
+                ]}
+                onChange={(next) => {
+                  if (next === "auto" || next === "ask" || next === "off") {
+                    contextSave.run({ autoMemoryMode: next });
+                  }
+                }}
+              />
+              <MenuPicker
+                label="Auto-create skills"
+                value={contextPolicy.autoSkillMode}
+                disabled={contextSave.pending || !canEdit || !contextPolicy.allowOwnSkills}
+                choices={[
+                  { key: "auto", label: "Auto" },
+                  { key: "ask", label: "Ask first" },
+                  { key: "off", label: "Off" },
+                ]}
+                onChange={(next) => {
+                  if (next === "auto" || next === "ask" || next === "off") {
+                    contextSave.run({ autoSkillMode: next });
+                  }
+                }}
+              />
+            </SettingsGroup>
+          </View>
+        ) : null}
         {botId ? (
           <BotContextCards
             key={`${botId}-work`}

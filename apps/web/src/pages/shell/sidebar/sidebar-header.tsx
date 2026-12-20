@@ -113,7 +113,7 @@ export function SidebarHeader({
           <IconTooltip label="Mission Control" side={labelSide}>
             <Button
               variant="floating"
-              size="icon"
+              size="icon-lg"
               aria-label="Mission Control"
               data-testid="open-mission-control-btn"
               onClick={onOpenMissionControl}

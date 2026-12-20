@@ -91,6 +91,7 @@ export function groupRunHeadline<R extends LiveThreadRun>(
 export function isThreadSnapshotEvent(event: { type: string }): boolean {
   return (
     event.type === "thread.cleared" ||
+    event.type === "thread.messages_deleted" ||
     event.type === "thread.progress" ||
     event.type === "thread.subagent" ||
     event.type === "thread.cloud_agent" ||
@@ -159,6 +160,13 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   if (event.type === "thread.cleared") {
     const { skippedImageIds: _skips, latestTerminal: _terminal, ...rest } = prev;
     return { ...rest, cursor, messages: [], olderCursor: null, run: null, activeRuns: [] };
+  }
+  if (event.type === "thread.messages_deleted") {
+    const rawIds = Array.isArray(payload.messageIds) ? payload.messageIds : [];
+    const removed = new Set(rawIds.filter((id): id is string => typeof id === "string"));
+    if (removed.size === 0) return advanced();
+    const messages = prev.messages.filter((message) => !removed.has(message.id));
+    return { ...prev, cursor, messages };
   }
   if (event.type === "run.started") {
     // Background runs (ticket work) stay invisible in the transcript; the server
