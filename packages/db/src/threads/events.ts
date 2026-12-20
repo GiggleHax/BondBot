@@ -6,12 +6,7 @@ import type {
   SpaceChangeKind,
   ToolUsageHistory,
 } from "@rakazo/contracts";
-import {
-  AnalyticsTrigger,
-  hasThinkingActivityMarker,
-  STEP_SCREENSHOT_MIME_TYPES,
-  ThreadActivityPayloadSchema,
-} from "@rakazo/contracts";
+import { STEP_SCREENSHOT_MIME_TYPES } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   callIdFromClientNonce,
@@ -20,7 +15,6 @@ import {
   messageBypassesTakeoverWait,
   messageSteersRun,
   messagingChannelId,
-  normalizeRunError,
   QUEUE_HOLDING_RUN_STATUSES,
   sanitizeJsonValue,
   splitToolHistory,
@@ -67,6 +61,12 @@ import { followSpaceChanges, publishSpaceChange } from "../spaces/space-changes.
 import { SpaceDeletionInProgressError, spaceTakesWork } from "../spaces/spaces.js";
 import type { ChatAlerts } from "./chat-alerts.js";
 import { createChatAlerts } from "./chat-alerts.js";
+import { completedRunBlocks } from "./completed-run-blocks.js";
+import { isActivityEvent } from "./event-activity.js";
+import { captureRunAnalytics } from "./run-analytics.js";
+
+export { completedRunBlocks } from "./completed-run-blocks.js";
+
 import {
   followIncomingCallSignals,
   followThreadEvents,
@@ -1107,25 +1107,6 @@ export async function finalizeRun(
     ...(committed.messageId ? { messageId: committed.messageId } : {}),
   };
 }
-
-/** Stamps one turn-level wall-clock duration on the final tool block. */
-export function completedRunBlocks(
-  blocks: MessageBlock[],
-  startedAt: Date | null,
-  completedAt: Date,
-): MessageBlock[] {
-  if (!startedAt) return blocks;
-  const durationMs = completedAt.getTime() - startedAt.getTime();
-  if (!Number.isFinite(durationMs) || durationMs < 0) return blocks;
-  const index = blocks.findLastIndex((block) => block.kind === "steps");
-  if (index < 0) return blocks;
-  return blocks.map((block, blockIndex) =>
-    blockIndex === index && block.kind === "steps"
-      ? { ...block, durationMs: Math.round(durationMs) }
-      : block,
-  );
-}
-
 // The thread lock is shared with snapshot reads that may hold it for up to 15s. Prisma's 5s
 // default counts that wait, and expiring would fail a run whose work already finished.
 const FINALIZE_TRANSACTION_OPTIONS = { maxWait: 5_000, timeout: 20_000 };
@@ -1357,61 +1338,4 @@ export async function appendEventInTransaction(
       ).count === 1,
   );
   return { ...event, firstResponse };
-}
-
-/** Thinking markers come only from the run's current lease holder. */
-function isActivityEvent(input: AppendEventInput): boolean {
-  if (input.type !== "thread.meta" || !hasThinkingActivityMarker(input.payload)) return false;
-  ThreadActivityPayloadSchema.parse(input.payload);
-  if (!input.runId || !input.lease) throw new RunHistoryWriteError();
-  return true;
-}
-
-async function captureRunAnalytics(
-  prisma: PrismaClient,
-  analytics: ProductAnalytics | undefined,
-  runId: string,
-  type: "run.started" | "run.completed" | "run.failed",
-): Promise<void> {
-  if (!analytics) return;
-  try {
-    const run = await prisma.run.findUnique({
-      where: { id: runId },
-      select: {
-        userId: true,
-        trigger: true,
-        error: true,
-        startedAt: true,
-        completedAt: true,
-        createdAt: true,
-      },
-    });
-    if (!run) return;
-    const trigger = AnalyticsTrigger.safeParse(run.trigger);
-    if (!trigger.success) return;
-    const identity = {
-      id: runId,
-      at: (type === "run.started" ? run.startedAt : run.completedAt) ?? run.createdAt,
-    };
-    if (type === "run.failed")
-      analytics.capture(
-        run.userId,
-        {
-          name: "run_failed",
-          trigger: trigger.data,
-          // Only the coarse kind leaves the database; the error text itself never does.
-          errorKind: normalizeRunError(run.error ?? "").kind ?? "other",
-        },
-        identity,
-      );
-    else
-      analytics.capture(
-        run.userId,
-        { name: type === "run.started" ? "run_started" : "run_completed", trigger: trigger.data },
-        identity,
-      );
-  } catch {
-    // Measurement must never turn a committed run into a failed request or worker job.
-    getLogger().warn("Run analytics unavailable.");
-  }
 }
