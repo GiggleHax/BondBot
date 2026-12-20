@@ -88,7 +88,6 @@ const CATEGORY_ROWS: readonly CategoryRow[] = [
 const ORIGIN_BADGE: Record<BaseSoundStyle, { label: string; className: string }> = {
   retro: { label: "Retro", className: "bg-secondary text-secondary-foreground" },
   retroquake: { label: "Quake", className: "bg-primary/15 text-primary" },
-  earlier: { label: "Earlier", className: "bg-muted text-muted-foreground" },
 };
 
 function previewOption(kind: ChatSoundKind, optionId: string): Promise<number> {

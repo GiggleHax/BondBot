@@ -1,18 +1,13 @@
-import adventureTextUrl from "./assets/adventure-text.wav";
-import dataDripUrl from "./assets/data-drip.wav";
-import pcSpeakerUrl from "./assets/pc-speaker.wav";
+import bitKeyUrl from "./assets/bit-key.wav";
+import lowChatterUrl from "./assets/low-chatter.wav";
+import machineMurmurUrl from "./assets/machine-murmur.wav";
+import robotMurmurTextUrl from "./assets/robot-murmur-text.wav";
+import signalTextUrl from "./assets/signal-text.wav";
+import squareTextUrl from "./assets/square-text.wav";
 import superNailgunUrl from "./assets/super-nailgun.wav";
 import tapeDataUrl from "./assets/tape-data.wav";
 import type { RadioSound } from "./radio-sounds";
-import {
-  biquad,
-  MURMUR,
-  PULSAR,
-  PULSAR_KEY,
-  renderRadioSound,
-  THEY_ARE_COUNTING,
-  TINY_WHISTLER,
-} from "./radio-sounds";
+import { biquad, PULSAR_KEY, renderRadioSound } from "./radio-sounds";
 import type { StyledSounds } from "./sound-styles";
 
 type Patter = {
@@ -55,78 +50,7 @@ export type RecordedVoice = {
 
 export type TickVoice = SynthVoice | RecordedVoice;
 
-const RADAR_BLIP: ToneVoice = {
-  id: "radar-blip",
-  name: "Radar blip",
-  ticks: [600],
-  tocks: [520],
-  length: 0.022,
-  level: 0.7,
-  pulses: [0, 0.012],
-  pulseLength: 0.006,
-  shape: "soft",
-  cutoff: 1_500,
-};
-
-const NUMBERS_STATION: ToneVoice = {
-  id: "numbers-station",
-  name: "Numbers station",
-  ticks: [440],
-  tocks: [415],
-  length: 0.056,
-  level: 0.35,
-  pulses: [0],
-  pulseLength: 0.05,
-  shape: "held",
-  wobble: 0.004,
-  hiss: 0.08,
-  cutoff: 1_200,
-};
-
-const TRITONE: ToneVoice = {
-  ...NUMBERS_STATION,
-  id: "tritone",
-  name: "Tritone",
-  ticks: [400],
-  tocks: [380],
-  length: 0.066,
-  level: 0.4,
-  pulseLength: 0.06,
-  hiss: 0.06,
-  cutoff: 1_100,
-  detunes: [Math.SQRT2 - 1],
-};
-
-const CLUSTER: ToneVoice = {
-  id: "cluster",
-  name: "Cluster",
-  ticks: [420],
-  tocks: [400],
-  length: 0.066,
-  level: 0.4,
-  pulses: [0],
-  pulseLength: 0.06,
-  shape: "held",
-  hiss: 0.05,
-  cutoff: 1_000,
-  detunes: [0.06, -0.055],
-};
-
-const DEAD_CHANNEL: ToneVoice = {
-  ...NUMBERS_STATION,
-  id: "dead-channel",
-  name: "Dead channel",
-  ticks: [380],
-  tocks: [360],
-  length: 0.066,
-  level: 0.45,
-  pulseLength: 0.06,
-  wobble: 0.006,
-  hiss: 0.14,
-  cutoff: 900,
-  detunes: [0.015],
-};
-
+// Picked in the round 12 vote (2026-12-20); each style lists its default first. RetroQuake is left as it was.
 const PIN_DROP: ToneVoice = {
   id: "pin-drop",
   name: "Pin drop",
@@ -152,32 +76,6 @@ const SOFT_BLIP: ToneVoice = {
   cutoff: 1_200,
 };
 
-const SOFT_RADAR: ToneVoice = {
-  ...PIN_DROP,
-  id: "soft-radar",
-  name: "Soft radar",
-  ticks: [620],
-  tocks: [560],
-  length: 0.013,
-  level: 0.6,
-  pulses: [0, 0.007],
-  pulseLength: 0.004,
-  cutoff: 1_200,
-};
-
-const VELVET: ToneVoice = {
-  ...PIN_DROP,
-  id: "velvet",
-  name: "Velvet",
-  ticks: [500],
-  tocks: [470],
-  length: 0.009,
-  level: 0.6,
-  pulseLength: 0.008,
-  cutoff: 900,
-  detunes: [0.01],
-};
-
 const DEEP_SOFT: ToneVoice = {
   ...PIN_DROP,
   id: "deep-soft",
@@ -201,49 +99,45 @@ const TAPE_DATA: TickVoice = {
   level: 1.2,
 };
 
-export const THINKING_VOICES: StyledSounds<TickVoice> = {
-  retro: [TRITONE, CLUSTER, DEAD_CHANNEL, PIN_DROP, VELVET],
-  retroquake: [TAPE_DATA],
-  earlier: [
-    RADAR_BLIP,
-    NUMBERS_STATION,
-    TRITONE,
-    CLUSTER,
-    DEAD_CHANNEL,
-    PIN_DROP,
-    VELVET,
-    { ...MURMUR, ticks: [84], tocks: [78], level: 0.6 },
-    { ...THEY_ARE_COUNTING, ticks: [430], tocks: [340], level: 0.5 },
-  ],
+/** A tiny robot-voice syllable, a machine muttering while it thinks. */
+const MACHINE_MURMUR: TickVoice = {
+  ...PLAIN,
+  id: "machine-murmur",
+  name: "Machine murmur",
+  url: machineMurmurUrl,
+  length: 0.08,
+  level: 3.39,
 };
 
-const PC_SPEAKER: TickVoice = {
-  ...PLAIN,
-  id: "pc-speaker",
-  name: "PC speaker",
-  url: pcSpeakerUrl,
-  length: 0.032,
-  level: 1.79,
+export const THINKING_VOICES: StyledSounds<TickVoice> = {
+  retro: [MACHINE_MURMUR, PIN_DROP],
+  retroquake: [TAPE_DATA],
 };
-const ADVENTURE_TEXT: TickVoice = {
+
+const recorded = (
+  id: string,
+  name: string,
+  url: string,
+  length: number,
+  level: number,
+): TickVoice => ({
   ...PLAIN,
-  id: "adventure-text",
-  name: "Adventure text",
-  url: adventureTextUrl,
-  length: 0.045,
-  level: 0.85,
-};
-const DATA_DRIP: TickVoice = {
-  ...PLAIN,
-  id: "data-drip",
-  name: "Data drip",
-  url: dataDripUrl,
-  length: 0.045,
-  level: 1.49,
-};
+  id,
+  name,
+  url,
+  length,
+  level,
+});
 
 export const TYPING_VOICES: StyledSounds<TickVoice> = {
-  retro: [SOFT_BLIP, DEEP_SOFT],
+  retro: [
+    recorded("robot-murmur-text", "Robot murmur", robotMurmurTextUrl, 0.06, 1.67),
+    SOFT_BLIP,
+    DEEP_SOFT,
+    recorded("low-chatter", "Low chatter", lowChatterUrl, 0.04, 1.18),
+    recorded("square-text", "Square text", squareTextUrl, 0.04, 2.44),
+    recorded("signal-text", "Signal text", signalTextUrl, 0.045, 1.28),
+  ],
   retroquake: [
     {
       ...PLAIN,
@@ -254,24 +148,14 @@ export const TYPING_VOICES: StyledSounds<TickVoice> = {
       level: 0.72,
     },
   ],
-  earlier: [
-    SOFT_BLIP,
-    SOFT_RADAR,
-    DEEP_SOFT,
-    { ...PULSAR, ticks: [330], tocks: [300], level: 0.7 },
-    { ...TINY_WHISTLER, ticks: [900], tocks: [800], level: 0.35 },
-    PC_SPEAKER,
-    ADVENTURE_TEXT,
-    DATA_DRIP,
-  ],
 };
 
 const PULSAR_KEY_VOICE: TickVoice = { ...PULSAR_KEY, ticks: [170], tocks: [135], level: 2.25 };
-/** Your own keys: letters are ticks; space, new line and delete are tocks. */
+/** Your own keys: every key plays the same take of the same sound (asked for 2026-12-20). */
+const BIT_KEY = recorded("bit-key", "Bit key", bitKeyUrl, 0.05, 1.95);
 export const KEY_VOICES: StyledSounds<TickVoice> = {
-  retro: [PULSAR_KEY_VOICE],
+  retro: [BIT_KEY, PULSAR_KEY_VOICE],
   retroquake: [PULSAR_KEY_VOICE],
-  earlier: [PULSAR_KEY_VOICE],
 };
 
 const TAU = 2 * Math.PI;

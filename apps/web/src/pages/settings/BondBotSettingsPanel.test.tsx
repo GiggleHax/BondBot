@@ -204,7 +204,7 @@ it("auditions sounds automatically on dropdown hover and click even while sounds
   const sentTrigger = view.container.querySelector<HTMLButtonElement>(
     '[data-testid="sound-picker-sent"]',
   );
-  expect(sentTrigger?.textContent).toContain("All (3)");
+  expect(sentTrigger?.textContent).toContain("All (4)");
   await act(async () => sentTrigger?.click());
 
   const shotgunOption = await vi.waitFor(() => {
@@ -223,40 +223,40 @@ it("auditions sounds automatically on dropdown hover and click even while sounds
 
   await act(async () => shotgunOption.click());
   expect(disabledChatSoundsPreference.get().sent).toEqual(["shotgun-pump"]);
-  expect(sentTrigger?.textContent).toContain("2 of 3 active");
+  expect(sentTrigger?.textContent).toContain("3 of 4 active");
 
   const thinkingTrigger = view.container.querySelector<HTMLButtonElement>(
     '[data-testid="sound-picker-thinking"]',
   );
   await act(async () => thinkingTrigger?.click());
-  const tritoneOption = await vi.waitFor(() => {
+  const pinDropOption = await vi.waitFor(() => {
     const found = document.querySelector<HTMLButtonElement>(
-      '[data-testid="sound-option-thinking-tritone"]',
+      '[data-testid="sound-option-thinking-pin-drop"]',
     );
     expect(found).not.toBeNull();
     return found!;
   });
   // Turning a sound off does not preview; turning it back on previews immediately.
-  await act(async () => tritoneOption.click());
+  await act(async () => pinDropOption.click());
   expect(previewVoiceMock).not.toHaveBeenCalled();
-  await act(async () => tritoneOption.click());
+  await act(async () => pinDropOption.click());
   expect(previewVoiceMock).toHaveBeenCalledWith(
     "thinking",
-    expect.objectContaining({ id: "tritone" }),
+    expect.objectContaining({ id: "pin-drop" }),
   );
-  // Turn one off so "Select all" re-enables all 10 below.
-  await act(async () => tritoneOption.click());
+  // Turn one off so "Select all" re-enables all 3 below.
+  await act(async () => pinDropOption.click());
 
   const selectAllBtn = document.querySelector<HTMLButtonElement>(
     '[data-testid="sound-picker-all-thinking"]',
   );
   await act(async () => selectAllBtn?.click());
-  expect(thinkingTrigger?.textContent).toContain("All (10)");
+  expect(thinkingTrigger?.textContent).toContain("All (3)");
   const onlyFirstBtn = document.querySelector<HTMLButtonElement>(
     '[data-testid="sound-picker-all-thinking"]',
   );
   await act(async () => onlyFirstBtn?.click());
-  expect(thinkingTrigger?.textContent).toContain("Tritone");
+  expect(thinkingTrigger?.textContent).toContain("Machine murmur");
 
   await view.cleanup();
   expect(stopPreviewMock).toHaveBeenCalled();
@@ -279,7 +279,9 @@ it("defaults to Retro computer and supports preset switching, mix and match, and
   const stylePicker = () =>
     view.container.querySelector<HTMLButtonElement>('[data-testid="sound-style-picker"]');
   expect(stylePicker()?.textContent).toContain("Retro computer");
-  expect(view.container.querySelector('[data-testid="sound-picker-keys"]')).toBeNull();
+  expect(view.container.querySelector('[data-testid="sound-picker-keys"]')?.textContent).toContain(
+    "All (2)",
+  );
   const keysToggle = view.container.querySelector<HTMLButtonElement>(
     '[data-testid="chat-sound-keys"]',
   );
@@ -290,27 +292,27 @@ it("defaults to Retro computer and supports preset switching, mix and match, and
   expect(keysToggle?.getAttribute("aria-checked")).toBe("true");
   expect(
     view.container.querySelector('[data-testid="sound-picker-thinking"]')?.textContent,
-  ).toContain("5 of 10 active");
+  ).toContain("2 of 3 active");
   expect(
     view.container.querySelector('[data-testid="sound-picker-typing"]')?.textContent,
-  ).toContain("2 of 9 active");
+  ).toContain("6 of 7 active");
   expect(view.container.querySelector('[data-testid="sound-picker-tools"]')?.textContent).toContain(
-    "Data from nowhere",
+    "Signal blip",
   );
   expect(
     view.container.querySelector('[data-testid="sound-picker-attention"]')?.textContent,
-  ).toContain("Dungeon message");
+  ).toContain("2 of 3 active");
 
   await choose(stylePicker(), "All of them");
   expect(localStorage.getItem("bondbot.soundStyle")).toBe("all");
   expect(
     view.container.querySelector('[data-testid="sound-picker-thinking"]')?.textContent,
-  ).toContain("All (10)");
+  ).toContain("All (3)");
 
   await choose(stylePicker(), "Retro computer");
   expect(localStorage.getItem("bondbot.soundStyle")).toBeNull();
   expect(view.container.querySelector('[data-testid="sound-picker-sent"]')?.textContent).toContain(
-    "Terminal confirm",
+    "3 of 4 active",
   );
 
   const sentTrigger = view.container.querySelector<HTMLButtonElement>(
@@ -329,10 +331,10 @@ it("defaults to Retro computer and supports preset switching, mix and match, and
   expect(localStorage.getItem("bondbot.soundStyle")).toBe("all");
   expect(soundStylePreference.get()).toBe("all");
   expect(stylePicker()?.textContent).toContain("Custom mix");
-  expect(sentTrigger?.textContent).toContain("2 of 3 active");
+  expect(sentTrigger?.textContent).toContain("All (4)");
   expect(
     view.container.querySelector('[data-testid="sound-picker-thinking"]')?.textContent,
-  ).toContain("5 of 10 active");
+  ).toContain("2 of 3 active");
 
   // Save the custom mix as a named preset and verify it stays remembered across remounts.
   const saveOpen = view.container.querySelector<HTMLButtonElement>(
@@ -364,7 +366,7 @@ it("defaults to Retro computer and supports preset switching, mix and match, and
 
   await choose(stylePicker(), "Late Night");
   expect(stylePicker()?.textContent).toContain("Late Night");
-  expect(sentTrigger?.textContent).toContain("2 of 3 active");
+  expect(sentTrigger?.textContent).toContain("All (4)");
 
   // Remounting preserves the selected saved custom mix.
   await view.cleanup();
@@ -374,7 +376,7 @@ it("defaults to Retro computer and supports preset switching, mix and match, and
   ).toContain("Late Night");
   expect(
     remounted.container.querySelector('[data-testid="sound-picker-sent"]')?.textContent,
-  ).toContain("2 of 3 active");
+  ).toContain("All (4)");
   await remounted.cleanup();
 });
 
