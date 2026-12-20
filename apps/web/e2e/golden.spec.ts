@@ -417,7 +417,8 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     // Refetching can replace in-flight account and skill reads, and the message box's model
     // picker (on by default in BondBot) re-reads models the same way, and a new usage record
     // replaces an in-flight read of the chat header's session usage, and a computer update signal
-    // replaces an in-flight read of the computer log.
+    // replaces an in-flight read of the computer log. A viewport change can also abort the
+    // messaging installations read the shell starts once messaging is enabled.
     const pathname = new URL(request.url()).pathname;
     if (
       (pathname === "/rpc/notifications/subscribe" ||
@@ -428,7 +429,8 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
         pathname === "/rpc/models/list" ||
         pathname === "/rpc/models/credentials" ||
         pathname === "/rpc/usage/session" ||
-        pathname === "/rpc/computer/log") &&
+        pathname === "/rpc/computer/log" ||
+        pathname === "/rpc/messaging/installations/list") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
     )
       return;
