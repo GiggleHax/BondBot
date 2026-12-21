@@ -164,6 +164,7 @@ export function SettingsOverlays({
   refetchSession,
   bootstrapMe,
   setBootstrapMe,
+  stdioEnabled,
   messagingEnabled,
   peerConversation,
   setPeerConversation,
@@ -190,6 +191,7 @@ export function SettingsOverlays({
   refetchSession: () => Promise<unknown>;
   bootstrapMe: Me | null | undefined;
   setBootstrapMe: (update: (prev: Me | null | undefined) => Me | null | undefined) => void;
+  stdioEnabled?: boolean;
   messagingEnabled: boolean;
   peerConversation: { peerBotId: string; peerBotName: string } | null;
   setPeerConversation: (peer: null) => void;
@@ -209,6 +211,7 @@ export function SettingsOverlays({
     organizations,
   );
   const voiceStatusKey = queries.voice.status.queryKey();
+  const mcpStdioEnabled = stdioEnabled ?? bootstrapMe?.mcpStdioEnabled === true;
   return (
     <>
       {overlay?.kind === "settings" && showSettings ? (
@@ -249,6 +252,15 @@ export function SettingsOverlays({
           onSectionChange={(section) => setOverlay({ ...overlay, section, provider: null })}
           activeBotId={active?.id}
           onOpenMcp={() => setOverlay({ kind: "mcp" })}
+          renderMcpForm={(catalog, onBack) => (
+            <Suspense fallback={null}>
+              <McpServersOverlay
+                stdioEnabled={mcpStdioEnabled}
+                onClose={() => setOverlay(null)}
+                startAdding={{ botId: active?.id, catalog, onBack }}
+              />
+            </Suspense>
+          )}
           onOpenTemplates={() => setOverlay({ kind: "templates" })}
           billingEnabled={bootstrapMe?.billingEnabled === true}
           showServerAdmin={Boolean(bootstrapMe?.serverAdminSetup)}

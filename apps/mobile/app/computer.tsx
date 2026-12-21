@@ -118,6 +118,9 @@ export default function Computer() {
   const [switchingCount, setSwitchingCount] = useState(0);
   const switching = switchingCount > 0;
   const [computerOpen, setComputerOpen] = useState(false);
+  const [spacePicker, setSpacePicker] = useState<{ limitBytes: number; options: number[] } | null>(
+    null,
+  );
   // The keyboard closes on the Hand back tap, not when the server answers.
   const [releasing, setReleasing] = useState(false);
   const autoBooted = useRef<string | null>(null);
@@ -202,6 +205,7 @@ export default function Computer() {
     setBootFailed(false);
     setSwitchingCount(0);
     setComputerOpen(false);
+    setSpacePicker(null);
     autoBooted.current = null;
     if (botId) refreshController.start();
     return () => refreshController.dispose();
@@ -424,17 +428,7 @@ export default function Computer() {
       );
       return;
     }
-    Alert.alert(
-      t`Give bot more space`,
-      t`Current allowance: ${ph({ limit: formatStorageBytes(limitBytes) })}`,
-      [
-        ...options.map((gb) => ({
-          text: `${gb} GB`,
-          onPress: () => saveDiskLimit.run({ botId, limitGb: gb }),
-        })),
-        { text: t`Cancel`, style: "cancel" as const },
-      ],
-    );
+    setSpacePicker({ limitBytes, options });
   }
 
   const saveRestartDismissal = useSave({
@@ -928,6 +922,79 @@ export default function Computer() {
           </KeyboardAvoidingView>
         </SafeAreaProvider>
       </Modal>
+
+      <Modal
+        visible={spacePicker !== null}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setSpacePicker(null)}
+      >
+        <View style={[styles.pickerBackdrop, { backgroundColor: tokens.overlay }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t`Cancel`}
+            style={styles.pickerDismissLayer}
+            onPress={() => setSpacePicker(null)}
+          />
+          {spacePicker ? (
+            <View
+              accessibilityViewIsModal
+              style={[
+                styles.pickerSheet,
+                { backgroundColor: tokens.card, borderColor: tokens.border },
+              ]}
+            >
+              <Text style={[styles.pickerTitle, { color: tokens.foreground }]}>
+                {t`Give bot more space`}
+              </Text>
+              <Text style={[styles.pickerSubtitle, { color: tokens.mutedForeground }]}>
+                {t`Current allowance: ${ph({ limit: formatStorageBytes(spacePicker.limitBytes) })}`}
+              </Text>
+              <View style={styles.pickerOptions}>
+                {spacePicker.options.map((gb) => (
+                  <Pressable
+                    key={gb}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${gb} GB`}
+                    onPress={() => {
+                      setSpacePicker(null);
+                      if (botId) saveDiskLimit.run({ botId, limitGb: gb });
+                    }}
+                    style={({ pressed }) => [
+                      styles.pickerOption,
+                      {
+                        backgroundColor: pressed ? tokens.accent : tokens.muted,
+                        borderColor: tokens.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.pickerOptionText, { color: tokens.foreground }]}>
+                      {`${gb} GB`}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t`Cancel`}
+                onPress={() => setSpacePicker(null)}
+                style={({ pressed }) => [
+                  styles.pickerCancel,
+                  {
+                    backgroundColor: pressed ? tokens.accent : tokens.background,
+                    borderColor: tokens.border,
+                  },
+                ]}
+              >
+                <Text style={[styles.pickerCancelText, { color: tokens.mutedForeground }]}>
+                  {t`Cancel`}
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -1070,4 +1137,41 @@ function ScreenWebView({
 
 const styles = StyleSheet.create({
   sharedBrowser: { fontSize: 12, paddingHorizontal: 14, paddingBottom: 4 },
+  pickerBackdrop: {
+    flex: 1,
+    justifyContent: "flex-end",
+    padding: 16,
+  },
+  pickerDismissLayer: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  pickerSheet: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 16,
+    gap: 10,
+  },
+  pickerTitle: { fontSize: 16, fontWeight: "700" },
+  pickerSubtitle: { fontSize: 13, lineHeight: 18 },
+  pickerOptions: { gap: 8, paddingVertical: 4 },
+  pickerOption: {
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  pickerOptionText: { fontSize: 14, fontWeight: "600" },
+  pickerCancel: {
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingVertical: 12,
+    alignItems: "center",
+    marginTop: 2,
+  },
+  pickerCancelText: { fontSize: 14, fontWeight: "600" },
 });

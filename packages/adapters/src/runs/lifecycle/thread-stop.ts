@@ -286,6 +286,7 @@ export function cancelThreadRuns(
       leases,
       eventSeq,
       stoppedHelpers: cancelled.filter((run) => run.trigger === BACKGROUND_HELPER_TRIGGER),
+      scoped: Boolean(scope),
     };
   };
 }
@@ -299,7 +300,7 @@ export async function finishThreadStop(
   },
   actor: Pick<Actor, "spaceId" | "userId">,
   target: { threadId: string },
-  { runIds, computers, leases, eventSeq, stoppedHelpers }: ThreadStop,
+  { runIds, computers, leases, eventSeq, stoppedHelpers, scoped }: ThreadStop,
 ) {
   if (eventSeq !== null) {
     // The events are durable; subscribers refetch from their persisted cursor.
@@ -354,14 +355,17 @@ export async function finishThreadStop(
     }),
   );
   await expireComputerExecutionLeases(deps.prisma, { runId: { in: runIds } });
-  if (deps.prisma.computerBackgroundWork) {
-    await deps.prisma.computerBackgroundWork
-      .deleteMany({ where: { threadId: target.threadId, spaceId: actor.spaceId } })
-      .catch((error: unknown) => {
-        getLogger().warn("thread.stop_clear_background_work_failed", {
-          "thread.id": target.threadId,
-          error,
-        });
+  if (runIds.length > 0 && deps.prisma.computerBackgroundWork) {
+    const where = scoped
+      ? { spaceId: actor.spaceId, runId: { in: runIds } }
+      : stoppedHelpers.length > 0
+        ? { spaceId: actor.spaceId, OR: [{ threadId: target.threadId }, { runId: { in: runIds } }] }
+        : { threadId: target.threadId, spaceId: actor.spaceId };
+    await deps.prisma.computerBackgroundWork.deleteMany({ where }).catch((error: unknown) => {
+      getLogger().warn("thread.stop_clear_background_work_failed", {
+        "thread.id": target.threadId,
+        error,
       });
+    });
   }
 }

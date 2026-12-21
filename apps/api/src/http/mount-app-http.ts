@@ -9,6 +9,7 @@ import type {
   RealtimeFanout,
   SandboxProvider,
   SecretStore,
+  StoreBillingProvider,
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
 import type { createMeetingServices, UserDeviceHub, UserDevices } from "@rakazo/adapters";
@@ -97,6 +98,7 @@ interface MountAppHttpParams {
   onEmailError: (error: unknown) => void;
   billing?: RouterDeps["billing"];
   billingProvider?: BillingProvider;
+  store?: StoreBillingProvider;
   directory: Awaited<ReturnType<typeof scimDirectory>>;
   pushTokens: RouterDeps["pushTokens"];
   deviceSessions: DeviceStore;
@@ -139,6 +141,7 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     onEmailError,
     billing,
     billingProvider,
+    store,
     directory,
     pushTokens,
     deviceSessions,
@@ -181,10 +184,11 @@ export async function mountAppHttp(params: MountAppHttpParams) {
       exposeHeaders: [SERVER_BUILD_HEADER, "x-voice-id"],
     }),
   );
-  const { readSession, sendRenewedCookies, requestSession, sessionActor } = requestSessions({
+  const sessions = requestSessions({
     auth,
     prisma,
   });
+  const { readSession, sendRenewedCookies, requestSession, sessionActor } = sessions;
   app.use("*", sendRenewedCookies);
   preventSessionResponseCaching(app);
   mountAppAssociation(app, env);
@@ -319,6 +323,9 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     mountBillingRoutes(app, {
       billing,
       provider: billingProvider,
+      ...(store
+        ? { store: { provider: store, sync: (token) => billing.syncStorePurchase(token) } }
+        : {}),
       webOrigin: env.webOrigin,
       authenticate: sessionActor,
     });
@@ -364,5 +371,13 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     ),
   );
 
-  return { app, inFlight, voiceNotes, messagingRuntime, sessionActor, stopLargeUploadSweep };
+  return {
+    app,
+    inFlight,
+    voiceNotes,
+    messagingRuntime,
+    sessions,
+    sessionActor,
+    stopLargeUploadSweep,
+  };
 }

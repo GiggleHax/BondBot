@@ -222,6 +222,11 @@ vi.mock("../../components/computers/computer-mode-picker", () => {
 
 const apiBase = vi.hoisted(() => ({ current: "https://api.example.test" }));
 vi.mock("../api/api", () => ({
+  captureApiRequestContext: async (spaceId?: string) => ({
+    apiBase: apiBase.current,
+    sessionGeneration: 0,
+    headers: { "x-rakazo-space-id": spaceId ?? "space-1" },
+  }),
   currentApiBase: () => apiBase.current,
   rpc,
   selectedSpaceId: () => "space-1",
@@ -1469,5 +1474,49 @@ describe("computer screen", () => {
         vi.useRealTimers();
       }
     });
+  });
+
+  it("opens an in-app picker with all disk expansion options and Cancel when Give bot more space is tapped", async () => {
+    const limitBytes = 10 * 1024 * 1024 * 1024;
+    respond({
+      ...botWorking,
+      storage: {
+        usedBytes: 9 * 1024 * 1024 * 1024,
+        limitBytes,
+        usedPercent: 90,
+        warning: true,
+        hostLow: false,
+        hostFreeBytes: null,
+        hostTotalBytes: null,
+      },
+    });
+    const view = await render();
+    const moreSpaceButton = Array.from(view.querySelectorAll("button")).find(
+      (button) => button.textContent === "Give bot more space",
+    );
+    expect(moreSpaceButton).toBeDefined();
+
+    await act(async () => moreSpaceButton?.click());
+    await settle();
+
+    const modal = view.querySelector("section");
+    expect(modal).not.toBeNull();
+    const modalButtons = Array.from(modal?.querySelectorAll("button") ?? []).map(
+      (button) => button.textContent || button.getAttribute("aria-label"),
+    );
+    expect(modalButtons).toContain("12 GB");
+    expect(modalButtons).toContain("20 GB");
+    expect(modalButtons).toContain("30 GB");
+    expect(modalButtons).toContain("Cancel");
+
+    const twentyGb = Array.from(modal?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent === "20 GB",
+    );
+    await act(async () => twentyGb?.click());
+    await settle();
+
+    expect(view.querySelector("section")).toBeNull();
+    expect(calls("computer/setDiskLimit")).toHaveLength(1);
+    expect(calls("computer/setDiskLimit")[0]?.[1]).toEqual({ botId: "bot-1", limitGb: 20 });
   });
 });

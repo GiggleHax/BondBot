@@ -76,7 +76,7 @@ import {
   subscribeSessionGeneration,
 } from "../lib/api/session";
 import { untilSessionReadable } from "../lib/api/session-readable";
-import { loadAppearancePreference, mobileTokens } from "../lib/appearance/appearance";
+import { loadAppearancePreference } from "../lib/appearance/appearance";
 import { capTextScaling } from "../lib/appearance/text-scale";
 import { replaceWithSignIn } from "../lib/auth/auth-routing";
 import { AccessGate, AppAccess, useAppAccess } from "../lib/billing/access-gate";
@@ -448,14 +448,14 @@ function LayoutContent() {
   }, [ready, screen]);
   const [appearanceReady, setAppearanceReady] = useState(false);
   const resolved = useResolvedAppearance();
+  const tokens = useMobileTokens();
   const loadRemoteImages = useSyncExternalStore(
     subscribeRemoteImages,
     getCachedRemoteImagesEnabled,
     () => false,
   );
-  const navigationTheme = useMemo(() => {
-    const tokens = mobileTokens();
-    return {
+  const navigationTheme = useMemo(
+    () => ({
       ...DarkTheme,
       dark: resolved === "dark",
       colors: {
@@ -467,8 +467,9 @@ function LayoutContent() {
         primary: tokens.primary,
         notification: tokens.foreground,
       },
-    };
-  }, [resolved]);
+    }),
+    [resolved, tokens.background, tokens.border, tokens.foreground, tokens.primary],
+  );
 
   useEffect(() => {
     if (appearanceReady && ready)

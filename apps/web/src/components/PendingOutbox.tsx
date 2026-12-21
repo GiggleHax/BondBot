@@ -35,14 +35,27 @@ function LateMeter(props: ComponentProps<typeof UploadMeter>) {
   return late ? <UploadMeter {...props} /> : null;
 }
 
+function isSideThreadTarget(target: ArtifactTarget): boolean {
+  return "sideThreadId" in target && Boolean(target.sideThreadId);
+}
+
 /** Messages already handed to the chat, still waiting to reach the server. */
-export function PendingOutbox({
+export function PendingOutbox(props: {
+  target: ArtifactTarget;
+  /** Who sent it, as the stored message will say; left out when the message above says so. */
+  senderLabel?: ReactNode;
+  onConnectModel?: () => void;
+}) {
+  if (isSideThreadTarget(props.target)) return null;
+  return <PendingOutboxContent {...props} />;
+}
+
+function PendingOutboxContent({
   target,
   senderLabel,
   onConnectModel,
 }: {
   target: ArtifactTarget;
-  /** Who sent it, as the stored message will say; left out when the message above says so. */
   senderLabel?: ReactNode;
   onConnectModel?: () => void;
 }) {

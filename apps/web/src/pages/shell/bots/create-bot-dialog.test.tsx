@@ -473,7 +473,7 @@ describe("CreateBotDialog", () => {
     expect(modelTrigger.classList.contains("min-w-0")).toBe(true);
     expect(modelWrapper.classList.contains("min-w-0")).toBe(true);
     expect(modelWrapper.parentElement?.classList.contains("min-w-0")).toBe(true);
-    expect(modelTrigger.querySelector(".min-w-0.truncate")?.textContent).toContain(
+    expect(modelTrigger.querySelector(".min-w-0.wrap-anywhere")?.textContent).toContain(
       "deepseek-v4-1-flash-1017-uncensored",
     );
   });

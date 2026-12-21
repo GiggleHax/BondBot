@@ -36,10 +36,8 @@ import {
 import { Alert, I18nManager, Platform, Pressable, Text, View } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { rpc } from "../../lib/api/api";
 import { useLiveStream } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useCallSession } from "../../lib/calls/call-session";
@@ -54,7 +52,7 @@ import {
 import { useSplitView } from "../../lib/layout/split-view";
 import { FIXED_USER_BUBBLE } from "../../lib/messages/user-bubble";
 import { announceToScreenReader } from "../../lib/native/announce";
-import { useThemedStyles } from "../../lib/native/native";
+import { useMobileTokens, useThemedStyles } from "../../lib/native/native";
 import { NewestPageCards } from "../../lib/pages/page-card";
 import { useChatOnScreen } from "../../lib/pages/page-card-detail";
 import { useDeviceCalendar } from "../../lib/personal-calendar/use-device-calendar";
@@ -138,7 +136,7 @@ const emptyWorkingBots: ReadonlyArray<{
  */
 export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId: string }) {
   useChatOnScreen();
-  const tokens = mobileTokens();
+  const tokens = useMobileTokens();
   const styles = useThemedStyles(createThreadHeaderStyles);
   const { t } = useLingui();
   const locale = useUiLocale();
@@ -171,6 +169,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     messageId,
     threadId,
     sideThreadId,
+    spaceId: spaceIdParam,
     readOnly: readOnlyParam,
   } = useLocalSearchParams<{
     botId?: string;
@@ -179,8 +178,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     messageId?: string;
     threadId?: string;
     sideThreadId?: string;
+    spaceId?: string | string[];
     readOnly?: string;
   }>();
+  const routeSpaceId = typeof spaceIdParam === "string" && spaceIdParam ? spaceIdParam : undefined;
   const readOnly = readOnlyParam === "1";
   const requestedThreadId = typeof threadId === "string" && threadId ? threadId : undefined;
   const inGroup = Boolean(groupId);
@@ -794,8 +795,31 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const visibleRunErrorResetAt = visibleRunError?.resetAt;
   const visibleRunErrorAction = visibleRunError ? runErrorAction : null;
   const currentBotPaused = Boolean(!inGroup && currentBot?.pausedAt);
+  const botSpaceId =
+    routeSpaceId ??
+    currentBot?.spaceId ??
+    (inboxBot && "spaceId" in inboxBot ? inboxBot.spaceId : undefined);
+  const saveTarget = botSpaceId ? ({ scope: "space", spaceId: botSpaceId } as const) : undefined;
+  const deleteMessagesSave = useSave<{ botId: string; messageIds: string[] }>({
+    target: saveTarget,
+    save: (input, send) => send("threads/deleteMessages", input),
+    onSaved: () => {
+      selection.cancel();
+      retryRefresh.run();
+    },
+    onFailed: (err) => Alert.alert("Could not delete messages", errorText(err, t`Try again.`)),
+  });
+  const resumeBotSave = useSave<{ botId: string }>({
+    target: saveTarget,
+    save: ({ botId: targetBotId }, send) =>
+      send("bots/setPaused", { botId: targetBotId, paused: false }),
+    onSaved: () => {
+      void refreshMentionBots();
+    },
+    onFailed: (err) => Alert.alert("Could not resume bot", errorText(err, t`Try again.`)),
+  });
   const deleteSelectedMessages = useCallback(() => {
-    if (!botId || !selection.ids || selection.ids.size === 0) return;
+    if (!botId || sideThreadId || !selection.ids || selection.ids.size === 0) return;
     const messageIds = [...selection.ids];
     Alert.alert(
       messageIds.length === 1 ? "Delete message?" : `Delete ${messageIds.length} messages?`,
@@ -805,26 +829,15 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         {
           text: "Delete",
           style: "destructive",
-          onPress: () => {
-            void rpc("threads/deleteMessages", { botId, messageIds })
-              .then(() => {
-                selection.cancel();
-                retryRefresh.run();
-              })
-              .catch((err: unknown) =>
-                Alert.alert("Could not delete messages", errorText(err, t`Try again.`)),
-              );
-          },
+          onPress: () => deleteMessagesSave.run({ botId, messageIds }),
         },
       ],
     );
-  }, [botId, selection, retryRefresh, t]);
+  }, [botId, sideThreadId, selection.ids, deleteMessagesSave, t]);
   const resumePausedBot = useCallback(() => {
     if (!botId) return;
-    void rpc("bots/setPaused", { botId, paused: false })
-      .then(() => refreshMentionBots())
-      .catch((err: unknown) => Alert.alert("Could not resume bot", errorText(err, t`Try again.`)));
-  }, [botId, refreshMentionBots, t]);
+    resumeBotSave.run({ botId });
+  }, [botId, resumeBotSave]);
   const errorNotice = useMemo(
     () =>
       visibleRunErrorSummary ? (
@@ -954,7 +967,11 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
                   count={selection.count}
                   onCancel={selection.cancel}
                   onCopy={() => void selection.copy()}
-                  onDelete={!readOnly && !inGroup && botId ? deleteSelectedMessages : undefined}
+                  onDelete={
+                    !readOnly && !inGroup && !sideThreadId && botId
+                      ? deleteSelectedMessages
+                      : undefined
+                  }
                 />
               ) : undefined
             }

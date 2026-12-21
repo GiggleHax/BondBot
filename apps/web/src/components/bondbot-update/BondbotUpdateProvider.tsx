@@ -385,8 +385,27 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
         code === "UNAUTHORIZED" ||
         reconnectAttempts.current > RECONNECT_MAX_ATTEMPTS
       ) {
+        const authError = code === "FORBIDDEN" || code === "UNAUTHORIZED";
+        reconnectAttempts.current = 0;
         setPollingProgress(false);
         setReconnecting(false);
+        setJob((prev) =>
+          prev
+            ? {
+                ...prev,
+                running: false,
+                phase: "failed",
+                message: authError
+                  ? "Lost permission to check update progress"
+                  : "Timed out waiting for BondBot to come back",
+                error:
+                  prev.error ??
+                  (authError
+                    ? "Sign in again and refresh to check the update status."
+                    : "BondBot did not respond in time. Refresh the page or check the server logs."),
+              }
+            : prev,
+        );
         return;
       }
       setReconnecting(true);

@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 
 import type { BillingStatus, Bot } from "@rakazo/contracts";
-import { BOT_COLORS } from "@rakazo/contracts";
+import { BOT_COLORS, MEETING_CALENDAR_RETURN_PARAM } from "@rakazo/contracts";
 import type * as UiWeb from "@rakazo/ui-web";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const billing = vi.hoisted(() => ({ status: null as Partial<BillingStatus> | null }));
@@ -45,6 +45,11 @@ vi.mock("./session-usage-control", () => ({
 }));
 vi.mock("../../../components/IconTooltip", () => ({
   IconTooltip: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("../meetings/meetings-dialog", () => ({
+  default: ({ showCalendar }: { showCalendar?: boolean }) => (
+    <div data-testid="meetings-dialog" data-show-calendar={String(Boolean(showCalendar))} />
+  ),
 }));
 vi.mock("../../../components/billing/SubscriptionGate", () => ({
   useBilling: () => ({ status: billing.status, showPlans: () => undefined }),
@@ -173,4 +178,34 @@ it("avoids mounting desktop SessionUsagePopover on mobile and aligns mobile menu
   act(() => container.querySelector<HTMLButtonElement>('[aria-label="More"]')!.click());
   expect(sessionUsageCalls).toHaveLength(1);
   expect(sessionUsageCalls[0]).toMatchObject({ side: "bottom", align: "end" });
+});
+
+it("auto-opens MeetingsDialog on calendar OAuth return even while the desktop Meetings button is hidden", async () => {
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={[`/app/bot-1?${MEETING_CALENDAR_RETURN_PARAM}=1`]}>
+        <Routes>
+          <Route
+            path="/app/:botId"
+            element={
+              <ChatHeader
+                inGroup={false}
+                active={{ id: "bot-1", name: "Helper", color: BOT_COLORS[0] } as Bot}
+                activeGroup={undefined}
+                activeSnapshot={null}
+                panelOpen={false}
+                onOpenNavigation={() => undefined}
+                onTogglePanel={() => undefined}
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(() => vi.dynamicImportSettled());
+  expect(container.querySelector('[aria-label="Meetings"]')).toBeNull();
+  const dialog = container.querySelector('[data-testid="meetings-dialog"]');
+  expect(dialog).not.toBeNull();
+  expect(dialog?.getAttribute("data-show-calendar")).toBe("true");
 });

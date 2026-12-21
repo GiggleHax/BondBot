@@ -99,7 +99,7 @@ describe("ChatModelPicker", () => {
     expect(rowLabel?.classList.contains("shrink-0")).toBe(true);
     expect(rowLabel?.classList.contains("whitespace-nowrap")).toBe(true);
     expect(value?.classList.contains("min-w-0")).toBe(true);
-    expect(value?.querySelector(".min-w-0.truncate")?.textContent).toBe(label);
+    expect(value?.querySelector(".min-w-0.wrap-anywhere")?.textContent).toBe(label);
   });
 
   it("marks text-only rows and the selected model in a long list", () => {

@@ -252,6 +252,7 @@ export function ChatComposerArea({
         onStop={composer.stopRun}
         phoneCallsEnabled={phoneCallsEnabled}
         voiceCall={point ? undefined : voiceCall}
+        voiceNotesAllowed={!composer.sideThreadId}
         dictationTranscribe={dictationTranscribe}
         artifactTarget={artifactTarget}
         replyTarget={replyTarget}

@@ -741,6 +741,7 @@ export function useThreadSync({
           true,
           groupId,
         );
+        if (event.type === "thread.cleared") resetHistory();
         if (event.type === "thread.message.created") {
           relistPagesForBlocks(
             queries,
@@ -752,7 +753,9 @@ export function useThreadSync({
           event.type === "run.started" ||
           event.type === "bot.updated" ||
           event.type === "group.updated" ||
-          isRunTerminalEvent(event)
+          isRunTerminalEvent(event) ||
+          event.type === "thread.cleared" ||
+          event.type === "thread.messages_deleted"
         ) {
           void sidebarRefresh.invalidate().catch(() => undefined);
         }

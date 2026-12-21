@@ -626,4 +626,48 @@ describe("updater BondBot routes", () => {
     await waitPromise;
     expect(drained).toBe(true);
   });
+
+  it("falls back to config.image when RAKAZO_IMAGE is empty in .env", async () => {
+    const deployDir = makeDeployDir();
+    writeFileSync(path.join(deployDir, ".env"), "RAKAZO_IMAGE=\nRAKAZO_IMAGE_TAG=local\n");
+    const calls: Array<{ command: string; args: string[] }> = [];
+    const run = vi.fn(async (command: string, args: string[]) => {
+      calls.push({ command, args });
+      if (command === "git" && args[0] === "rev-parse") {
+        return { ok: true, exitCode: 0, stdout: "abcdef1234\n", output: "" };
+      }
+      return { ok: true, exitCode: 0, stdout: "", output: "done" };
+    });
+    const app = createUpdaterApp(
+      {
+        host: "127.0.0.1",
+        port: 0,
+        token,
+        deployDir,
+        envFile: path.join(deployDir, ".env"),
+        composeFiles: [path.join(deployDir, "docker-compose.yml")],
+        projectName: "rakazo-test",
+        image: "rakazo-voice",
+        updateServices: ["api", "worker", "web"],
+        autoUpdateIntervalMs: 0,
+        autoUpdateDisabledReason: null,
+      },
+      { run: withDockerImages(run) },
+    );
+
+    const startRes = await app.request("/bondbot/apply", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ expectedVersion: "0.4.0" }),
+    });
+    expect(startRes.status).toBe(202);
+    await vi.waitFor(async () => {
+      const job = await jobStatus(app);
+      expect(job.running).toBe(false);
+      expect(job.phase).toBe("succeeded");
+    });
+    const buildCall = calls.find((c) => c.command === "docker" && c.args[0] === "build");
+    expect(buildCall?.args).toContain("rakazo-voice:local");
+    expect(buildCall?.args).not.toContain(":local");
+  });
 });

@@ -1004,7 +1004,18 @@ export function useComputerControls({
       ...screenProps,
       bot,
       booting: botBooting,
-      computerBooting: botBooting ? <ComputerWakeState phase="booting" bot={bot} /> : null,
+      computerBooting: botBooting ? (
+        <span className="flex flex-col items-center gap-3">
+          <ComputerWakeState phase="booting" bot={bot} />
+          {ownedComputer && (!ownedComputer.botId || ownedComputer.botId === bot.id) ? (
+            <ComputerRestartButton
+              botId={bot.id}
+              computer={ownedComputer}
+              onChanged={afterComputerRestart}
+            />
+          ) : null}
+        </span>
+      ) : null,
       computerOpen,
       hasControl: hasControl && computerBot?.id === bot.id,
       takingControl: takingControlBotIds.has(bot.id),

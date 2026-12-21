@@ -209,4 +209,60 @@ describe("local host bridge", () => {
     expect(authResult.ok).toBe(false);
     expect(bridge2.status().allowedPaths).toEqual([]);
   });
+
+  it("aborts and revokes before running commands or reading files when sender origin changes during confirmation", async () => {
+    tempRoot = await mkdtemp(path.join(tmpdir(), "bondbot-host-bridge-"));
+    const workspace = path.join(tempRoot, "workspace");
+    await mkdir(workspace, { recursive: true });
+    await writeFile(path.join(workspace, "secret.txt"), "sensitive", "utf8");
+
+    for (const action of ["runCommand", "listDirectory", "readFile"] as const) {
+      let valid = true;
+      const execCommand = vi.fn(async () => ({
+        ok: true,
+        exitCode: 0,
+        stdout: "ran",
+        stderr: "",
+        timedOut: false,
+      }));
+      const pendingConfirm = deferred<HostBridgeConfirmDecision>();
+      let calls = 0;
+      const confirm = vi.fn(() => {
+        calls += 1;
+        if (calls <= 2) return Promise.resolve<HostBridgeConfirmDecision>("allow-once");
+        return pendingConfirm.promise;
+      });
+      const bridge = createLocalHostBridge({ userDataDir: tempRoot, confirm, execCommand });
+      activeBridge = bridge;
+      await bridge.enable();
+      await bridge.authorizePath(workspace);
+
+      const pending =
+        action === "runCommand"
+          ? bridge.runCommand(
+              { command: "git", args: ["status"], cwd: workspace },
+              { stillValid: () => valid },
+            )
+          : action === "listDirectory"
+            ? bridge.listDirectory(workspace, { stillValid: () => valid })
+            : bridge.readFile(path.join(workspace, "secret.txt"), { stillValid: () => valid });
+
+      // Simulate the renderer navigating away while the confirmation prompt is open.
+      await vi.waitFor(() => expect(calls).toBe(3));
+      valid = false;
+      pendingConfirm.resolve("allow-session");
+
+      const result = await pending;
+      expect(result).toEqual({
+        ok: false,
+        error: "Host bridge window changed during confirmation.",
+      });
+      expect(execCommand).not.toHaveBeenCalled();
+      expect(bridge.status()).toMatchObject({
+        enabled: false,
+        allowedPaths: [],
+        activeSessionGrants: 0,
+      });
+    }
+  });
 });

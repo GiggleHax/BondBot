@@ -105,6 +105,42 @@ import { useShellStatus } from "./shell/use-shell-status";
 import { useSpaceActions } from "./shell/use-space-actions";
 import { useOpenSpaceChat } from "./shell/use-space-switch";
 
+const PENDING_SELECT_MESSAGES_KEY = "bondbot:pending-select-messages";
+const PENDING_SELECT_MESSAGES_TTL_MS = 30_000;
+
+type SelectMessagesRequest = { botId: string; nonce: number };
+
+function readPendingSelectMessages(): SelectMessagesRequest | null {
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_SELECT_MESSAGES_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { botId?: unknown; nonce?: unknown };
+    if (
+      typeof parsed.botId === "string" &&
+      typeof parsed.nonce === "number" &&
+      Date.now() - parsed.nonce < PENDING_SELECT_MESSAGES_TTL_MS
+    ) {
+      return { botId: parsed.botId, nonce: parsed.nonce };
+    }
+    window.sessionStorage.removeItem(PENDING_SELECT_MESSAGES_KEY);
+  } catch {
+    // Ignore storage errors (private browsing, SSR, etc.).
+  }
+  return null;
+}
+
+function writePendingSelectMessages(request: SelectMessagesRequest | null) {
+  try {
+    if (request) {
+      window.sessionStorage.setItem(PENDING_SELECT_MESSAGES_KEY, JSON.stringify(request));
+    } else {
+      window.sessionStorage.removeItem(PENDING_SELECT_MESSAGES_KEY);
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 export function ShellPage() {
   const spaceEpoch = useSpaceEpoch();
   const inbox = useInboxNavigation();
@@ -494,6 +530,13 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     closeMobileSidebar: () => setMobileSidebarOpen(false),
     beginSpaceSwitch: roster.beginSpaceSwitch,
   });
+  const openSpaceChatLeavingMultiview = useCallback(
+    (targetSpaceId: string, path: string) => {
+      multiviewOpenPreference.set(false);
+      openSpaceChat(targetSpaceId, path);
+    },
+    [openSpaceChat],
+  );
   useLayoutEffect(() => {
     openSpaceChatRef.current = openSpaceChat;
   }, [openSpaceChat]);
@@ -825,7 +868,13 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const hasActiveSpaceBulkSelection = bulkMenuBots.some((target) =>
     activeSpaceLiveBotIds.has(target.id),
   );
-  const [selectMessagesRequest, setSelectMessagesRequest] = useState(0);
+  const [selectMessagesRequest, setSelectMessagesRequest] = useState<SelectMessagesRequest | null>(
+    () => readPendingSelectMessages(),
+  );
+  const handleSelectMessagesHandled = useCallback(() => {
+    writePendingSelectMessages(null);
+    setSelectMessagesRequest(null);
+  }, []);
   const toggleBotPaused = useCallback(
     (target: { id: string; spaceId: string; paused: boolean }) => {
       void rpc.bots
@@ -862,9 +911,19 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openSpaceChat,
     vpn,
     onTeamVpnConfirm: setTeamVpnChoice,
-    onSelectMessagesForBot: (botId, botSpaceId) => {
-      openSpaceChat(botSpaceId, `/app/${botId}`);
-      setSelectMessagesRequest(Date.now());
+    onSelectMessagesForBot: (targetBotId, botSpaceId) => {
+      const request = { botId: targetBotId, nonce: Date.now() };
+      const currentSpaceId = selectedSpaceId() ?? bootstrapMe?.spaceId;
+      if (botSpaceId && botSpaceId !== currentSpaceId) {
+        writePendingSelectMessages(request);
+      } else {
+        writePendingSelectMessages(null);
+        setSelectMessagesRequest((prev) => ({
+          botId: targetBotId,
+          nonce: Math.max(request.nonce, (prev?.nonce ?? 0) + 1),
+        }));
+      }
+      openSpaceChatLeavingMultiview(botSpaceId, `/app/${targetBotId}`);
     },
   });
   const showToolActivity = toolActivityPreference.use();
@@ -911,6 +970,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     unreadAfterSeq: read.unreadAfterSeq,
     ...paging,
     userBubble,
+    botBubble,
     onCallBack,
     onOpenBot: openBot,
     onReply: replyToMessage,
@@ -931,6 +991,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     onOpenImportSetup: openImportSetup,
     onOpenAgentImport: openAgentImport,
     onOpenApprovalSettings: openApprovalSettings,
+    onConnectModel: () => openSettings("models"),
   };
   const shell = (
     <BotsSidebarLayout
@@ -978,7 +1039,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
             setRosterDropKey={rosterDrop.setRosterDropKey}
             rosterDropAction={rosterDrop.rosterDropAction}
             applyRosterDrop={rosterDrop.applyRosterDrop}
-            openSpaceChat={openSpaceChat}
+            openSpaceChat={openSpaceChatLeavingMultiview}
             openSpaceSettings={openSpaceSettings}
             setRenameSectionTarget={dialogs.setRenameSectionTarget}
             setDeleteSectionTarget={dialogs.setDeleteSectionTarget}
@@ -1003,7 +1064,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
               void composer.sendFilesToTarget(target, files, {
                 recordingSkillBotId: recordingSkill ? active?.id : undefined,
                 onAccepted: () =>
-                  openSpaceChat(
+                  openSpaceChatLeavingMultiview(
                     target.spaceId,
                     target.kind === "bot" ? `/app/${target.id}` : `/app/g/${target.id}`,
                   ),
@@ -1018,7 +1079,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
               showSpaceSearch={search.showSpaceSearch}
               now={snoozeNow}
               snooze={snooze}
-              openSpaceChat={openSpaceChat}
+              openSpaceChat={openSpaceChatLeavingMultiview}
             />
             <ArchivedChats
               archivedBots={archivedBots}
@@ -1040,10 +1101,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         openTemplates={() => setOverlay({ kind: "templates" })}
         openAgentImport={() => setOverlay({ kind: "import" })}
         footerLogos={footerLogos}
-        openSpaceChat={(targetSpaceId, path) => {
-          multiviewOpenPreference.set(false);
-          openSpaceChat(targetSpaceId, path);
-        }}
+        openSpaceChat={openSpaceChatLeavingMultiview}
         multiviewOpen={multiviewOpen}
         onToggleMultiview={multiviewEnabled ? toggleMultiview : undefined}
         bulk={bulk}
@@ -1130,6 +1188,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
             toggleBotPaused({ id: bot.id, spaceId: bot.spaceId, paused: false })
           }
           selectMessagesRequest={selectMessagesRequest}
+          onSelectMessagesHandled={handleSelectMessagesHandled}
         />
       </HelperDetailsContext>
       <ShellSidePanel

@@ -5,7 +5,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { ListRenderItem } from "react-native";
 import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, View } from "react-native";
 import type { MobileMessage } from "../../lib/api/mobile-types";
-import { mobileTokens } from "../../lib/appearance/appearance";
+import { useMobileTokens } from "../../lib/native/native";
 import type { ThreadColumnPadding } from "../../lib/thread/scroll/thread-edges";
 import type { ThreadListScroll } from "../../lib/thread/scroll/thread-list-scroll";
 import {
@@ -74,7 +74,7 @@ export function ThreadMessageList({
   loadingNewer: boolean;
   showLatest: () => void;
 }) {
-  const tokens = mobileTokens();
+  const tokens = useMobileTokens();
   const { showPinnedPage, pinnedTarget, pinnedNewerCursor, behavior, state } = scroll;
   const { jumpTarget } = scroll;
   const pinnedSurfaceKey = pinnedTarget

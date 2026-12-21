@@ -29,7 +29,11 @@ vi.mock("./IncomingCall", () => ({
     return null;
   },
 }));
-vi.mock("./use-incoming-calls", () => ({ useIncomingCalls: () => [] }));
+vi.mock("./use-incoming-calls", () => ({
+  useIncomingCalls: () => [
+    { id: "bot-1", name: "Helper", color: "#000", incomingCall: { callId: "c1" } },
+  ],
+}));
 
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;

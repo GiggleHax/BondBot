@@ -589,6 +589,7 @@ describe("passing a helper's result back in a shared space", () => {
       },
       spaceMember: { findUnique: vi.fn(async () => ({ id: "membership" })) },
       bot: { findFirst: vi.fn(async () => ({ id: "bot" })) },
+      steeringMessage: { updateMany: vi.fn(async () => ({ count: 0 })) },
       task: { create: createTask },
     };
     const prisma = {
@@ -621,5 +622,322 @@ describe("passing a helper's result back in a shared space", () => {
     });
     const createdTask = createTask.mock.calls[0]?.[0] as { data?: { prompt?: string } } | undefined;
     expect(createdTask?.data?.prompt ?? "").not.toContain("fast");
+  });
+
+  it("hands off steering replies and persists per-helper activity and filesMessageId across coalesced siblings", async () => {
+    vi.stubEnv("HELPER_FANIN_DEADLINE_MS", "30000");
+    const fileA = {
+      kind: "file" as const,
+      artifactId: "file-a",
+      name: "report.pdf",
+      mimeType: "application/pdf",
+      size: 42,
+    };
+    const stepsA = { kind: "steps" as const, steps: [{ label: "Searched", count: 2 }] };
+    const stepsB = { kind: "steps" as const, steps: [{ label: "Summarized", count: 1 }] };
+    const cardState = new Map<string, { id: string; threadId: string; blocks: unknown[] }>([
+      [
+        "card-a",
+        {
+          id: "card-a",
+          threadId: "chat",
+          blocks: [
+            { kind: "subagent", agentId: "call-a", name: "alpha", task: "ta", status: "running" },
+          ],
+        },
+      ],
+      [
+        "card-b",
+        {
+          id: "card-b",
+          threadId: "chat",
+          blocks: [
+            { kind: "subagent", agentId: "call-b", name: "beta", task: "tb", status: "running" },
+          ],
+        },
+      ],
+    ]);
+    const helperAReturnedAt = new Date();
+    const steeringUpdateMany = vi.fn(async () => ({ count: 1 }));
+    const createRun = vi.fn(async () => ({ id: "wake-batch" }));
+    const messageUpdate = vi.fn(
+      async ({ where, data }: { where: { id: string }; data: { blocks: unknown[] } }) => {
+        const existing = cardState.get(where.id);
+        if (existing) existing.blocks = data.blocks;
+        return existing ?? {};
+      },
+    );
+    vi.mocked(createThreadMessageInTransaction).mockResolvedValueOnce({
+      id: "attached-msg",
+    } as never);
+
+    // Step 1: alpha finishes while beta is still running -> deferred settlement keeps alpha's own activity.
+    const txDeferred = {
+      $queryRaw: vi.fn(async () => []),
+      run: {
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        findMany: vi
+          .fn()
+          .mockResolvedValueOnce([
+            {
+              id: "helper-b",
+              status: "running",
+              sourceMessageId: "card-b",
+              botOutcomeReturnedAt: null,
+            },
+          ])
+          .mockResolvedValueOnce([]),
+        create: createRun,
+      },
+      message: {
+        findFirst: vi.fn(async () => ({ ...cardState.get("card-a")! })),
+        findMany: vi.fn(async () => [
+          { id: "reply-a", runId: "helper-a", blocks: [stepsA, fileA] },
+        ]),
+        update: messageUpdate,
+      },
+      spaceMember: { findUnique: vi.fn(async () => ({ id: "membership" })) },
+      bot: { findFirst: vi.fn(async () => ({ id: "bot" })) },
+      steeringMessage: { updateMany: steeringUpdateMany },
+      task: { create: vi.fn(async () => ({ id: "wake-task" })) },
+    };
+    const prismaDeferred = {
+      message: { findUnique: vi.fn(async () => ({ threadId: "chat" })) },
+      $transaction: vi.fn(async (work: (client: typeof txDeferred) => Promise<unknown>) =>
+        work(txDeferred),
+      ),
+    };
+    await returnHelperOutcome(
+      {
+        prisma: prismaDeferred,
+        events: { notify: vi.fn(async () => undefined) },
+        jobs: { enqueue: vi.fn(async () => undefined) },
+      } as never,
+      {
+        id: "helper-a",
+        spaceId: "space",
+        botId: "bot",
+        userId: "member",
+        sourceMessageId: "card-a",
+        delegatedFromRunId: "batch-1",
+      },
+      { status: "completed", text: "alpha done" },
+    );
+    expect(createRun).not.toHaveBeenCalled();
+    expect(cardState.get("card-a")?.blocks[0]).toMatchObject({
+      status: "completed",
+      activity: [{ label: "Searched", count: 2 }],
+    });
+
+    // Step 2: beta finishes -> coalesced batch wakes, transfers steering for BOTH helpers,
+    // attaches filesMessageId ONLY to alpha's card, and keeps beta's activity strictly its own.
+    const txCoalesced = {
+      $queryRaw: vi.fn(async () => []),
+      run: {
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        findMany: vi
+          .fn()
+          .mockResolvedValueOnce([
+            {
+              id: "helper-a",
+              status: "completed",
+              sourceMessageId: "card-a",
+              botOutcomeReturnedAt: helperAReturnedAt,
+            },
+          ])
+          .mockResolvedValueOnce([]),
+        create: createRun,
+      },
+      message: {
+        findFirst: vi.fn(async () => ({ ...cardState.get("card-b")! })),
+        findMany: vi.fn(async (args: { where: { id?: unknown; runId?: unknown } }) => {
+          if (args.where.id) return [{ ...cardState.get("card-a")! }];
+          return [
+            { id: "reply-a", runId: "helper-a", blocks: [stepsA, fileA] },
+            { id: "reply-b", runId: "helper-b", blocks: [stepsB] },
+          ];
+        }),
+        update: messageUpdate,
+      },
+      spaceMember: { findUnique: vi.fn(async () => ({ id: "membership" })) },
+      bot: { findFirst: vi.fn(async () => ({ id: "bot" })) },
+      steeringMessage: { updateMany: steeringUpdateMany },
+      task: { create: vi.fn(async () => ({ id: "wake-task" })) },
+    };
+    const prismaCoalesced = {
+      message: { findUnique: vi.fn(async () => ({ threadId: "chat" })) },
+      $transaction: vi.fn(async (work: (client: typeof txCoalesced) => Promise<unknown>) =>
+        work(txCoalesced),
+      ),
+    };
+    await returnHelperOutcome(
+      {
+        prisma: prismaCoalesced,
+        events: { notify: vi.fn(async () => undefined) },
+        jobs: { enqueue: vi.fn(async () => undefined) },
+      } as never,
+      {
+        id: "helper-b",
+        spaceId: "space",
+        botId: "bot",
+        userId: "member",
+        sourceMessageId: "card-b",
+        delegatedFromRunId: "batch-1",
+      },
+      { status: "completed", text: "beta done" },
+    );
+    expect(steeringUpdateMany).toHaveBeenCalledTimes(2);
+    expect(steeringUpdateMany).toHaveBeenNthCalledWith(1, {
+      where: {
+        runId: "helper-a",
+        message: { threadId: "chat", replyToMessageId: "card-a" },
+        claimedAt: null,
+      },
+      data: { runId: "wake-batch", claimedAt: null },
+    });
+    expect(steeringUpdateMany).toHaveBeenNthCalledWith(2, {
+      where: {
+        runId: "helper-b",
+        message: { threadId: "chat", replyToMessageId: "card-b" },
+        claimedAt: null,
+      },
+      data: { runId: "wake-batch", claimedAt: null },
+    });
+    expect(cardState.get("card-a")?.blocks[0]).toMatchObject({
+      activity: [{ label: "Searched", count: 2 }],
+      filesMessageId: "attached-msg",
+    });
+    expect(cardState.get("card-b")?.blocks[0]).toMatchObject({
+      activity: [{ label: "Summarized", count: 1 }],
+    });
+    expect(cardState.get("card-b")?.blocks[0]).not.toHaveProperty("filesMessageId");
+  });
+
+  it("hands off steering replies and persists filesMessageId when flushing a deferred batch on deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubEnv("HELPER_FANIN_DEADLINE_MS", "500");
+      const fileA = {
+        kind: "file" as const,
+        artifactId: "file-a",
+        name: "notes.txt",
+        mimeType: "text/plain",
+        size: 10,
+      };
+      const cardA = {
+        id: "card-a",
+        threadId: "chat",
+        blocks: [
+          { kind: "subagent", agentId: "call-a", name: "alpha", task: "ta", status: "running" },
+        ] as unknown[],
+      };
+      const steeringUpdateMany = vi.fn(async () => ({ count: 1 }));
+      const messageUpdate = vi.fn(
+        async ({ data }: { where: { id: string }; data: { blocks: unknown[] } }) => {
+          cardA.blocks = data.blocks;
+          return cardA;
+        },
+      );
+      vi.mocked(createThreadMessageInTransaction).mockResolvedValueOnce({
+        id: "flushed-files-msg",
+      } as never);
+
+      let txCall = 0;
+      const prisma = {
+        message: { findUnique: vi.fn(async () => ({ threadId: "chat" })) },
+        $transaction: vi.fn(async (work: (client: unknown) => Promise<unknown>) => {
+          txCall += 1;
+          if (txCall === 1) {
+            return work({
+              $queryRaw: vi.fn(async () => []),
+              run: {
+                updateMany: vi.fn(async () => ({ count: 1 })),
+                findMany: vi
+                  .fn()
+                  .mockResolvedValueOnce([
+                    {
+                      id: "helper-b",
+                      status: "running",
+                      sourceMessageId: "card-b",
+                      botOutcomeReturnedAt: null,
+                    },
+                  ])
+                  .mockResolvedValueOnce([]),
+              },
+              message: {
+                findFirst: vi.fn(async () => ({ ...cardA })),
+                findMany: vi.fn(async () => []),
+                update: messageUpdate,
+              },
+              spaceMember: { findUnique: vi.fn(async () => ({ id: "membership" })) },
+              bot: { findFirst: vi.fn(async () => ({ id: "bot" })) },
+            });
+          }
+          return work({
+            $queryRaw: vi.fn(async () => []),
+            run: {
+              findFirst: vi.fn(async () => null),
+              findMany: vi.fn(async () => [
+                {
+                  id: "helper-a",
+                  status: "failed",
+                  sourceMessageId: "card-a",
+                  botOutcomeReturnedAt: new Date(),
+                },
+                {
+                  id: "helper-b",
+                  status: "running",
+                  sourceMessageId: "card-b",
+                  botOutcomeReturnedAt: null,
+                },
+              ]),
+              create: vi.fn(async () => ({ id: "wake-deadline" })),
+            },
+            thread: {
+              findUnique: vi.fn(async () => ({ groupId: null, memberUserId: null, group: null })),
+            },
+            spaceMember: { findUnique: vi.fn(async () => ({ id: "membership" })) },
+            bot: { findFirst: vi.fn(async () => ({ id: "bot" })) },
+            message: {
+              findMany: vi.fn(async (args: { where: { id?: unknown } }) =>
+                args.where.id
+                  ? [{ ...cardA }]
+                  : [{ id: "reply-a", runId: "helper-a", blocks: [fileA] }],
+              ),
+              update: messageUpdate,
+            },
+            steeringMessage: { updateMany: steeringUpdateMany },
+            task: { create: vi.fn(async () => ({ id: "wake-task" })) },
+          });
+        }),
+      };
+      const enqueue = vi.fn(async () => undefined);
+      await returnHelperOutcome(
+        { prisma, events: { notify: vi.fn(async () => undefined) }, jobs: { enqueue } } as never,
+        {
+          id: "helper-a",
+          spaceId: "space",
+          botId: "bot",
+          userId: "member",
+          sourceMessageId: "card-a",
+          delegatedFromRunId: "batch-deadline",
+        },
+        { status: "failed", text: "alpha failed" },
+      );
+      await vi.advanceTimersByTimeAsync(600);
+      expect(steeringUpdateMany).toHaveBeenCalledWith({
+        where: {
+          runId: "helper-a",
+          message: { threadId: "chat", replyToMessageId: "card-a" },
+        },
+        data: { runId: "wake-deadline", claimedAt: null },
+      });
+      expect(cardA.blocks[0]).toMatchObject({
+        filesMessageId: "flushed-files-msg",
+      });
+      expect(enqueue).toHaveBeenCalledWith(runContinueJob("wake-deadline"));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

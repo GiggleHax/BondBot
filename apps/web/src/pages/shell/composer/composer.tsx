@@ -103,6 +103,7 @@ const ComposerBody = memo(function Composer({
   onSend,
   onStop,
   voiceCall,
+  voiceNotesAllowed = true,
   replyTarget,
   replyQuotes,
   quoteActions,
@@ -154,6 +155,8 @@ const ComposerBody = memo(function Composer({
   onStop: () => Promise<void>;
   phoneCallsEnabled?: boolean;
   voiceCall?: ComponentProps<typeof ComposerActions>["voiceCall"];
+  /** Side chats do not support voice notes, so disable recording and the Cmd/Ctrl+D shortcut there. */
+  voiceNotesAllowed?: boolean;
   /** Hold-to-talk falls back to the voice provider's transcription; undefined while unknown. */
   dictationTranscribe?: boolean;
   artifactTarget: ArtifactTarget;
@@ -271,7 +274,7 @@ const ComposerBody = memo(function Composer({
   removeAttachmentRef.current = onRemoveAttachment;
   const selectedSkillsRef = useRef(selectedSkills);
   selectedSkillsRef.current = selectedSkills;
-  const voiceNotesEnabled = bondbotFeatures.voiceNotes.use();
+  const voiceNotesEnabled = voiceNotesAllowed && bondbotFeatures.voiceNotes.use();
   const canRecordVoiceNote = voiceNotesEnabled && voiceNotesSupported();
   const talk = useHoldToTalk({
     target: artifactTarget,

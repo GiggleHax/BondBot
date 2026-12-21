@@ -35,8 +35,17 @@ const STYLES = `
 @media (prefers-reduced-motion:reduce){.vn-bar,.vn-dot{animation:none!important}}
 `;
 
+function isSideThreadTarget(target: ArtifactTarget): boolean {
+  return "sideThreadId" in target && Boolean(target.sideThreadId);
+}
+
 /** Voice notes of this chat that are not in it yet, drawn as the bubbles they are about to become. */
 export function PendingVoiceNotes({ target }: { target: ArtifactTarget }) {
+  if (isSideThreadTarget(target)) return null;
+  return <PendingVoiceNotesContent target={target} />;
+}
+
+function PendingVoiceNotesContent({ target }: { target: ArtifactTarget }) {
   const state = useSyncExternalStore(voiceNotes.subscribe, voiceNotes.getSnapshot);
   const queued = useSyncExternalStore(sendQueue.subscribe, sendQueue.getSnapshot);
   useEffect(() => voiceNotes.start(), []);

@@ -656,6 +656,8 @@ export function useComposerActions({
       // BondBot: production sends go through the offline outbox, which draws its own bubble.
       const usesOutbox =
         import.meta.env.MODE !== "test" &&
+        !sideThreadId &&
+        !isRunningHelperCard(replyAtSend) &&
         !plan.shouldRunRoutines &&
         !pointSend &&
         !nativeCalendarDeviceKey;
@@ -950,6 +952,7 @@ export function useComposerActions({
       pointAsk,
       bootstrapMe,
       rpc,
+      sideThreadId,
       spaceId,
       setSendError,
       t,

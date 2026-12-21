@@ -1192,3 +1192,42 @@ it.each([true, false])(
     act(() => root.unmount());
   },
 );
+
+it("resets history and refreshes the sidebar on group thread.cleared and thread.messages_deleted", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const snapshot = {
+    groupId: "group-1",
+    threadId: "thread-1",
+    cursor: 2,
+    messages: [],
+    run: null,
+  } as unknown as ThreadSnapshot;
+  const input = syncInput({
+    inGroup: true,
+    get: vi.fn(async () => snapshot),
+    commitSnapshot: vi.fn(),
+  });
+  function Probe() {
+    useThreadSync(input);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe)));
+  const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+
+  subscription.onEvent(
+    { type: "thread.cleared", payload: {} } as unknown as ProductEvent,
+    snapshot,
+  );
+  await flush();
+  expect(input.thread.resetHistory).toHaveBeenCalledTimes(1);
+  expect(input.refreshBots).toHaveBeenCalledTimes(1);
+
+  subscription.onEvent(
+    { type: "thread.messages_deleted", payload: {} } as unknown as ProductEvent,
+    snapshot,
+  );
+  await flush();
+  expect(input.refreshBots).toHaveBeenCalledTimes(2);
+  act(() => root.unmount());
+});

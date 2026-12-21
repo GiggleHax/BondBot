@@ -74,6 +74,7 @@ export function ChatHeader({
   const isMobile = useIsMobile();
   const referral = useBilling().status?.referral;
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [meetingsOpenRequest, setMeetingsOpenRequest] = useState(0);
   const macChrome = windowChromeKind(desktopBridge()) === "darwin";
   const connectionBarsEnabled = bondbotFeatures.connectionBars.use();
   const sessionUsageEnabled = bondbotFeatures.sessionUsage.use();
@@ -192,13 +193,15 @@ export function ChatHeader({
         <MobileHeaderMenu
           inGroup={inGroup}
           active={active}
-          activeSnapshot={activeSnapshot}
           vpn={vpn}
           sessionUsageEnabled={sessionUsageEnabled}
           modelSignature={modelSignature}
           onToggleMultiview={onToggleMultiview}
           screenDocked={screenDocked}
           onToggleScreenDock={onToggleScreenDock}
+          onOpenMeetings={
+            !inGroup && active ? () => setMeetingsOpenRequest((count) => count + 1) : undefined
+          }
           hasInvite={Boolean(referral)}
           onInvite={() => setInviteOpen(true)}
         />
@@ -248,6 +251,16 @@ export function ChatHeader({
           ) : null}
         </div>
       </div>
+      {!inGroup && active ? (
+        <MeetingsDialogHost
+          key={active.id}
+          bot={meetingDestination(
+            active,
+            shownBotThreadId(active.id, activeSnapshot, active.threadId),
+          )}
+          openRequest={meetingsOpenRequest}
+        />
+      ) : null}
       {referral && inviteOpen ? (
         <Suspense>
           <InviteDialog referral={referral} onClose={() => setInviteOpen(false)} />
@@ -257,15 +270,14 @@ export function ChatHeader({
   );
 }
 
-function MeetingsControl({
+function MeetingsDialogHost({
   bot,
-  row = false,
+  openRequest,
 }: {
   bot: ReturnType<typeof meetingDestination>;
-  row?: boolean;
+  openRequest: number;
 }) {
   const botId = bot.id;
-  const { t } = useLingui();
   const { botId: routeBotId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const returningToCalendar =
@@ -274,46 +286,29 @@ function MeetingsControl({
     `meetings:${botId}`,
     returningToCalendar ? "calendar" : "closed",
   );
+  const lastHandledRequest = useRef(openRequest);
+  useEffect(() => {
+    if (openRequest !== lastHandledRequest.current) {
+      lastHandledRequest.current = openRequest;
+      setView("meetings");
+    }
+  }, [openRequest, setView]);
   useEffect(() => {
     if (!returningToCalendar) return;
+    setView("calendar");
     const next = new URLSearchParams(searchParams);
     next.delete(MEETING_CALENDAR_RETURN_PARAM);
     setSearchParams(next, { replace: true });
-  }, [returningToCalendar, searchParams, setSearchParams]);
+  }, [returningToCalendar, searchParams, setSearchParams, setView]);
+  if (view === "closed") return null;
   return (
-    <>
-      {row ? (
-        <button
-          type="button"
-          onClick={() => setView("meetings")}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-start text-body text-foreground hover:bg-accent"
-        >
-          <Video strokeWidth={1.75} className="size-5" />
-          Meetings
-        </button>
-      ) : (
-        <IconTooltip label={t`Meetings`}>
-          <Button
-            variant="floating"
-            size="icon-lg"
-            aria-label={t`Meetings`}
-            onClick={() => setView("meetings")}
-            className="app-no-drag"
-          >
-            <Video strokeWidth={1.75} className="size-4.5" />
-          </Button>
-        </IconTooltip>
-      )}
-      {view !== "closed" ? (
-        <Suspense>
-          <MeetingsDialog
-            bot={bot}
-            showCalendar={view === "calendar"}
-            onClose={() => setView("closed")}
-          />
-        </Suspense>
-      ) : null}
-    </>
+    <Suspense>
+      <MeetingsDialog
+        bot={bot}
+        showCalendar={view === "calendar"}
+        onClose={() => setView("closed")}
+      />
+    </Suspense>
   );
 }
 
@@ -321,25 +316,25 @@ function MeetingsControl({
 function MobileHeaderMenu({
   inGroup,
   active,
-  activeSnapshot,
   vpn,
   sessionUsageEnabled,
   modelSignature,
   onToggleMultiview,
   screenDocked,
   onToggleScreenDock,
+  onOpenMeetings,
   hasInvite,
   onInvite,
 }: {
   inGroup: boolean;
   active: Bot | undefined;
-  activeSnapshot: ThreadSnapshot | null;
   vpn?: ComputerVpnController;
   sessionUsageEnabled: boolean;
   modelSignature: string;
   onToggleMultiview?: () => void;
   screenDocked: boolean;
   onToggleScreenDock?: () => void;
+  onOpenMeetings?: () => void;
   hasInvite: boolean;
   onInvite: () => void;
 }) {
@@ -411,15 +406,11 @@ function MobileHeaderMenu({
             {screenDocked ? "Hide screen" : "Show screen"}
           </button>
         ) : null}
-        {!inGroup && active ? (
-          <MeetingsControl
-            key={active.id}
-            bot={meetingDestination(
-              active,
-              shownBotThreadId(active.id, activeSnapshot, active.threadId),
-            )}
-            row
-          />
+        {onOpenMeetings ? (
+          <button type="button" className={row} onClick={run(onOpenMeetings)}>
+            <Video strokeWidth={1.75} className="size-5" />
+            Meetings
+          </button>
         ) : null}
         {hasInvite && !inGroup && active ? (
           <button type="button" className={row} onClick={run(onInvite)}>

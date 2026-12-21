@@ -734,14 +734,14 @@ export function threadsRoutes(ctx: RouterContext) {
           await deps.events.publishSpaceChange?.(context.actor.spaceId, "memory");
         }
         if (clearSkills && target.kind === "bot") {
-          await deps.prisma.$transaction([
-            deps.prisma.agentSkill.deleteMany({
+          await deps.prisma.$transaction(async (tx) => {
+            await tx.agentSkill.deleteMany({
               where: { spaceId: context.actor.spaceId, botId: target.botId, source: "user" },
-            }),
-            deps.prisma.taughtSkill.deleteMany({
+            });
+            await tx.taughtSkill.deleteMany({
               where: { spaceId: context.actor.spaceId, botId: target.botId },
-            }),
-          ]);
+            });
+          });
           await deps.events.publishSpaceChange?.(context.actor.spaceId, "capabilities");
         }
         return { ok: true as const };

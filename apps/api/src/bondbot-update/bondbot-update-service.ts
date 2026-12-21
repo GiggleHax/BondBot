@@ -304,7 +304,7 @@ async function fetchRemoteRelease(
       cachedRelease = result;
       return result;
     } catch (error) {
-      return {
+      const result: CachedRemoteRelease = {
         fetchedAtMs: Date.now(),
         checkedAt: new Date().toISOString(),
         latestUiVersion: cachedRelease?.latestUiVersion ?? null,
@@ -314,6 +314,8 @@ async function fetchRemoteRelease(
         checkError:
           error instanceof Error ? error.message : "Could not reach GitHub to check updates.",
       };
+      cachedRelease = result;
+      return result;
     } finally {
       clearTimeout(timer);
       if (inFlightReleaseCheck === work) inFlightReleaseCheck = null;

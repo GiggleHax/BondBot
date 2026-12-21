@@ -53,8 +53,8 @@ vi.mock("./thread-list-controls", () => ({
     createElement("div", { "data-inset-end": String(insetEnd) }),
 }));
 
-vi.mock("../../lib/appearance/appearance", () => ({
-  mobileTokens: () => ({ mutedForeground: "muted" }),
+vi.mock("../../lib/native/native", () => ({
+  useMobileTokens: () => ({ mutedForeground: "muted" }),
 }));
 
 type ListProps = ComponentProps<typeof ThreadMessageList>;

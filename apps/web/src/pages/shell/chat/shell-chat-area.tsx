@@ -128,6 +128,7 @@ export function ShellChatArea({
   onEmptyAreaPointerDown,
   onResumeBot,
   selectMessagesRequest,
+  onSelectMessagesHandled,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   queries: ReturnType<typeof spaceQueries>;
@@ -200,13 +201,15 @@ export function ShellChatArea({
   roster: Roster;
   onEmptyAreaPointerDown?: (event: PointerEvent<HTMLElement>) => void;
   onResumeBot?: (bot: NonNullable<ReturnType<typeof useActiveChat>["active"]>) => void;
-  selectMessagesRequest?: number;
+  selectMessagesRequest?: { botId: string; nonce: number } | null;
+  onSelectMessagesHandled?: () => void;
 }) {
   const { bootstrapMe, bots, botsRef, archivedBots, setBots, refreshBots } = roster;
   const [selectMode, setSelectMode] = useState(false);
   const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(() => new Set());
   const [deletingMessages, setDeletingMessages] = useState(false);
   const lastSelectedIdRef = useRef<string | null>(null);
+  const handledSelectNonceRef = useRef<number | null>(null);
   const chatIdentity = inGroup ? `g:${groupId ?? ""}` : `b:${active?.id ?? ""}`;
   useEffect(() => {
     setSelectMode(false);
@@ -214,12 +217,19 @@ export function ShellChatArea({
     lastSelectedIdRef.current = null;
   }, [chatIdentity]);
   useEffect(() => {
-    if (selectMessagesRequest) {
+    if (
+      !inGroup &&
+      selectMessagesRequest &&
+      active?.id === selectMessagesRequest.botId &&
+      handledSelectNonceRef.current !== selectMessagesRequest.nonce
+    ) {
+      handledSelectNonceRef.current = selectMessagesRequest.nonce;
       setSelectMode(true);
       setSelectedMessageIds(new Set());
       lastSelectedIdRef.current = null;
+      onSelectMessagesHandled?.();
     }
-  }, [selectMessagesRequest]);
+  }, [selectMessagesRequest, active?.id, inGroup, onSelectMessagesHandled]);
   const deleteTarget = inGroup && groupId ? { groupId } : active ? { botId: active.id } : null;
   const runDeleteMessages = useCallback(
     async (input: { messageIds?: string[]; fromMessageId?: string }) => {
@@ -271,9 +281,11 @@ export function ShellChatArea({
   const { computerBot, openComputer } = computerControls;
   const { computerOpen } = computerState;
   const { activeSnapshot, composerRunning } = view;
+  const pointAskActive = Boolean(composer.pointAsk);
   const multiviewEnabled = bondbotFeatures.multiview.use();
   const dockedScreenEnabled = bondbotFeatures.dockedScreen.use();
-  const multiviewOpen = multiviewEnabled && multiviewOpenPreference.use();
+  const multiviewOpen = !pointAskActive && multiviewEnabled && multiviewOpenPreference.use();
+  const effectiveScreenDockActive = !pointAskActive && screenDockActive;
   const screenDockOn = screenDockPreference.use();
   const showToolActivity = toolActivityPreference.use();
   const enterToSend = composerEnterToSendPreference.use();
@@ -337,6 +349,7 @@ export function ShellChatArea({
         <ChatColumn
           pointAsk={composer.pointAsk}
           pinTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
+          cartThreadId={view.shownThreadId}
           onJumpToMessage={jumpToReplyMessage}
           chatBackground={chatBackground}
           onEmptyAreaPointerDown={onEmptyAreaPointerDown}
@@ -359,14 +372,14 @@ export function ShellChatArea({
                 onOpenNavigation={() => setMobileSidebarOpen(true)}
                 onTogglePanel={toggleChatPanel}
                 vpn={vpn}
-                screenDocked={screenDockActive}
+                screenDocked={effectiveScreenDockActive}
                 onToggleScreenDock={
                   dockedScreenEnabled ? () => screenDockPreference.set(!screenDockOn) : undefined
                 }
                 multiviewOpen={multiviewOpen}
                 onToggleMultiview={multiviewEnabled ? toggleMultiview : undefined}
               />
-              {screenDockActive && active && !computerOpen ? (
+              {effectiveScreenDockActive && active && !computerOpen ? (
                 <DockedScreen
                   bot={active}
                   computer={computerState.computer}
@@ -376,6 +389,7 @@ export function ShellChatArea({
                   screenFrameKey={computerState.screenFrameKey}
                   heldScreen={computerState.heldScreen}
                   screenFrameRef={computerState.setScreenFrame}
+                  onScreenFrameLoad={computerControls.screenProps.onScreenFrameLoad}
                   computerScreenError={computerControls.computerScreenError}
                   computerBooting={computerControls.computerBooting}
                   booting={computerState.booting}
@@ -435,7 +449,7 @@ export function ShellChatArea({
           ) : (
             <ChatSwitchFade
               key={activeSnapshot?.threadId}
-              className={`flex min-h-0 min-w-0 flex-1 flex-col ${screenDockActive && active && !computerOpen ? "-mt-20" : ""}`}
+              className={`flex min-h-0 min-w-0 flex-1 flex-col ${effectiveScreenDockActive && active && !computerOpen ? "-mt-20" : ""}`}
             >
               <Transcript
                 sideChats={sideChats}

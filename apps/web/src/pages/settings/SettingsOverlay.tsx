@@ -13,6 +13,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, XIcon } from "lucide-react";
+import type { ComponentProps } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PlanUsage } from "../../components/billing/PlanUsage";
 import {
@@ -79,6 +80,7 @@ export function SettingsOverlay({
   onSectionChange,
   activeBotId,
   onOpenMcp,
+  renderMcpForm,
   onOpenTemplates,
   onNameSaved,
   timezone,
@@ -123,6 +125,7 @@ export function SettingsOverlay({
   /** The chat Integrations acts for, and the dialogs it can hand over to. */
   activeBotId?: string;
   onOpenMcp?: () => void;
+  renderMcpForm?: ComponentProps<typeof PluginsOverlay>["renderMcpForm"];
   onOpenTemplates?: () => void;
   onNameSaved?: () => Promise<void>;
   timezone: string | null;
@@ -220,11 +223,11 @@ export function SettingsOverlay({
   );
   const panelBusy = memoryBusy || voiceBusy;
   // Settings are the account's, so they name no Space and the server reads the default one. Only
-  // a Space's own page names its Space; billing and the organization follow the one open.
+  // a Space's own page names its Space; billing, VPN, and the organization follow the one open.
   const spaceId =
     section === "space"
       ? (space?.id ?? null)
-      : section === "billing" || section === "organization"
+      : section === "billing" || section === "organization" || section === "vpn"
         ? undefined
         : null;
   const releaseComputerRecovery = useCallback(() => setRecoveryHold(null), []);
@@ -641,6 +644,7 @@ export function SettingsOverlay({
                       onClose={requestClose}
                       activeBotId={activeBotId}
                       onOpenMcp={onOpenMcp}
+                      renderMcpForm={renderMcpForm}
                       onOpenTemplates={onOpenTemplates}
                       onOpenMessaging={
                         messagingEnabled ? () => onSectionChange("messaging") : undefined

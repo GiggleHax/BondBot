@@ -381,6 +381,35 @@ describe("bondbot-update-service", () => {
     expect(degraded.upstream).toBeNull();
   });
 
+  it("caches thrown GitHub fetch failures so subsequent non-forced checks respect error backoff", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error("network down"));
+    const deps = makeDeps();
+    const startDir = makeRepoCheckout();
+
+    const first = await getBondbotUpdateAvailability(
+      deps,
+      actor,
+      { uiVersion: "0.3.0" },
+      { fetch: fetchMock as typeof fetch, startDir },
+    );
+    expect(first.checkError).toBe("network down");
+    const callsAfterFirst = fetchMock.mock.calls.length;
+
+    const second = await getBondbotUpdateAvailability(
+      deps,
+      actor,
+      { uiVersion: "0.3.0" },
+      { fetch: fetchMock as typeof fetch, startDir },
+    );
+    expect(second.checkError).toBe("network down");
+    // BondBot release check stays cached on error instead of re-fetching BondBot version files.
+    const bondbotVersionFetches = fetchMock.mock.calls.filter(([url]) =>
+      String(url).includes("bondbot-version.ts"),
+    );
+    expect(bondbotVersionFetches).toHaveLength(2);
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(callsAfterFirst + 3);
+  });
+
   it("hides update availability from other accounts unless enabled by env", async () => {
     const fetchMock = vi.fn();
     const restrictedDeps = makeDeps({}, "someone-else");

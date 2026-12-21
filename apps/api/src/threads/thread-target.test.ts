@@ -5001,6 +5001,79 @@ describe("stopThreadRuns", () => {
       timeout: 20_000,
     });
   });
+
+  it("skips deleting computerBackgroundWork when no runs were cancelled and scopes deletion when stopping a single run", async () => {
+    const deleteBackgroundWork = vi.fn().mockResolvedValue({ count: 0 });
+    const makeDeps = (cancelledRuns: Array<Record<string, unknown>>) => {
+      const tx = {
+        $executeRaw: vi.fn(async () => 0),
+        $queryRaw: vi.fn(),
+        run: {
+          findMany: vi.fn().mockResolvedValue(cancelledRuns),
+          updateManyAndReturn: vi.fn().mockResolvedValue(cancelledRuns),
+        },
+        attempt: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        task: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        externalEffect: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        steeringMessage: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        computerExecutionLease: { findMany: vi.fn().mockResolvedValue([]) },
+        event: { create: vi.fn().mockResolvedValue({ seq: 1 }), deleteMany: vi.fn() },
+        thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 1 }) },
+        message: {
+          findMany: vi.fn().mockResolvedValue([]),
+          findUnique: vi.fn().mockResolvedValue(null),
+        },
+        secret: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      };
+      const prisma = {
+        $transaction: vi.fn(async (cb: (client: typeof tx) => unknown) => cb(tx)),
+        computer: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        computerExecutionLease: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        computerBackgroundWork: { deleteMany: deleteBackgroundWork },
+        message: { findUnique: vi.fn().mockResolvedValue(null) },
+      } as unknown as PrismaClient;
+      return {
+        prisma,
+        sandbox: {} as SandboxProvider,
+        events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
+      };
+    };
+    const actor = { spaceId: "workspace-1", userId: "user-1" } as Actor;
+    const target = {
+      kind: "bot",
+      botId: "bot-1",
+      threadId: "thread-1",
+      bot: { computer: null },
+    } as ThreadTarget;
+
+    // No runs cancelled -> never wipes computerBackgroundWork.
+    await stopThreadRuns(makeDeps([]), actor, target);
+    expect(deleteBackgroundWork).not.toHaveBeenCalled();
+
+    // Scoped stop (single helper card) -> filters by runId instead of threadId.
+    await stopThreadRuns(
+      makeDeps([
+        {
+          id: "helper-run-1",
+          taskId: "task-1",
+          botId: "bot-1",
+          userId: "user-1",
+          spaceId: "workspace-1",
+          threadId: "helper-thread-1",
+          trigger: "helper",
+          sourceMessageId: "card-1",
+          routineId: null,
+          routine: null,
+        },
+      ]),
+      actor,
+      target,
+      "card-1",
+    );
+    expect(deleteBackgroundWork).toHaveBeenCalledExactlyOnceWith({
+      where: { spaceId: "workspace-1", runId: { in: ["helper-run-1"] } },
+    });
+  });
 });
 
 describe("helper snapshot settlement", () => {
