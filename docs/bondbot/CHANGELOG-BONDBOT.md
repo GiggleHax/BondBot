@@ -3,6 +3,13 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.44.0 / 1.46.0 (2026-12-21)  Upstream Rakazo v0.38.0 Sync, Bug Fixes & Mobile/Desktop Polish
+
+- **Upstream Rakazo v0.38.0 sync**: merged 710 upstream commits bringing Side Chats, In-Chat Cart, Helper Details, Share as Page, direct chat links, and updated provider adapters while keeping all BondBot themes, sounds, avatars, VPN controls, Turbo mode, and Fleet Mission Control.
+- **Post-update release notes fixed**: returning browsers without a saved last-seen version now show the **BondBot updated** release-notes modal on first open after a deploy instead of silently skipping it.
+- **Full bug audit**: fixed issues across chat streaming, VPN rotation, updater restarts, desktop startup and offline recovery, mobile keyboard/safe-area handling, and API/database edge cases.
+- **Faster startup & mobile/desktop polish**: slimmed the web startup bundle below the 960 kB budget, compressed bundled assets by over 2 MB, added touch fallbacks for hover-only controls, fixed chart axis clipping, and smoothed scroll and resize performance.
+
 ## v0.43.0 / 1.45.0 (2026-12-21)  Auto-Updater Fixes, Post-Update Release Notes & Turbo Mode
 
 - **Auto-updater fixed**: servers using local source builds now detect and apply GitHub updates immediately even when a GHCR release image tag has not been published yet, release image verification falls back cleanly to `main` before a Git tag is created, and CI now publishes missing `vX.Y.Z` image tags automatically.

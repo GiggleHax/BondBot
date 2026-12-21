@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { BONDBOT_VERSION } from "../../lib/bondbot-version";
 import {
   bondbotLastSeenVersionPreference,
@@ -6,6 +6,7 @@ import {
   desktopLastSeenVersionPreference,
   desktopPendingUpdateFromPreference,
   evaluateVersionChannel,
+  hasPriorBondbotLocalState,
   mergePostUpdateRanges,
 } from "../../lib/preferences/bondbot-update-pref";
 import { useDesktopAppVersion } from "../desktop-updates-context";
@@ -42,6 +43,7 @@ export function BondBotUpdatedPrompt() {
   const pendingWebFrom = bondbotPendingUpdateFromPreference.use();
   const lastSeenDesktop = desktopLastSeenVersionPreference.use();
   const pendingDesktopFrom = desktopPendingUpdateFromPreference.use();
+  const [hasPriorState] = useState(() => hasPriorBondbotLocalState());
 
   const webEval = useMemo(
     () =>
@@ -49,8 +51,9 @@ export function BondBotUpdatedPrompt() {
         current: BONDBOT_VERSION,
         lastSeen: lastSeenWeb,
         pendingFrom: pendingWebFrom,
+        hasPriorState,
       }),
-    [lastSeenWeb, pendingWebFrom],
+    [hasPriorState, lastSeenWeb, pendingWebFrom],
   );
 
   const desktopEval = useMemo(
