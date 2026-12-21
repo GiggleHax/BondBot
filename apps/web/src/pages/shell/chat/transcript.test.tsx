@@ -735,3 +735,40 @@ it("centers a linked call message when the lazy transcript first mounts", async 
   expect(vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts).toEqual([row]);
   expect(props.onScrollRequestHandled).toHaveBeenCalledTimes(1);
 });
+
+it("renders selectable message checkboxes without nested interactive elements and preserves shift-click ids", () => {
+  const messages = [...history(), liveMessage("Drafting")];
+  const onToggleSelectMessage = vi.fn();
+  render({
+    ...baseProps(messages),
+    selectMode: true,
+    selectedMessageIds: new Set(["m2"]),
+    onToggleSelectMessage,
+  });
+
+  const checkboxes = [
+    ...container.querySelectorAll<HTMLButtonElement>(
+      'button[role="checkbox"][aria-label="Select message"]',
+    ),
+  ];
+  expect(checkboxes).toHaveLength(4);
+  expect(checkboxes.map((box) => box.getAttribute("aria-checked"))).toEqual([
+    "false",
+    "true",
+    "false",
+    "false",
+  ]);
+  for (const box of checkboxes) {
+    expect(box.querySelector("button, input, [role='checkbox']")).toBeNull();
+  }
+
+  act(() => {
+    checkboxes[2]!.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+  });
+  expect(onToggleSelectMessage).toHaveBeenCalledExactlyOnceWith("m3", true, [
+    "m1",
+    "m2",
+    "m3",
+    "m4",
+  ]);
+});

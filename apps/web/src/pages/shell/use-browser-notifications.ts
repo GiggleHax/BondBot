@@ -31,7 +31,7 @@ import {
   spaceChanged,
 } from "../../lib/query/space-changes";
 import { chatSoundForAlert } from "../../lib/sounds/chat-sound-events";
-import { chatSounds } from "../../lib/sounds/chat-sounds";
+import { chatSounds } from "../../lib/sounds/lazy-chat-sounds";
 import {
   organizationsChanged,
   organizationUnreadMayHaveChanged,

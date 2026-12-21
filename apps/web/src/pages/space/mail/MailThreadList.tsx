@@ -232,7 +232,7 @@ export function MailThreadList({
             </button>
 
             {layoutMode === "list" ? (
-              <div className="pointer-events-none absolute end-3 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100">
+              <div className="absolute end-3 top-1/2 flex -translate-y-1/2 items-center gap-0.5 transition-opacity duration-150 [@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:group-focus-within:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:group-focus-within:opacity-100">
                 <IconTooltip label={item.archived ? t`Move to inbox (e)` : t`Archive (e)`}>
                   <Button
                     variant="ghost"

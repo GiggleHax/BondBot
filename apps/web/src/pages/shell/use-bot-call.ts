@@ -1,6 +1,10 @@
 import type { Bot, VoiceStatus } from "@rakazo/contracts";
 import { useCallback, useLayoutEffect, useRef } from "react";
-import { setCallMinimized, startCall, useCallSession } from "../../lib/calls/call-session";
+import {
+  setCallMinimizedLazy as setCallMinimized,
+  startCallLazy as startCall,
+  useCallSession,
+} from "../../lib/calls/call-runtime-store";
 import { useCallVoice } from "../../lib/calls/device-voice";
 
 /** The call in progress, and calling a bot from the chat. */

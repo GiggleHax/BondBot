@@ -44,19 +44,21 @@ import {
   UserPlus,
   UserRound,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
-import { useSidebarUpdate } from "../../../components/DesktopUpdates";
+import { Suspense, useLayoutEffect, useRef, useState } from "react";
+import { useSidebarUpdate } from "../../../components/desktop-updates-context";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { desktopBridge } from "../../../lib/platform/desktop";
 import { useDesktopBuilds } from "../../../lib/platform/desktop-download";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import type { Organization } from "../../../lib/spaces/organizations";
-import {
-  DesktopServerAccountItems,
-  DesktopServerAvatars,
-  useDesktopServers,
-  useReportServerFace,
-} from "./DesktopServerSwitcher";
 import { useBotsSidebarHidden } from "./sidebar-layout";
+
+const DesktopServerAccountItemsSlot = lazyComponent(() =>
+  import("./DesktopServerSwitcher").then((module) => module.DesktopServerAccountItemsSlot),
+);
+const DesktopServerAvatarsSlot = lazyComponent(() =>
+  import("./DesktopServerSwitcher").then((module) => module.DesktopServerAvatarsSlot),
+);
 
 type Props = {
   mini?: boolean;
@@ -174,8 +176,7 @@ export function SidebarFooter({
 }: Props) {
   const { t } = useLingui();
   const update = useSidebarUpdate();
-  const serverSwitcher = useDesktopServers();
-  useReportServerFace(name, initials, image);
+  const hasDesktopBridge = Boolean(desktopBridge());
   const { setHidden } = useBotsSidebarHidden();
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
@@ -421,19 +422,11 @@ export function SidebarFooter({
                 </Button>
               ) : null}
               <div className="my-1 border-t border-border" />
-              <DesktopServerAccountItems
-                onRemoveServer={serverSwitcher.removeServer}
-                servers={serverSwitcher.servers}
-                switchingUrl={serverSwitcher.switchingUrl}
-                onSelectServer={(url) => {
-                  onOpenChange(false);
-                  serverSwitcher.switchToServer(url);
-                }}
-                onAddServer={() => {
-                  onOpenChange(false);
-                  serverSwitcher.addServer();
-                }}
-              />
+              {hasDesktopBridge ? (
+                <Suspense fallback={null}>
+                  <DesktopServerAccountItemsSlot onCloseMenu={() => onOpenChange(false)} />
+                </Suspense>
+              ) : null}
               <Button
                 variant="ghost"
                 size="lg"
@@ -466,11 +459,11 @@ export function SidebarFooter({
             </PopoverContent>
           ) : null}
         </Popover>
-        <DesktopServerAvatars
-          servers={serverSwitcher.servers}
-          switchingUrl={serverSwitcher.switchingUrl}
-          onSelectServer={serverSwitcher.switchToServer}
-        />
+        {hasDesktopBridge ? (
+          <Suspense fallback={null}>
+            <DesktopServerAvatarsSlot name={name} initials={initials} image={image} />
+          </Suspense>
+        ) : null}
         {showPill ? (
           <Button
             variant="secondary"

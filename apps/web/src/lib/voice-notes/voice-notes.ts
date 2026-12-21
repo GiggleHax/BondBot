@@ -3,7 +3,7 @@ import { selectedSpaceId, withSpaceHeaders } from "../query/rpc";
 import { sendQueue } from "../send-queue";
 import { timeoutSignal } from "../timeout-signal";
 import { SpeedTracker, xhrSend } from "../upload-progress";
-import { recoverInterruptedNotes, VoiceNoteRecorder, voiceNotesSupported } from "./recorder";
+import type { VoiceNoteRecorder } from "./recorder";
 import type { LocalVoiceNote, VoiceNoteStore, VoiceNoteTarget } from "./store";
 import { failoverVoiceNoteStore, indexedDbVoiceNoteStore, memoryVoiceNoteStore } from "./store";
 import type { VoiceNoteFetch } from "./uploader";
@@ -88,7 +88,8 @@ class VoiceNotes {
     finishing: [],
   };
   private readonly listeners = new Set<() => void>();
-  private readonly recorder: VoiceNoteRecorder;
+  private recorder: VoiceNoteRecorder | null = null;
+  private recorderPromise: Promise<VoiceNoteRecorder> | null = null;
   private draining: Promise<void> | null = null;
   private again = false;
   private started = false;
@@ -105,15 +106,28 @@ class VoiceNotes {
   private serverAgain = false;
   private readonly noticeListeners = new Set<(text: string) => void>();
 
-  constructor(private readonly store: VoiceNoteStore) {
-    this.recorder = new VoiceNoteRecorder(store, () => void this.stop(true), undefined, {
-      // The microphone was taken away or storage failed: keep and send what exists.
-      onInterrupted: (message) => {
-        this.notify(message);
-        void this.stop(true);
-      },
-      onNotice: (message) => this.notify(message),
-    });
+  constructor(private readonly store: VoiceNoteStore) {}
+
+  private ensureRecorder(): Promise<VoiceNoteRecorder> {
+    if (this.recorder) return Promise.resolve(this.recorder);
+    if (!this.recorderPromise) {
+      this.recorderPromise = import("./recorder").then(({ VoiceNoteRecorder }) => {
+        const instance = new VoiceNoteRecorder(this.store, () => void this.stop(true), undefined, {
+          // The microphone was taken away or storage failed: keep and send what exists.
+          onInterrupted: (message) => {
+            this.notify(message);
+            void this.stop(true);
+          },
+          onNotice: (message) => this.notify(message),
+        });
+        this.recorder = instance;
+        return instance;
+      });
+      this.recorderPromise.catch(() => {
+        this.recorderPromise = null;
+      });
+    }
+    return this.recorderPromise;
   }
 
   /** Short messages for the person ("could not save the recording"); the composer shows them. */
@@ -167,7 +181,8 @@ class VoiceNotes {
       if (this.snapshot.queue.length === 0) return;
       this.kick();
     }, SWEEP_MS);
-    void recoverInterruptedNotes(this.store, null)
+    void import("./recorder")
+      .then(({ recoverInterruptedNotes }) => recoverInterruptedNotes(this.store, null))
       .then(() => this.refresh())
       .then(() => {
         if (this.snapshot.queue.length > 0) this.kick();
@@ -185,12 +200,13 @@ class VoiceNotes {
   }
 
   async record(input: { spaceId: string | null; target: VoiceNoteTarget }) {
-    if (this.recorder.active || this.starting) return;
+    if (this.recorder?.active || this.starting) return;
     const clientId = newClientId();
     this.starting = { clientId, stop: null };
     const starting = this.starting;
     try {
-      const note = await this.recorder.start({ clientId, ...input });
+      const recorder = await this.ensureRecorder();
+      const note = await recorder.start({ clientId, ...input });
       this.set({ recording: { clientId, startedAt: note.startedAt, target: note.target } });
     } catch (error) {
       this.pendingText.delete(clientId);
@@ -209,7 +225,7 @@ class VoiceNotes {
       this.starting.stop = send;
       return;
     }
-    if (!this.recorder.active) return;
+    if (!this.recorder?.active) return;
     const clientId = this.snapshot.recording?.clientId ?? null;
     const recording = this.snapshot.recording;
     const companionText = clientId ? this.pendingText.get(clientId) : undefined;
@@ -382,6 +398,7 @@ class VoiceNotes {
       do {
         this.again = false;
         // Picks up a note another tab was recording when it closed.
+        const { recoverInterruptedNotes } = await import("./recorder");
         await recoverInterruptedNotes(this.store, this.recordingClientId());
         let sentAny = false;
         await this.withLock(async () => {
@@ -525,5 +542,12 @@ function createStore(): VoiceNoteStore {
   return memoryVoiceNoteStore();
 }
 
+export function voiceNotesSupported(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof MediaRecorder !== "undefined"
+  );
+}
+
 export const voiceNotes = new VoiceNotes(createStore());
-export { voiceNotesSupported };

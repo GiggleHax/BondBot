@@ -175,7 +175,7 @@ export function PeerMessagesOverlay({
           <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground/80">
             <div className="flex flex-col items-center gap-3">
               <Trans>Could not load this chat.</Trans>
-              <Button variant="secondary" size="sm" onClick={() => void history.refetch()}>
+              <Button variant="secondary" size="lg" onClick={() => void history.refetch()}>
                 <Trans>Retry now</Trans>
               </Button>
             </div>

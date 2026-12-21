@@ -2,8 +2,11 @@ import { abortableDelay } from "@rakazo/core";
 import { useCallback, useEffect, useRef } from "react";
 import { discardPrimedBootstrap, primeSpaceBootstrap } from "../../lib/bootstrap";
 import { initialBootstrapTarget } from "../../lib/bootstrap-target";
-import { getSnapshot as getCallSnapshot, isLeavingSession } from "../../lib/calls/call-session";
-import { speaker } from "../../lib/calls/tts";
+import {
+  getSnapshot as getCallSnapshot,
+  isLeavingSession,
+} from "../../lib/calls/call-runtime-store";
+import { stopSpeakerIfLoaded } from "../../lib/calls/tts-bridge";
 import { queryClient, spaceSeedKey } from "../../lib/query/query";
 import { selectedSpaceId, selectSpace } from "../../lib/query/rpc";
 import { leaveOrganization } from "../../lib/spaces/organizations";
@@ -99,7 +102,7 @@ export function useOpenSpaceChat({
         if (!selectSpace(spaceId)) return "abandon";
         void leaveOrganization(userId ?? null, previousEffective, spaceId);
         // Playback belongs to the conversation being left.
-        speaker.stop();
+        stopSpeakerIfLoaded();
         navigate(destination());
         return "commit";
       };

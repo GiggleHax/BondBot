@@ -15,7 +15,6 @@ import { ChevronLeft, Ellipsis, Gift, LayoutGrid, Monitor, Video } from "lucide-
 import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
-import { ConnectionBars } from "../../../components/ConnectionBars";
 import { AsleepMoon } from "../../../components/computers/AsleepMoon";
 import { lazyOverlay } from "../../../components/ErrorBoundary";
 import { IconTooltip } from "../../../components/IconTooltip";
@@ -24,18 +23,28 @@ import { ASLEEP_AVATAR_CLASS, ASLEEP_LABEL, isBotAsleep } from "../../../lib/com
 import { fadeIn } from "../../../lib/motion/quiet-motion";
 import { useOnChange } from "../../../lib/motion/use-motion";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
-import { usePreloadRecoveryState } from "../../../lib/platform/preload-recovery";
+import { lazyComponent, usePreloadRecoveryState } from "../../../lib/platform/preload-recovery";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import { AvatarDownloadMenu } from "../bots/avatar-download-menu";
 import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
-import { InviteDialog } from "../organization-dialogs";
 import { ShowSidebarButton } from "../sidebar/show-sidebar-button";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { hasBotVpn } from "../use-computer-vpn";
 import { ChatCartButton } from "./chat-cart";
 import { MessagePinsMenu } from "./message-pins";
-import { ContextRing, SessionUsagePopover } from "./session-usage-control";
 
+const ConnectionBars = lazyComponent(() =>
+  import("../../../components/ConnectionBars").then((module) => module.ConnectionBars),
+);
+const InviteDialog = lazyComponent(() =>
+  import("../organization-dialogs").then((module) => module.InviteDialog),
+);
+const SessionUsagePopover = lazyComponent(() =>
+  import("./session-usage-control").then((module) => module.SessionUsagePopover),
+);
+const MobileSessionUsageRow = lazyComponent(() =>
+  import("./session-usage-control").then((module) => module.MobileSessionUsageRow),
+);
 const MeetingsDialog = lazyOverlay(() =>
   import("../meetings/meetings-dialog").then((module) => module.default),
 );
@@ -184,12 +193,18 @@ export function ChatHeader({
           </Button>
         ) : null}
         {sessionUsageEnabled && !isMobile && !inGroup && active ? (
-          <SessionUsagePopover botId={active.id} modelSignature={modelSignature} />
+          <Suspense fallback={null}>
+            <SessionUsagePopover botId={active.id} modelSignature={modelSignature} />
+          </Suspense>
         ) : null}
       </div>
       <div className="flex items-center justify-self-end gap-2">
         <ChatCartButton />
-        {connectionBarsEnabled ? <ConnectionBars /> : null}
+        {connectionBarsEnabled ? (
+          <Suspense fallback={null}>
+            <ConnectionBars />
+          </Suspense>
+        ) : null}
         <MobileHeaderMenu
           inGroup={inGroup}
           active={active}
@@ -377,22 +392,13 @@ function MobileHeaderMenu({
           />
         ) : null}
         {sessionUsageEnabled && !inGroup && active ? (
-          <SessionUsagePopover
-            botId={active.id}
-            modelSignature={modelSignature}
-            side="bottom"
-            align="end"
-            trigger={({ data, tokensText, costText }) => (
-              <button type="button" className={row}>
-                <ContextRing percent={data.contextPercent} />
-                <span>Session usage</span>
-                <span className="ms-auto text-body-sm text-muted-foreground tabular-nums">
-                  {tokensText}
-                  {costText ? <span className="ms-2">{costText}</span> : null}
-                </span>
-              </button>
-            )}
-          />
+          <Suspense fallback={null}>
+            <MobileSessionUsageRow
+              botId={active.id}
+              modelSignature={modelSignature}
+              rowClassName={row}
+            />
+          </Suspense>
         ) : null}
         {onToggleMultiview ? (
           <button type="button" className={row} onClick={run(onToggleMultiview)}>

@@ -23,8 +23,10 @@ import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ComputerMaintenanceActions } from "../../../components/computers/ComputerMaintenanceActions";
 import { ComputerRestartButton } from "../../../components/computers/ComputerRestartButton";
-import { computersAreUnavailable } from "../../../components/computers/ComputersUnavailableHint";
-import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
+import {
+  computersAreUnavailable,
+  runsOnUserMachine,
+} from "../../../lib/computers/computer-sandbox";
 import { bootComputerOnce, embeddableScreenUrl } from "../../../lib/computers/computer-screen";
 import { playComputerSound, primeComputerAudio } from "../../../lib/computers/computer-sounds";
 import { rememberPreview, shrinkScreen } from "../../../lib/motion/screen-motion";

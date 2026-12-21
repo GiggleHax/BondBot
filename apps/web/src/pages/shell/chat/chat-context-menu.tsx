@@ -16,7 +16,6 @@ import { ContextMenu, toast } from "@rakazo/ui-web";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { lazyOverlay } from "../../../components/ErrorBoundary";
-import { downloadArtifactBytes } from "../../../lib/pages/artifact-open";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { rpcForSpace } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
@@ -24,7 +23,6 @@ import type { PendingVpnChoice } from "../computer-vpn-control";
 import { resolveBotVpnDisplay } from "../computer-vpn-control";
 import type { ShellDialogsState } from "../shell-dialogs";
 import type { BulkBotTarget } from "../sidebar/bulk-bot-actions";
-import { runBulkBots } from "../sidebar/bulk-bot-actions";
 import type { BulkDialogState } from "../sidebar/bulk-bot-dialogs";
 import type { SnoozeChat } from "../sidebar/use-chat-snooze";
 import type { ComputerVpnController } from "../use-computer-vpn";
@@ -227,13 +225,15 @@ export function ChatContextMenu({
     ) => {
       onClose();
       if (targets.length === 0) return;
-      void runBulkBots(targets, action, undefined, label).then(async (outcome) => {
-        if (refresh) await bestEffort("refresh bots after bulk action", refreshBots());
-        if (outcome.failed.length > 0) {
-          const names = outcome.failed.map((item) => item.bot.name).join(", ");
-          toast.error(`${label} failed for ${names}.`);
-        }
-      });
+      void import("../sidebar/bulk-bot-actions")
+        .then(({ runBulkBots }) => runBulkBots(targets, action, undefined, label))
+        .then(async (outcome) => {
+          if (refresh) await bestEffort("refresh bots after bulk action", refreshBots());
+          if (outcome.failed.length > 0) {
+            const names = outcome.failed.map((item) => item.bot.name).join(", ");
+            toast.error(`${label} failed for ${names}.`);
+          }
+        });
     };
     return (
       <BulkBotContextMenu
@@ -566,8 +566,9 @@ export function ChatContextMenu({
         const toastId = toast.loading(t`Exporting chat…`);
         client.threads
           .exportMarkdown(bot ? { botId: bot.id } : { groupId: group!.id })
-          .then(({ fileName, markdown }) => {
+          .then(async ({ fileName, markdown }) => {
             toast.dismiss(toastId);
+            const { downloadArtifactBytes } = await import("../../../lib/pages/artifact-open");
             downloadArtifactBytes(
               fileName,
               "text/markdown;charset=utf-8",

@@ -20,11 +20,11 @@ import { Notice } from "../Notice";
 import { SettingsPageHeader } from "../settings/SettingsPageHeader";
 import type { VaultAuth } from "./kinds";
 import { useVaultKindLabels, VaultTile } from "./kinds";
+import { REVEAL_MS } from "./reveal-timeout";
 import { useVaultBots } from "./VaultItemAccess";
 import { VaultItemActivity, VaultItemUses } from "./VaultItemActivity";
 
-/** How long a shown value stays on screen. */
-export const REVEAL_MS = 30_000;
+export { REVEAL_MS };
 
 const MASK = "••••••••";
 

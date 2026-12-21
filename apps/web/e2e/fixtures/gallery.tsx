@@ -949,20 +949,20 @@ function Gallery() {
   );
 
   return (
-    <div className="flex h-dvh bg-background text-foreground">
-      <nav className="flex w-48 shrink-0 flex-col gap-0.5 border-r border-border p-2">
+    <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground md:flex-row">
+      <nav className="flex shrink-0 flex-row items-center gap-1 overflow-x-auto border-b border-border p-2 md:w-48 md:flex-col md:items-stretch md:gap-0.5 md:overflow-x-visible md:overflow-y-auto md:border-r md:border-b-0">
         {SCENARIOS.map((item) => (
           <Button
             key={item.id}
             variant={item.id === view.scenario ? "secondary" : "ghost"}
-            className="justify-start"
+            className="shrink-0 md:justify-start"
             aria-current={item.id === view.scenario ? "page" : undefined}
             onClick={() => update({ scenario: item.id })}
           >
             {item.label}
           </Button>
         ))}
-        <div className="mt-auto flex flex-col gap-0.5">
+        <div className="ms-auto flex shrink-0 flex-row gap-1 ps-2 md:ms-0 md:mt-auto md:flex-col md:gap-0.5 md:ps-0">
           {toggle("Dark", view.theme === "dark", () =>
             update({ theme: view.theme === "dark" ? "light" : "dark" }),
           )}
@@ -972,16 +972,16 @@ function Gallery() {
           {toggle("Tool activity", view.tools, () => update({ tools: !view.tools }))}
         </div>
       </nav>
-      <div data-testid="gallery-frame" className="flex min-w-0 flex-1 justify-center">
+      <div data-testid="gallery-frame" className="flex min-h-0 min-w-0 flex-1 justify-center">
         {view.width === "phone" ? (
           <iframe
             key={viewQuery(view)}
             title="Phone preview"
             src={`?${viewQuery(view)}&embed`}
-            className="box-content h-full w-[390px] border-x border-border"
+            className="box-content h-full w-[390px] max-w-full border-x border-border"
           />
         ) : (
-          <div className="min-w-0 flex-1">
+          <div className="min-h-0 min-w-0 flex-1">
             <ScenarioTranscript view={view} />
           </div>
         )}

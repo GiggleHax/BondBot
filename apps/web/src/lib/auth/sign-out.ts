@@ -2,10 +2,10 @@ import { t } from "@lingui/core/macro";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useEffect, useRef, useState } from "react";
 import {
-  endCallBeforeSignOut,
+  endCallBeforeSignOutLazy as endCallBeforeSignOut,
   forgetSignedInUser,
   sessionChangedUnderPage,
-} from "../calls/call-session";
+} from "../calls/call-runtime-store";
 import { clearComposerDrafts } from "../composer/composer-draft";
 import { desktopBridge } from "../platform/desktop";
 import { clearSpaceSelection } from "../query/rpc";

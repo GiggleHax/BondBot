@@ -4,7 +4,7 @@ import { isNoveltyVoice } from "@rakazo/core/voice-assignment";
 import { useEffect, useState } from "react";
 import { useEventListener } from "../use-event-listener";
 import { callAutoLanguage } from "./call-language-preference";
-import { callInputAvailable, recognitionLanguage } from "./dictation";
+import { callInputAvailable, recognitionLanguage } from "./speech-availability";
 import { speechRate } from "./speech-rate-preference";
 
 export function localVoice(voices: SpeechSynthesisVoice[], language: string) {

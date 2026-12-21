@@ -19,11 +19,9 @@ import { Navigate, Outlet, Route, Routes, useLocation, useSearchParams } from "r
 import { LoadingState } from "./components/ai/primitives";
 import { SubscriptionGate } from "./components/billing/SubscriptionGate";
 import { AiDataConsentPrompt } from "./components/call/AiDataConsentPrompt";
-import { CallLayout } from "./components/call/CallLayout";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { MarkdownLinkPrompt } from "./components/messages/markdown-link-prompt";
 import { PageLoading } from "./components/PageLoading";
-import { playServerSwitchFx } from "./components/ServerSwitchFx";
 import { SignedOutRedirect } from "./components/SignedOutRedirect";
 import { isAddingAccount } from "./lib/auth/account-switching";
 import { authClient } from "./lib/auth/auth";
@@ -49,7 +47,7 @@ import { syncLogOutFailure } from "./lib/auth/sign-out";
 import { releaseSsoAutoStart } from "./lib/auth/sso-auto-start";
 import { completeSsoCallback, SSO_CALLBACK_PATH } from "./lib/auth/sso-flow";
 import { syncWebLogoAvatarIdentity } from "./lib/bots/logo-avatar-activity";
-import { syncCallIdentity } from "./lib/calls/call-session";
+import { syncCallIdentity } from "./lib/calls/call-runtime-store";
 import { analyticsSurface, desktopBridge } from "./lib/platform/desktop";
 import { identifyMonitoringUser } from "./lib/platform/monitoring";
 import { markAfterPaint, markOnce } from "./lib/platform/performance";
@@ -58,10 +56,25 @@ import { remoteImagesPreference } from "./lib/preferences/remote-images-preferen
 import { QueryUserProvider, setQueryUser } from "./lib/query/query";
 import { rpc } from "./lib/query/rpc";
 import { useWorkspaceApps } from "./lib/use-lab";
-import { IntegrationCallbackPage } from "./pages/integrations/IntegrationCallback";
 import { ShellPage } from "./pages/Shell";
 import { AppRailLayout } from "./pages/shell/app-rail";
 import { readShellOverlay, shellOverlayAnalyticsScreen } from "./pages/shell/shell-overlay-url";
+
+const LazyCallLayoutChunk = lazyComponent(() =>
+  import("./components/call/CallLayout").then((module) => module.CallLayout),
+);
+function CallLayout() {
+  return (
+    <Suspense fallback={null}>
+      <LazyCallLayoutChunk />
+    </Suspense>
+  );
+}
+const IntegrationCallbackPage = lazyComponent(() =>
+  import("./pages/integrations/IntegrationCallback").then(
+    (module) => module.IntegrationCallbackPage,
+  ),
+);
 
 const IntegrationSetupPage = lazyComponent(() =>
   import("./pages/integrations/IntegrationSetup").then((module) => module.IntegrationSetupPage),
@@ -195,7 +208,9 @@ export function App() {
   const loadRemoteImages = remoteImagesPreference.use();
   useEffect(() => {
     return desktopBridge()?.server?.onTransition?.((transition) => {
-      playServerSwitchFx(transition);
+      void import("./components/ServerSwitchFx").then((module) =>
+        module.playServerSwitchFx(transition),
+      );
     });
   }, []);
   return (
@@ -205,7 +220,9 @@ export function App() {
           {window.location.pathname === SSO_CALLBACK_PATH ? (
             <SsoCallbackPage />
           ) : window.location.pathname === "/integrations/callback" ? (
-            <IntegrationCallbackPage />
+            <Suspense fallback={<PageLoading />}>
+              <IntegrationCallbackPage />
+            </Suspense>
           ) : (
             <SessionApp />
           )}
@@ -696,7 +713,7 @@ function SessionUnavailable({ refetch }: { refetch: () => Promise<void> }) {
           <Trans>Can&apos;t reach the server.</Trans>
         </p>
         <div className="mt-4">
-          <Button variant="secondary" onClick={() => setRetry({ attempt: 0, delay: 0 })}>
+          <Button variant="secondary" size="lg" onClick={() => setRetry({ attempt: 0, delay: 0 })}>
             <Trans>Retry now</Trans>
           </Button>
         </div>

@@ -1,53 +1,21 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { BillingStatus, PlanLimits, PlanLimitWindow } from "@rakazo/contracts";
-import { modelCreditsUsd, planUsagePercent, planWindowRemainingPercent } from "@rakazo/contracts";
+import { planWindowRemainingPercent } from "@rakazo/contracts";
 import { writeSaved } from "@rakazo/core/query";
 import { formatResetWait } from "@rakazo/i18n/billing";
 import { Button, Progress } from "@rakazo/ui-web";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { SettingsGroup } from "../settings/SettingsRows";
-import { useBilling } from "./SubscriptionGate";
+import { PLAN_LIMITS_INPUT, usePlanUsage } from "./usage-hint";
 
-const PLAN_LIMITS_INPUT = { includeUnavailable: true } as const;
-
-/** Shared by the account menu and Settings > Usage; the server caches provider reads. */
-export function usePlanUsage() {
-  const queries = useSpaceQueries();
-  const { status } = useBilling();
-  const { data } = useQuery({
-    ...queries.usage.limits.queryOptions({ input: PLAN_LIMITS_INPUT }),
-    staleTime: 60_000,
-  });
-  const plans = data ?? [];
-  const planUsage = status?.planUsage;
-  // A monthly plan shows how much of it is used; dollars stay for balances without one.
-  return {
-    plans,
-    planUsage,
-    planEnding: status?.cancelAtPeriodEnd === true,
-    creditsUsd: planUsage ? null : modelCreditsUsd(status),
-    media: status?.media,
-  };
-}
+export { usePlanUsage, useUsageHint } from "./usage-hint";
 
 function useFormatUsd() {
   const { i18n } = useLingui();
   return (value: number) =>
     new Intl.NumberFormat(i18n.locale, { style: "currency", currency: "USD" }).format(value);
-}
-
-/** What the account menu shows beside Usage, or null when there is nothing to watch. */
-export function useUsageHint(): string | null {
-  const { t } = useLingui();
-  const { plans, planUsage, creditsUsd } = usePlanUsage();
-  const usd = useFormatUsd();
-  if (planUsage) return t`${Math.round(planUsage.usedPercent)}% used`;
-  const used = planUsagePercent(plans);
-  if (used !== null) return t`${Math.round(Math.max(0, 100 - used))}% left`;
-  if (creditsUsd !== null) return t`${usd(creditsUsd)} left`;
-  return null;
 }
 
 function WindowUsage({ window }: { window: PlanLimitWindow }) {

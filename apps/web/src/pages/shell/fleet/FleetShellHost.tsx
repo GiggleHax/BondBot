@@ -1,13 +1,6 @@
 import type { Bot } from "@rakazo/contracts";
 import { useQuery } from "@tanstack/react-query";
-import {
-  Suspense,
-  useCallback,
-  useEffect,
-  useReducer,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useReducer, useState, useSyncExternalStore } from "react";
 import {
   hasUnseenFailure,
   markSeen,
@@ -15,26 +8,14 @@ import {
   seenKey,
 } from "../../../lib/computers/computer-log-seen";
 import { computerUpdates } from "../../../lib/computers/computer-updates";
-import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { multiviewOpenPreference } from "../../../lib/preferences/multiview-pref";
 import { useQueryUserId, useSpaceQueries } from "../../../lib/query/query";
-import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { MultiviewTiles } from "../multiview/use-multiview-tiles";
 import type { ComputerLogRowProps } from "../sidebar/ComputerLogRow";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { FleetStatusTicker } from "./FleetStatusTicker";
 import { useFleetInbox } from "./use-fleet-inbox";
 import { useFleetOverview } from "./use-fleet-overview";
-
-const MissionControlModal = lazyComponent(() =>
-  import("./MissionControlModal").then((module) => module.MissionControlModal),
-);
-const ApprovalsInboxDrawer = lazyComponent(() =>
-  import("./ApprovalsInboxDrawer").then((module) => module.ApprovalsInboxDrawer),
-);
-const ComputerLogDrawer = lazyComponent(() =>
-  import("./ComputerLogDrawer").then((module) => module.ComputerLogDrawer),
-);
 
 /**
  * Coordinates Fleet Mission Control, Fleet Wall shortcut, and the Needs You Inbox
@@ -182,49 +163,4 @@ export function useFleetShell({
     openInMultiview,
     takeoverBot,
   };
-}
-
-export function FleetOverlays({
-  fleetShell,
-  bots,
-  rpc,
-}: {
-  fleetShell: ReturnType<typeof useFleetShell>;
-  bots: readonly Bot[];
-  rpc: ReturnType<typeof createSpaceRpc>;
-}) {
-  return (
-    <Suspense fallback={null}>
-      {fleetShell.missionOpen ? (
-        <MissionControlModal
-          open={fleetShell.missionOpen}
-          onOpenChange={fleetShell.setMissionOpen}
-          overview={fleetShell.fleet.overview}
-          loading={fleetShell.fleet.loading}
-          bots={bots}
-          rpc={rpc}
-          onRefresh={fleetShell.fleet.refresh}
-          onJumpToChat={fleetShell.jumpToChat}
-          onOpenInMultiview={fleetShell.openInMultiview}
-        />
-      ) : null}
-      {fleetShell.inboxOpen ? (
-        <ApprovalsInboxDrawer
-          open={fleetShell.inboxOpen}
-          onOpenChange={fleetShell.setInboxOpen}
-          items={fleetShell.inbox.items}
-          loading={fleetShell.inbox.loading}
-          onRefresh={fleetShell.inbox.refresh}
-          onItemsResolved={(resolvedIds) => {
-            const resolved = new Set(resolvedIds);
-            fleetShell.inbox.setItems((prev) => prev.filter((item) => !resolved.has(item.id)));
-          }}
-          onTakeoverBot={fleetShell.takeoverBot}
-        />
-      ) : null}
-      {fleetShell.logOpen ? (
-        <ComputerLogDrawer open={fleetShell.logOpen} onOpenChange={fleetShell.setLogOpen} />
-      ) : null}
-    </Suspense>
-  );
 }

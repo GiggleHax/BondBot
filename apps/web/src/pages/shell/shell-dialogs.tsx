@@ -1,5 +1,5 @@
 import { Trans } from "@lingui/react/macro";
-import type { Bot, BotAvatarSet, BotSection, Space, SpaceBot, SpaceGroup } from "@rakazo/contracts";
+import type { Bot, Me, Space } from "@rakazo/contracts";
 import {
   BOT_NAME_MAX_LENGTH,
   DEFAULT_NEW_BOT_AVATAR_SET,
@@ -17,7 +17,8 @@ import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
 import { selectSpace } from "../../lib/query/rpc";
 import { SpaceRpcProvider, useBoundSpaceId } from "../../lib/query/space-rpc";
 import type { CreateBotDialogInput } from "./bots/create-bot-dialog";
-import type { CommandPaletteAction } from "./command-palette";
+import type { SettingsSection, ShellOverlay } from "./shell-overlay-url";
+import { usePaletteActions } from "./use-palette-actions";
 
 const CreateBotDialog = lazyComponent(() =>
   import("./bots/create-bot-dialog").then((module) => module.CreateBotDialog),
@@ -40,10 +41,10 @@ import {
 } from "./create-delete-dialogs";
 import type { Panel } from "./right-panel-state";
 import type { ComputerVpnController } from "./use-computer-vpn";
+import type { ShellDialogsState } from "./use-shell-dialogs";
 
-type ChatTarget = { kind: "bot"; chat: SpaceBot } | { kind: "group"; chat: SpaceGroup };
-type NewSectionTarget = ChatTarget | { kind: "empty" };
-type SectionTarget = { section: BotSection; spaceId: string };
+export type { ShellDialogsState } from "./use-shell-dialogs";
+export { useShellDialogs } from "./use-shell-dialogs";
 
 export function KeyboardShortcuts(props: ComponentProps<typeof KeyboardShortcutsDialog>) {
   return props.open ? (
@@ -54,44 +55,6 @@ export function KeyboardShortcuts(props: ComponentProps<typeof KeyboardShortcuts
     </ErrorBoundary>
   ) : null;
 }
-
-/** Which of the shell's dialogs and menus are open, and on what. */
-export function useShellDialogs() {
-  const [deleteTarget, setDeleteTarget] = useState<SpaceBot | null>(null);
-  const [deleteGroupTarget, setDeleteGroupTarget] = useState<SpaceGroup | null>(null);
-  const [renameTarget, setRenameTarget] = useState<ChatTarget | null>(null);
-  const [clearTarget, setClearTarget] = useState<ChatTarget | null>(null);
-  const [newSectionTarget, setNewSectionTarget] = useState<NewSectionTarget | null>(null);
-  const [renameSectionTarget, setRenameSectionTarget] = useState<SectionTarget | null>(null);
-  const [deleteSectionTarget, setDeleteSectionTarget] = useState<SectionTarget | null>(null);
-  const [newSpaceOpen, setNewSpaceOpen] = useState<boolean | { spaceId: string }>(false);
-  const [createBotOpen, setCreateBotOpen] = useState(false);
-  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-  return {
-    deleteTarget,
-    setDeleteTarget,
-    deleteGroupTarget,
-    setDeleteGroupTarget,
-    renameTarget,
-    setRenameTarget,
-    clearTarget,
-    setClearTarget,
-    newSectionTarget,
-    setNewSectionTarget,
-    renameSectionTarget,
-    setRenameSectionTarget,
-    deleteSectionTarget,
-    setDeleteSectionTarget,
-    newSpaceOpen,
-    setNewSpaceOpen,
-    createBotOpen,
-    setCreateBotOpen,
-    commandPaletteOpen,
-    setCommandPaletteOpen,
-  };
-}
-
-export type ShellDialogsState = ReturnType<typeof useShellDialogs>;
 
 /** The shell's confirmation dialogs and command palette. */
 export function ShellDialogs({
@@ -112,7 +75,10 @@ export function ShellDialogs({
   clearOpenThread,
   discardChatAttachments,
   deleteRoutineDialogProps,
-  paletteActions,
+  messagingEnabled,
+  onShortcuts,
+  setOverlay,
+  openSettings,
 }: {
   dialogs: ShellDialogsState;
   rpc: ReturnType<typeof createSpaceRpc>;
@@ -130,7 +96,7 @@ export function ShellDialogs({
     onItemCreated?: (index: number) => void,
   ) => Promise<void>;
   /** Gives a new bot the account's avatar set and starts it in the shell's space. */
-  me: { botAvatarSet?: BotAvatarSet; spaceId: string } | null | undefined;
+  me: Me | null | undefined;
   spaces: readonly Space[];
   /** Offers a VPN for the new bot where the server has one. */
   vpn?: ComputerVpnController;
@@ -138,7 +104,10 @@ export function ShellDialogs({
   /** Drops a deleted chat's pending attachments with their previews. */
   discardChatAttachments: (threadKey: string) => void;
   deleteRoutineDialogProps: ComponentProps<typeof DeleteItemDialog> | null;
-  paletteActions: CommandPaletteAction[];
+  messagingEnabled: boolean;
+  onShortcuts: () => void;
+  setOverlay: (overlay: ShellOverlay) => void;
+  openSettings: (section: SettingsSection) => void;
 }) {
   const shellSpaceId = useBoundSpaceId();
   const {
@@ -173,6 +142,17 @@ export function ShellDialogs({
     ...queries.pages.list.queryOptions({ input: pageQuery ? { query: pageQuery } : {} }),
     enabled: commandPaletteOpen,
     placeholderData: keepPreviousData,
+  });
+  const paletteActions = usePaletteActions({
+    me,
+    messagingEnabled,
+    onNewBot: () => setCreateBotOpen(true),
+    onNewGroup: () => setPanel("create-group"),
+    onNewSection: () => setNewSectionTarget({ kind: "empty" }),
+    onNewSpace: () => setNewSpaceOpen(true),
+    onShortcuts,
+    setOverlay,
+    openSettings,
   });
   return (
     <>

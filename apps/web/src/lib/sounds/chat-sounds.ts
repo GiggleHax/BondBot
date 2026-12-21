@@ -55,7 +55,7 @@ const REPEAT_MS: Record<ChatSoundCue, number> = {
 
 /** Barely there: thinking and typing should be noticed only if you listen for them. */
 const TICK_PEAK = 0.022;
-type TickKind = keyof StreamedChars | "keys";
+export type TickKind = keyof StreamedChars | "keys";
 const PACES: Record<keyof StreamedChars, TickPace> = {
   thinking: THINKING_PACE,
   typing: TYPING_PACE,
@@ -80,7 +80,7 @@ type Take = { buffer: AudioBuffer; speed: number };
 type TickBank = { ticks: Take[]; tocks: Take[] };
 type TickStream = { state: TickState; tock: boolean };
 
-class ChatSounds {
+export class ChatSounds {
   private enabled = false;
   private ctx: AudioContext | null = null;
   private output: AudioNode | null = null;

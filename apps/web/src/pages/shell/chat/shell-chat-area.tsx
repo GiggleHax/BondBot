@@ -3,9 +3,10 @@ import { Button, toast } from "@rakazo/ui-web";
 import { Plus } from "lucide-react";
 import type { ComponentProps, PointerEvent } from "react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { CallReturnBar } from "../../../components/call/CallCard";
+import { LazyCallReturnBar } from "../../../components/call/LazyCallCard";
 import { toolActivityPreference } from "../../../lib/chat/tool-activity-preference";
 import { composerEnterToSendPreference } from "../../../lib/composer/composer-enter-to-send-pref";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import type { useChatPreferences } from "../../../lib/preferences/chat-preferences";
 import { multiviewOpenPreference } from "../../../lib/preferences/multiview-pref";
@@ -18,7 +19,6 @@ import type { useComposerActions } from "../composer/use-composer-actions";
 import type { useComposerModelShortcuts } from "../composer/use-composer-model-shortcuts";
 import type { useComputerState } from "../computers/use-computer";
 import type { useComputerControls } from "../computers/use-computer-controls";
-import { DockedScreen } from "../DockedScreen";
 import type { MultiviewWorkspace as MultiviewWorkspaceType } from "../multiview/MultiviewWorkspace";
 import type { MultiviewTiles } from "../multiview/use-multiview-tiles";
 import type { useShellDialogs } from "../shell-dialogs";
@@ -43,6 +43,9 @@ const MultiviewWorkspace = lazy(() =>
   import("../multiview/MultiviewWorkspace").then((module) => ({
     default: module.MultiviewWorkspace,
   })),
+);
+const DockedScreen = lazyComponent(() =>
+  import("../DockedScreen").then((module) => module.DockedScreen),
 );
 
 type Roster = ReturnType<typeof useSpaceRoster>;
@@ -293,7 +296,7 @@ export function ShellChatArea({
     <>
       {multiviewOpen ? (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <CallReturnBar />
+          <LazyCallReturnBar />
           <Suspense fallback={null}>
             <MultiviewWorkspace
               spaceId={bootstrapMe?.spaceId ?? shellSpaceId ?? "default"}
@@ -380,27 +383,29 @@ export function ShellChatArea({
                 onToggleMultiview={multiviewEnabled ? toggleMultiview : undefined}
               />
               {effectiveScreenDockActive && active && !computerOpen ? (
-                <DockedScreen
-                  bot={active}
-                  computer={computerState.computer}
-                  working={view.transcriptProps.running}
-                  embeddedScreenUrl={computerControls.embeddedScreenUrl}
-                  screenBotId={computerState.screenBotId ?? null}
-                  screenFrameKey={computerState.screenFrameKey}
-                  heldScreen={computerState.heldScreen}
-                  screenFrameRef={computerState.setScreenFrame}
-                  onScreenFrameLoad={computerControls.screenProps.onScreenFrameLoad}
-                  computerScreenError={computerControls.computerScreenError}
-                  computerBooting={computerControls.computerBooting}
-                  booting={computerState.booting}
-                  onWake={() => void computerControls.wakeComputer()}
-                  onRefresh={computerControls.refreshDockedComputer}
-                  hasControl={computerControls.hasControl}
-                  onTakeControl={computerControls.takeDockedControl}
-                  onRelease={(reason) => computerControls.releaseComputer(reason)}
-                  onOpenFullWindow={() => void openComputer(active.id)}
-                  onClose={() => screenDockPreference.set(false)}
-                />
+                <Suspense fallback={null}>
+                  <DockedScreen
+                    bot={active}
+                    computer={computerState.computer}
+                    working={view.transcriptProps.running}
+                    embeddedScreenUrl={computerControls.embeddedScreenUrl}
+                    screenBotId={computerState.screenBotId ?? null}
+                    screenFrameKey={computerState.screenFrameKey}
+                    heldScreen={computerState.heldScreen}
+                    screenFrameRef={computerState.setScreenFrame}
+                    onScreenFrameLoad={computerControls.screenProps.onScreenFrameLoad}
+                    computerScreenError={computerControls.computerScreenError}
+                    computerBooting={computerControls.computerBooting}
+                    booting={computerState.booting}
+                    onWake={() => void computerControls.wakeComputer()}
+                    onRefresh={computerControls.refreshDockedComputer}
+                    hasControl={computerControls.hasControl}
+                    onTakeControl={computerControls.takeDockedControl}
+                    onRelease={(reason) => computerControls.releaseComputer(reason)}
+                    onOpenFullWindow={() => void openComputer(active.id)}
+                    onClose={() => screenDockPreference.set(false)}
+                  />
+                </Suspense>
               ) : null}
             </>
           }

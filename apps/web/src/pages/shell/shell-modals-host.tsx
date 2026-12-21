@@ -1,4 +1,4 @@
-import type { Bot } from "@rakazo/contracts";
+import type { Bot, Me } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { ComponentProps } from "react";
 import { Suspense } from "react";
@@ -6,7 +6,6 @@ import { BondBotUpdatedPrompt } from "../../components/bondbot-update/BondBotUpd
 import { LazyIncomingCall } from "../../components/call/LazyIncomingCall";
 import { useComputerUpdateWatch } from "../../components/computers/use-computer-update-watch";
 import { PageViewHost } from "../../components/pages/PageViewHost";
-import { GlobalVpnSwitchPrompts } from "../../components/vpn/VpnSwitchPromptBanner";
 import { shrinkScreen } from "../../lib/motion/screen-motion";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
@@ -16,27 +15,49 @@ import type { CreateBotDialogInput } from "./bots/create-bot-dialog";
 import type { useThreadState } from "./chat/use-thread-state";
 import type { useComposerActions } from "./composer/use-composer-actions";
 import type { PendingVpnChoice } from "./computer-vpn-control";
-import { TeamComputerVpnChoice } from "./computers/team-computer-vpn-choice";
 import type { useComputerControls, useComputerState } from "./computers/use-computer";
 import type { useFleetShell } from "./fleet/FleetShellHost";
-import { FleetOverlays } from "./fleet/FleetShellHost";
-import { HostComputerPrompt } from "./host-computer-prompt";
 import type { Panel } from "./right-panel-state";
-import type { useShellDialogs } from "./shell-dialogs";
-import { ShellDialogs } from "./shell-dialogs";
+import type { ShellDialogs as ShellDialogsType } from "./shell-dialogs";
+import type { SettingsSection } from "./shell-overlay-url";
 import type {
   AppOverlays as AppOverlaysType,
   SettingsOverlays as SettingsOverlaysType,
 } from "./shell-overlays";
-import { AppOverlays, SettingsOverlays } from "./shell-overlays";
 import { isApplePlatform } from "./shell-shortcuts";
 import type { BulkDialogState } from "./sidebar/bulk-bot-dialogs";
 import type { BulkBotSelection } from "./sidebar/use-bulk-bot-selection";
 import type { useSpaceRoster } from "./sidebar/use-space-roster";
-import { TimezonePrompt, withSavedTimezone } from "./timezone-prompt";
 import type { useBotCall } from "./use-bot-call";
 import type { ComputerVpnController } from "./use-computer-vpn";
+import type { useShellDialogs } from "./use-shell-dialogs";
 
+function withSavedTimezone(prev: Me | null | undefined, me: Me, adopted?: boolean) {
+  if (!prev) return me;
+  return adopted && prev.timezone != null ? prev : { ...prev, timezone: me.timezone };
+}
+
+const TimezonePrompt = lazyComponent(() =>
+  import("./timezone-prompt").then((m) => m.TimezonePrompt),
+);
+
+const HostComputerPrompt = lazyComponent(() =>
+  import("./host-computer-prompt").then((m) => m.HostComputerPrompt),
+);
+const GlobalVpnSwitchPrompts = lazyComponent(() =>
+  import("../../components/vpn/VpnSwitchPromptBanner").then((m) => m.GlobalVpnSwitchPrompts),
+);
+const TeamComputerVpnChoice = lazyComponent(() =>
+  import("./computers/team-computer-vpn-choice").then((m) => m.TeamComputerVpnChoice),
+);
+const ShellDialogs = lazyComponent(() => import("./shell-dialogs").then((m) => m.ShellDialogs));
+const AppOverlays = lazyComponent(() => import("./shell-overlays").then((m) => m.AppOverlays));
+const SettingsOverlays = lazyComponent(() =>
+  import("./shell-overlays").then((m) => m.SettingsOverlays),
+);
+const FleetOverlays = lazyComponent(() =>
+  import("./fleet/FleetOverlays").then((m) => m.FleetOverlays),
+);
 const ExpandComputerStorageDialog = lazyComponent(() =>
   import("./computers/computer-storage-visuals").then((m) => m.ExpandComputerStorageDialog),
 );
@@ -78,7 +99,7 @@ export function ShellModalsHost({
   teamVpnChoice,
   onCloseTeamVpnChoice,
   deleteRoutineDialogProps,
-  paletteActions,
+  openSettings,
   overlay,
   setOverlay,
   messagingSurfaceEnabled,
@@ -139,8 +160,8 @@ export function ShellModalsHost({
   vpn: ComputerVpnController;
   teamVpnChoice: PendingVpnChoice | null;
   onCloseTeamVpnChoice: () => void;
-  deleteRoutineDialogProps: ComponentProps<typeof ShellDialogs>["deleteRoutineDialogProps"];
-  paletteActions: ComponentProps<typeof ShellDialogs>["paletteActions"];
+  deleteRoutineDialogProps: ComponentProps<typeof ShellDialogsType>["deleteRoutineDialogProps"];
+  openSettings: (section: SettingsSection) => void;
   overlay: ComponentProps<typeof AppOverlaysType>["overlay"];
   setOverlay: ComponentProps<typeof AppOverlaysType>["setOverlay"];
   messagingSurfaceEnabled: boolean;
@@ -186,22 +207,59 @@ export function ShellModalsHost({
     if (active) void refreshThread(active.id);
   });
 
+  const hasGlobalVpnSwitchPrompts = Boolean(
+    vpn.overview?.supported && (vpn.overview.pendingPrompts?.length ?? 0) > 0,
+  );
+  const anyShellDialogOpen = Boolean(
+    dialogs.deleteTarget ||
+      dialogs.deleteGroupTarget ||
+      dialogs.renameTarget ||
+      dialogs.newSectionTarget ||
+      dialogs.renameSectionTarget ||
+      dialogs.deleteSectionTarget ||
+      dialogs.commandPaletteOpen ||
+      dialogs.createBotOpen ||
+      dialogs.newSpaceOpen ||
+      dialogs.clearTarget ||
+      deleteRoutineDialogProps,
+  );
+  const hasAppOverlay =
+    overlay !== null &&
+    (overlay.kind === "integrations" ||
+      overlay.kind === "skills" ||
+      overlay.kind === "templates" ||
+      overlay.kind === "import" ||
+      overlay.kind === "mcp");
+  const hasSettingsOverlay =
+    (overlay?.kind === "settings" && showSettings) || Boolean(peerConversation);
+  const hasFleetOverlay = fleetShell.missionOpen || fleetShell.inboxOpen || fleetShell.logOpen;
+
   return (
     <>
       <BondBotUpdatedPrompt />
-      {bootstrapMe !== undefined ? (
-        <HostComputerPrompt initialMe={bootstrapMe ?? undefined} onMeUpdated={setBootstrapMe} />
+      {desktopBridge() && bootstrapMe !== undefined ? (
+        <Suspense fallback={null}>
+          <HostComputerPrompt initialMe={bootstrapMe ?? undefined} onMeUpdated={setBootstrapMe} />
+        </Suspense>
       ) : null}
       {userId && bootstrapMe ? (
-        <TimezonePrompt
-          key={userId}
-          userId={userId}
-          timezone={bootstrapMe.timezone}
-          onSaved={(me, adopted) => setBootstrapMe((prev) => withSavedTimezone(prev, me, adopted))}
-        />
+        <Suspense fallback={null}>
+          <TimezonePrompt
+            key={userId}
+            userId={userId}
+            timezone={bootstrapMe.timezone}
+            onSaved={(me, adopted) =>
+              setBootstrapMe((prev) => withSavedTimezone(prev, me, adopted))
+            }
+          />
+        </Suspense>
       ) : null}
       <PageViewHost />
-      <GlobalVpnSwitchPrompts vpn={vpn} botNames={botNames} activeBotId={active?.id} />
+      {hasGlobalVpnSwitchPrompts ? (
+        <Suspense fallback={null}>
+          <GlobalVpnSwitchPrompts vpn={vpn} botNames={botNames} activeBotId={active?.id} />
+        </Suspense>
+      ) : null}
       {!pointAskActive && bootstrapMe?.phoneCallsEnabled && bots.some((bot) => bot.incomingCall) ? (
         <LazyIncomingCall
           bots={bots}
@@ -211,78 +269,97 @@ export function ShellModalsHost({
           onAnswered={(botId) => navigate(`/app/${botId}`)}
         />
       ) : null}
-      <TeamComputerVpnChoice vpn={vpn} choice={teamVpnChoice} onClose={onCloseTeamVpnChoice} />
-      <Suspense fallback={null}>
-        <ShellDialogs
-          dialogs={dialogs}
-          rpc={rpc}
-          bots={bots}
-          activeId={active?.id}
-          activeGroupId={activeGroupId}
-          alive={alive}
-          navigate={navigate}
-          setPanel={setPanel}
-          refreshBots={refreshBots}
-          closeMobileSidebar={closeMobileSidebar}
-          createBot={createBot}
-          me={bootstrapMe}
-          spaces={spaces}
-          vpn={vpn.overview?.supported ? vpn : undefined}
-          discardChatAttachments={discardThreadAttachments}
-          clearOpenThread={thread.clearOpenThread}
-          deleteRoutineDialogProps={deleteRoutineDialogProps}
-          paletteActions={paletteActions}
-        />
-        <AppOverlays
-          overlay={overlay}
-          setOverlay={setOverlay}
-          activeBotId={activeBotId}
-          activeBot={active}
-          activeGroupId={inGroup ? activeGroupId : undefined}
-          activeThreadId={activeThreadId}
-          stdioEnabled={bootstrapMe?.mcpStdioEnabled === true}
-          messagingEnabled={messagingSurfaceEnabled}
-          onOpenBot={(bot) => {
-            openCreatedBot(bot);
-            void bestEffort("refresh bots after opening one", refreshBots());
-          }}
-        />
-      </Suspense>
+      {teamVpnChoice !== null ? (
+        <Suspense fallback={null}>
+          <TeamComputerVpnChoice vpn={vpn} choice={teamVpnChoice} onClose={onCloseTeamVpnChoice} />
+        </Suspense>
+      ) : null}
+      {anyShellDialogOpen || hasAppOverlay ? (
+        <Suspense fallback={null}>
+          {anyShellDialogOpen ? (
+            <ShellDialogs
+              dialogs={dialogs}
+              rpc={rpc}
+              bots={bots}
+              activeId={active?.id}
+              activeGroupId={activeGroupId}
+              alive={alive}
+              navigate={navigate}
+              setPanel={setPanel}
+              refreshBots={refreshBots}
+              closeMobileSidebar={closeMobileSidebar}
+              createBot={createBot}
+              me={bootstrapMe}
+              spaces={spaces}
+              vpn={vpn.overview?.supported ? vpn : undefined}
+              discardChatAttachments={discardThreadAttachments}
+              clearOpenThread={thread.clearOpenThread}
+              deleteRoutineDialogProps={deleteRoutineDialogProps}
+              messagingEnabled={messagingSurfaceEnabled}
+              onShortcuts={() => setShortcutsOpen(true)}
+              setOverlay={setOverlay}
+              openSettings={openSettings}
+            />
+          ) : null}
+          {hasAppOverlay ? (
+            <AppOverlays
+              overlay={overlay}
+              setOverlay={setOverlay}
+              activeBotId={activeBotId}
+              activeBot={active}
+              activeGroupId={inGroup ? activeGroupId : undefined}
+              activeThreadId={activeThreadId}
+              stdioEnabled={bootstrapMe?.mcpStdioEnabled === true}
+              messagingEnabled={messagingSurfaceEnabled}
+              onOpenBot={(bot) => {
+                openCreatedBot(bot);
+                void bestEffort("refresh bots after opening one", refreshBots());
+              }}
+            />
+          ) : null}
+        </Suspense>
+      ) : null}
 
-      <Suspense fallback={null}>
-        <SettingsOverlays
-          rpc={rpc}
-          queries={queries}
-          overlay={overlay}
-          setOverlay={setOverlay}
-          settingsSpace={settingsSpace}
-          showSettings={showSettings}
-          spaces={spaces}
-          renameSpace={renameSpace}
-          removeSpace={removeSpace}
-          leftSpace={leftSpace}
-          refreshSpaces={() => refreshBots()}
-          alive={alive}
-          user={user}
-          refetchSession={refetchSession}
-          bootstrapMe={bootstrapMe}
-          setBootstrapMe={setBootstrapMe}
-          messagingEnabled={messagingSurfaceEnabled}
-          peerConversation={peerConversation}
-          setPeerConversation={setPeerConversation}
-          active={active}
-          peerBot={peerBot}
-          openNewSpace={(spaceId) => dialogs.setNewSpaceOpen({ spaceId })}
-          vpn={vpn}
-          botNames={botNames}
-          onOpenBot={(bot) => {
-            openCreatedBot(bot);
-            void bestEffort("refresh bots after opening one", refreshBots());
-          }}
-        />
-      </Suspense>
+      {hasSettingsOverlay ? (
+        <Suspense fallback={null}>
+          <SettingsOverlays
+            rpc={rpc}
+            queries={queries}
+            overlay={overlay}
+            setOverlay={setOverlay}
+            settingsSpace={settingsSpace}
+            showSettings={showSettings}
+            spaces={spaces}
+            renameSpace={renameSpace}
+            removeSpace={removeSpace}
+            leftSpace={leftSpace}
+            refreshSpaces={() => refreshBots()}
+            alive={alive}
+            user={user}
+            refetchSession={refetchSession}
+            bootstrapMe={bootstrapMe}
+            setBootstrapMe={setBootstrapMe}
+            messagingEnabled={messagingSurfaceEnabled}
+            peerConversation={peerConversation}
+            setPeerConversation={setPeerConversation}
+            active={active}
+            peerBot={peerBot}
+            openNewSpace={(spaceId) => dialogs.setNewSpaceOpen({ spaceId })}
+            vpn={vpn}
+            botNames={botNames}
+            onOpenBot={(bot) => {
+              openCreatedBot(bot);
+              void bestEffort("refresh bots after opening one", refreshBots());
+            }}
+          />
+        </Suspense>
+      ) : null}
 
-      <FleetOverlays fleetShell={fleetShell} bots={bots} rpc={rpc} />
+      {hasFleetOverlay ? (
+        <Suspense fallback={null}>
+          <FleetOverlays fleetShell={fleetShell} bots={bots} rpc={rpc} />
+        </Suspense>
+      ) : null}
 
       <Suspense fallback={null}>
         {bulkDialog ? (

@@ -551,6 +551,67 @@ function sanitizePlot(plotted: Element): void {
   }
 }
 
+function estimateTickLabelWidth(label: string, fontSize: number): number {
+  let width = 0;
+  for (const ch of label) {
+    if (".,:;!|' ".includes(ch)) width += fontSize * 0.35;
+    else if ((ch >= "0" && ch <= "9") || ch === "-" || ch === "+" || ch === "%") {
+      width += fontSize * 0.65;
+    } else if ("MWmw@#".includes(ch) || (ch.codePointAt(0) ?? 0) > 127) {
+      width += fontSize * 0.95;
+    } else {
+      width += fontSize * 0.68;
+    }
+  }
+  return width;
+}
+
+function parseTranslateX(transform: string | null): number {
+  const match = /translate\(\s*([+-]?\d*\.?\d+)/.exec(transform ?? "");
+  return match ? Number(match[1]) : 0;
+}
+
+/**
+ * Observable Plot defaults `marginLeft` to 40px assuming 10px ticks; at `chartStyle.tickSize`
+ * (12px) long formatted tick labels such as `"1.000000"` or wide categories clip past x = 0.
+ * Returns a wider `marginLeft` when a left-aligned Y-axis tick label would overflow, or undefined
+ * when the current margin already fits.
+ */
+function requiredLeftMargin(svg: Element, plotWidth: number, fontSize: number): number | undefined {
+  let maxOverflow = 0;
+  let maxMargin = 0;
+  let currentMargin = 0;
+  for (const group of svg.querySelectorAll('g[aria-label="y-axis tick label"]')) {
+    if (group.getAttribute("text-anchor") !== "end") continue;
+    const groupDx = parseTranslateX(group.getAttribute("transform"));
+    for (const text of group.querySelectorAll("text")) {
+      const tspans = text.querySelectorAll("tspan");
+      const estimatedWidth =
+        tspans.length > 0
+          ? Math.max(
+              0,
+              ...Array.from(tspans, (span) =>
+                estimateTickLabelWidth(span.textContent ?? "", fontSize),
+              ),
+            )
+          : estimateTickLabelWidth(text.textContent ?? "", fontSize);
+      if (estimatedWidth <= 0) continue;
+      const tickX = parseTranslateX(text.getAttribute("transform"));
+      const leftEdge = tickX + groupDx - estimatedWidth;
+      // Leave 4px breathing room from the SVG's left edge (x = 0).
+      const overflow = 4 - leftEdge;
+      if (overflow > maxOverflow) {
+        maxOverflow = overflow;
+        maxMargin = Math.ceil(tickX + overflow);
+        currentMargin = tickX;
+      }
+    }
+  }
+  if (maxOverflow <= 0) return undefined;
+  const clamped = Math.min(maxMargin, Math.floor(plotWidth * 0.45));
+  return clamped > currentMargin ? clamped : undefined;
+}
+
 export type PlotParts = {
   /** The rendered element (an <svg>, or a <figure> wrapping one). */
   plotted: Element;
@@ -607,18 +668,29 @@ export function buildPlotParts(
       sanitizedPlotOptions[scale] = scaleOptions;
     }
   }
-  const plotted = Plot.plot({
+  const builtMarks = marks.map((mark) => buildMark(mark, sharedData, normalizeData));
+  const basePlotConfig: Plot.PlotOptions = {
     color: sanitizedPlotOptions.color ? undefined : defaultColors(marks, sharedData),
     style: { fontSize: `${chartStyle.tickSize}px`, fontFamily: "system-ui, sans-serif" },
     ...(sanitizedPlotOptions as Plot.PlotOptions),
     document,
     ...(overrides.width ? { width: overrides.width } : {}),
     ...(overrides.height ? { height: overrides.height } : {}),
-    marks: marks.map((mark) => buildMark(mark, sharedData, normalizeData)),
-  });
-  sanitizePlot(plotted);
-  const svg = plotted.tagName === "svg" ? plotted : plotted.querySelector("svg");
+    marks: builtMarks,
+  };
+  let plotted = Plot.plot(basePlotConfig);
+  let svg = plotted.tagName === "svg" ? plotted : plotted.querySelector("svg");
   if (!svg) throw new Error("Plot did not produce an SVG element");
+  const initialWidth = Number(svg.getAttribute("width") ?? overrides.width ?? spec.width ?? 640);
+  if (sanitizedPlotOptions.marginLeft === undefined && sanitizedPlotOptions.margin === undefined) {
+    const expandedLeft = requiredLeftMargin(svg, initialWidth, chartStyle.tickSize);
+    if (expandedLeft !== undefined) {
+      plotted = Plot.plot({ ...basePlotConfig, marginLeft: expandedLeft });
+      svg = plotted.tagName === "svg" ? plotted : plotted.querySelector("svg");
+      if (!svg) throw new Error("Plot did not produce an SVG element");
+    }
+  }
+  sanitizePlot(plotted);
   const width = Number(svg.getAttribute("width") ?? overrides.width ?? spec.width ?? 640);
   const height = Number(svg.getAttribute("height") ?? overrides.height ?? spec.height ?? 400);
   const colorScale = (

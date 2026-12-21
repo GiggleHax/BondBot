@@ -29,8 +29,8 @@ import {
 import { modelRetryLabel } from "@rakazo/i18n/run-error";
 import { workingFallback } from "@rakazo/i18n/working-label";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
-import { Button, Checkbox, Spinner } from "@rakazo/ui-web";
-import { ArrowDown, Reply, Trash2, X } from "lucide-react";
+import { Button, Spinner } from "@rakazo/ui-web";
+import { ArrowDown, Check, Reply, Trash2, X } from "lucide-react";
 import type { CSSProperties, RefObject } from "react";
 import {
   Fragment,
@@ -489,6 +489,20 @@ export const Transcript = memo(function Transcript({
   const shownItems = useMemo(
     () => (hiddenWindowCount > 0 ? exchangeItems.slice(-effectiveRowLimit) : exchangeItems),
     [exchangeItems, hiddenWindowCount, effectiveRowLimit],
+  );
+  const visibleSelectableIds = useMemo(
+    () =>
+      selectMode
+        ? shownItems
+            .filter(
+              (row): row is Extract<typeof row, { kind: "message" }> =>
+                row.kind === "message" &&
+                !isPeerReceiptBlocks(row.message.blocks) &&
+                !row.message.id.startsWith("progress:"),
+            )
+            .map((row) => row.message.id)
+        : [],
+    [selectMode, shownItems],
   );
   const continuedSenderIds = useMemo(
     () => continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId),
@@ -1056,16 +1070,6 @@ export const Transcript = memo(function Transcript({
             const peerReceipt = isPeerReceiptBlocks(message.blocks);
             const selectable = selectMode && !peerReceipt && !message.id.startsWith("progress:");
             const isSelected = Boolean(selectable && selectedMessageIds?.has(message.id));
-            const visibleSelectableIds = selectMode
-              ? shownItems
-                  .filter(
-                    (row): row is Extract<typeof row, { kind: "message" }> =>
-                      row.kind === "message" &&
-                      !isPeerReceiptBlocks(row.message.blocks) &&
-                      !row.message.id.startsWith("progress:"),
-                  )
-                  .map((row) => row.message.id)
-              : [];
             const promptCard = message.blocks.some(
               (block) =>
                 block.kind === "ask" ||
@@ -1117,16 +1121,28 @@ export const Transcript = memo(function Transcript({
                     }
                   >
                     {selectable && onToggleSelectMessage ? (
+                      // biome-ignore lint/a11y/useSemanticElements: custom styled checkbox button preserves Shift-click range selection without nesting interactive controls
                       <button
                         type="button"
+                        role="checkbox"
+                        aria-checked={isSelected}
                         aria-label="Select message"
-                        className="mt-2 shrink-0"
+                        className={`relative mt-2 flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors outline-none after:absolute after:-inset-2.5 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 ${
+                          isSelected
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-input bg-transparent dark:bg-input/30"
+                        }`}
                         onClick={(event) => {
                           event.stopPropagation();
                           onToggleSelectMessage(message.id, event.shiftKey, visibleSelectableIds);
                         }}
                       >
-                        <Checkbox checked={isSelected} aria-hidden="true" tabIndex={-1} />
+                        <span
+                          aria-hidden="true"
+                          className="grid place-content-center text-current [&>svg]:size-3.5"
+                        >
+                          {isSelected ? <Check /> : null}
+                        </span>
                       </button>
                     ) : null}
                     <div

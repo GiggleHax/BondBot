@@ -10,8 +10,8 @@ import {
   DropdownMenuTrigger,
   toast,
 } from "@rakazo/ui-web";
-import { Check, Loader2, MoreHorizontal, Plus, Server } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, Loader2, MoreHorizontal, Server } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { desktopBridge } from "../../../lib/platform/desktop";
 
@@ -302,5 +302,166 @@ export function DesktopServerAccountItems({
       </Button>
       <div className="my-1 border-t border-border" />
     </>
+  );
+}
+
+type DesktopServersSnapshot = {
+  servers: DesktopServerSummary[];
+  switchingUrl: string | null;
+};
+
+let sharedState: DesktopServersSnapshot = { servers: [], switchingUrl: null };
+const sharedListeners = new Set<() => void>();
+let sharedSubscribers = 0;
+let sharedRefreshId = 0;
+let sharedUnsubListChanged: (() => void) | undefined;
+
+function emitSharedState(next: DesktopServersSnapshot) {
+  sharedState = next;
+  for (const listener of sharedListeners) listener();
+}
+
+function refreshSharedServers() {
+  const serverApi = desktopBridge()?.server;
+  if (!serverApi?.list) return;
+  const req = ++sharedRefreshId;
+  void serverApi
+    .list()
+    .then((list) => {
+      if (req === sharedRefreshId && sharedSubscribers > 0) {
+        emitSharedState({ ...sharedState, servers: list });
+      }
+    })
+    .catch((error: unknown) => {
+      if (req === sharedRefreshId && sharedSubscribers > 0) {
+        toast.error(error instanceof Error ? error.message : "Could not read servers.");
+      }
+    });
+}
+
+function subscribeSharedServers(listener: () => void) {
+  sharedListeners.add(listener);
+  const first = sharedSubscribers === 0;
+  sharedSubscribers += 1;
+  if (first) {
+    const serverApi = desktopBridge()?.server;
+    if (serverApi?.list) {
+      refreshSharedServers();
+      sharedUnsubListChanged = serverApi.onListChanged?.(() => {
+        refreshSharedServers();
+      });
+    }
+  }
+  return () => {
+    sharedListeners.delete(listener);
+    sharedSubscribers -= 1;
+    if (sharedSubscribers === 0) {
+      sharedRefreshId += 1;
+      sharedUnsubListChanged?.();
+      sharedUnsubListChanged = undefined;
+      sharedState = { servers: [], switchingUrl: null };
+    }
+  };
+}
+
+function getSharedServersSnapshot() {
+  return sharedState;
+}
+
+function useSharedDesktopServers() {
+  const { t } = useLingui();
+  const { servers, switchingUrl } = useSyncExternalStore(
+    subscribeSharedServers,
+    getSharedServersSnapshot,
+    getSharedServersSnapshot,
+  );
+
+  const switchToServer = useCallback((serverUrl: string) => {
+    const serverApi = desktopBridge()?.server;
+    if (!serverApi?.switchTo || sharedState.switchingUrl !== null) return;
+    const current = sharedState.servers.find((entry) => entry.active);
+    if (current?.serverUrl === serverUrl) return;
+    emitSharedState({ ...sharedState, switchingUrl: serverUrl });
+    void serverApi
+      .switchTo(serverUrl)
+      .then((result) => {
+        if (!result.ok) {
+          toast.error(result.error ?? "Could not switch server.");
+        }
+        refreshSharedServers();
+      })
+      .catch((error: unknown) => {
+        toast.error(error instanceof Error ? error.message : "Could not switch server.");
+      })
+      .finally(() => {
+        if (sharedSubscribers > 0) {
+          emitSharedState({ ...sharedState, switchingUrl: null });
+        }
+      });
+  }, []);
+
+  const remove = desktopBridge()?.server?.remove;
+  const removeServer = (serverUrl: string) => {
+    if (!remove) return;
+    const failed = () => toast.error(t`Could not remove server.`);
+    void remove(serverUrl).then((result) => {
+      if (!result.ok) failed();
+      refreshSharedServers();
+    }, failed);
+  };
+
+  const addServer = useCallback(() => {
+    const serverApi = desktopBridge()?.server;
+    if (!serverApi?.change) return;
+    void serverApi.change().catch((error: unknown) => {
+      toast.error(error instanceof Error ? error.message : "Could not open server setup.");
+    });
+  }, []);
+
+  return {
+    servers,
+    switchingUrl,
+    switchToServer,
+    addServer,
+    removeServer: remove ? removeServer : undefined,
+  };
+}
+
+export function DesktopServerAvatarsSlot({
+  name,
+  initials,
+  image,
+}: {
+  name: string;
+  initials: string | null;
+  image?: string | null;
+}) {
+  const serverSwitcher = useSharedDesktopServers();
+  useReportServerFace(name, initials, image);
+  return (
+    <DesktopServerAvatars
+      servers={serverSwitcher.servers}
+      switchingUrl={serverSwitcher.switchingUrl}
+      onSelectServer={serverSwitcher.switchToServer}
+    />
+  );
+}
+
+export function DesktopServerAccountItemsSlot({ onCloseMenu }: { onCloseMenu: () => void }) {
+  const serverSwitcher = useSharedDesktopServers();
+  return (
+    <DesktopServerAccountItems
+      onRemoveServer={serverSwitcher.removeServer}
+      servers={serverSwitcher.servers}
+      switchingUrl={serverSwitcher.switchingUrl}
+      onSelectServer={(url) => {
+        onCloseMenu();
+        serverSwitcher.switchToServer(url);
+      }}
+      onAddServer={() => {
+        onCloseMenu();
+        serverSwitcher.addServer();
+      }}
+    />
   );
 }

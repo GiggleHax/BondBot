@@ -914,7 +914,7 @@ export function SidebarRoster({
                             paused: !paused,
                           });
                         }}
-                        className={`absolute ${hasVpn ? "end-11" : "end-2"} top-1.5 z-10 grid size-6 place-items-center rounded-md border border-border/60 bg-sidebar-accent text-muted-foreground opacity-0 shadow-xs transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100 max-md:hidden`}
+                        className={`absolute ${hasVpn ? "end-11" : "end-2"} top-1.5 z-10 grid size-6 place-items-center rounded-md border border-border/60 bg-sidebar-accent text-muted-foreground shadow-xs transition-opacity hover:bg-accent hover:text-foreground [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:focus-visible:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:group-hover/row:opacity-100 max-md:hidden`}
                       >
                         {paused ? <Play size={12} className="text-success" /> : <Pause size={12} />}
                       </button>

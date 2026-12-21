@@ -419,15 +419,34 @@ export function useComputerState({
     };
   }, [screenFrame]);
   const viewport = computerOpen ? window.visualViewport : null;
+  const viewportRafRef = useRef<number | null>(null);
+  const cancelViewportRaf = () => {
+    if (viewportRafRef.current !== null) {
+      cancelAnimationFrame(viewportRafRef.current);
+      viewportRafRef.current = null;
+    }
+  };
   const syncViewport = () => {
     if (viewport) setComputerViewport({ height: viewport.height, offsetTop: viewport.offsetTop });
   };
+  const scheduleSyncViewport = () => {
+    if (!viewport || viewportRafRef.current !== null) return;
+    viewportRafRef.current = requestAnimationFrame(() => {
+      viewportRafRef.current = null;
+      const current = window.visualViewport;
+      if (computerOpenRef.current && current) {
+        setComputerViewport({ height: current.height, offsetTop: current.offsetTop });
+      }
+    });
+  };
   useEffect(() => {
+    cancelViewportRaf();
     if (computerOpen) syncViewport();
     else setComputerViewport(null);
+    return cancelViewportRaf;
   }, [computerOpen]);
-  useEventListener(viewport, "resize", syncViewport);
-  useEventListener(viewport, "scroll", syncViewport);
+  useEventListener(viewport, "resize", scheduleSyncViewport);
+  useEventListener(viewport, "scroll", scheduleSyncViewport);
   const screenRequest = useRef(0);
   const computerVisible = useRef(false);
   // The bot panel and the docked screen show the screen too; only the full window and a docked

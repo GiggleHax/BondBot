@@ -614,7 +614,7 @@ export function MailPage() {
                         variant="ghost"
                         size="icon"
                         aria-label={t`Delete label ${label.name}`}
-                        className="opacity-0 text-muted-foreground hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100"
+                        className="text-muted-foreground hover:text-destructive [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:focus-visible:opacity-100"
                         onClick={() => setDeletingLabel(label)}
                       >
                         <Trash2 className="size-3.5" />

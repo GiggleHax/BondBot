@@ -205,6 +205,13 @@ button.rk-table-sort {
   flex-direction: row;
 }
 
+@media (max-width: 768px) {
+  button.rk-table-sort,
+  .rk-table-sort-trigger {
+    min-height: 36px;
+  }
+}
+
 @media (hover: none), (pointer: coarse) {
   .rk-table-tool {
     width: 44px;

@@ -1,7 +1,6 @@
 import type { Bot } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
-import { provisionBotSounds } from "../../../lib/preferences/bot-sound-assignments-pref";
 import type { RpcClient } from "../../../lib/query/rpc";
 import { rpcForSpace } from "../../../lib/query/rpc";
 import type { CreateBotDialogInput } from "./create-bot-dialog";
@@ -39,7 +38,9 @@ export async function createBotInSpace(
     ...input,
     notifyOnFinish: true,
   });
-  provisionBotSounds([bot.id]);
+  void import("../../../lib/preferences/bot-sound-assignments-pref").then((m) =>
+    m.provisionBotSounds([bot.id]),
+  );
   shell.closeDialog();
   if (spaceId) {
     // Moving on while the request ran keeps the user where they went, out of the other space.

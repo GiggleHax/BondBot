@@ -7,7 +7,7 @@ import { StrictMode, useEffect, useLayoutEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, useLocation } from "react-router-dom";
 import { App } from "./App";
-import { DesktopUpdatesProvider } from "./components/DesktopUpdates";
+import { DeferredDesktopUpdatesProvider as DesktopUpdatesProvider } from "./components/desktop-updates-context";
 import { I18nBootstrap } from "./components/I18nBootstrap";
 import { captureReferral } from "./lib/billing/referral";
 import { webLogoAvatarActivity } from "./lib/bots/logo-avatar-activity";

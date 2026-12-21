@@ -266,6 +266,17 @@
   color: var(--foreground);
 }
 
+@media (hover: none), (pointer: coarse) {
+  .rk-chat-markdown-copy {
+    opacity: 1;
+    width: auto;
+    height: auto;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0.5rem;
+  }
+}
+
 .rk-chat-markdown blockquote {
   border-inline-start: 3px solid var(--faint-foreground);
   padding-inline-start: 0.85em;

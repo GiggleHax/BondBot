@@ -32,9 +32,25 @@ const DOUBLE_TAP_ZOOM = 2.5;
 function useViewportHeight(): number {
   const read = () => window.visualViewport?.height ?? window.innerHeight;
   const [height, setHeight] = useState(read);
-  const update = () => setHeight(read());
-  useEventListener(window, "resize", update);
-  useEventListener(window.visualViewport, "resize", update);
+  const rafIdRef = useRef<number | null>(null);
+  const scheduleUpdate = useCallback(() => {
+    if (rafIdRef.current !== null) return;
+    rafIdRef.current = requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      setHeight(read());
+    });
+  }, []);
+  useEffect(
+    () => () => {
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+    },
+    [],
+  );
+  useEventListener(window, "resize", scheduleUpdate);
+  useEventListener(window.visualViewport, "resize", scheduleUpdate);
   return height;
 }
 

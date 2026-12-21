@@ -90,7 +90,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   computerPanel: ReactNode;
   computerUsage?: ReactNode;
   vpn?: ComputerVpnController;
-  routineList: Omit<ComponentProps<typeof RoutineList>, "preview">;
+  routineList?: Omit<ComponentProps<typeof RoutineList>, "preview">;
   routineEditorProps: ComponentProps<typeof RoutineEditorComponent> | null;
   openBot: (botId: string) => void;
   onConnectModelProvider?: (provider: string) => void;

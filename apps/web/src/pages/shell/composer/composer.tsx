@@ -26,7 +26,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { useCallSession } from "../../../lib/calls/call-session";
+import { useCallSession } from "../../../lib/calls/call-runtime-store";
 import { attachmentPickerAccept } from "../../../lib/composer/attachment-picker-accept";
 import { appendOfferText, useComposerOffers } from "../../../lib/composer/cart-composer";
 import {
@@ -46,7 +46,7 @@ import { isFilePaste } from "../../../lib/composer/pending-attachments";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { usePageSession } from "../../../lib/pages/pages";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
-import { chatSounds } from "../../../lib/sounds/chat-sounds";
+import { chatSounds } from "../../../lib/sounds/lazy-chat-sounds";
 import { voiceNotes, voiceNotesSupported } from "../../../lib/voice-notes/voice-notes";
 import { ComposerReplyPreview } from "../chat/chat-context";
 import type { PendingAttachment } from "../chat/chat-shared";

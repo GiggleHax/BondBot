@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Link, MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   me: vi.fn(),
@@ -40,6 +40,11 @@ vi.mock("./lib/calls/dictation.js", () => ({
   dictation: { state: { status: "idle" }, stop: vi.fn() },
   callDictation: { listen: vi.fn(), stop: vi.fn(), subscribe: () => () => undefined },
   callInputAvailable: () => mocks.callInputReady,
+  usesServerDictation: () => false,
+}));
+vi.mock("./lib/calls/speech-availability.js", () => ({
+  callInputAvailable: () => mocks.callInputReady,
+  recognitionLanguage: () => "en-US",
   usesServerDictation: () => false,
 }));
 vi.mock("./lib/calls/tts.js", () => ({
@@ -160,6 +165,10 @@ async function render(path: string) {
   );
   await settle();
 }
+
+beforeAll(async () => {
+  await import("./components/call/CallLayout");
+});
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

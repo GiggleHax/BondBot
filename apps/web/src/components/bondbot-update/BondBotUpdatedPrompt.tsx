@@ -8,8 +8,8 @@ import {
   evaluateVersionChannel,
   mergePostUpdateRanges,
 } from "../../lib/preferences/bondbot-update-pref";
-import { useDesktopAppVersion } from "../DesktopUpdates";
-import { useBondbotUpdate } from "./BondbotUpdateProvider";
+import { useDesktopAppVersion } from "../desktop-updates-context";
+import { useBondbotUpdate } from "./bondbot-update-context";
 
 const LazyBondBotUpdatedDialog = lazy(() =>
   import("./BondBotUpdatedDialog").then((mod) => ({

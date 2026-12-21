@@ -280,7 +280,7 @@ export function MultiviewWorkspace({
       onTouchEnd={onTouchEnd}
       className="@container/multiview relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
     >
-      <header className="app-drag flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3 py-2 md:px-4">
+      <header className="app-drag flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-border/70 px-3 py-2 md:px-4">
         <div className="flex min-w-0 items-center gap-2">
           {macChrome ? <WindowChrome className="md:hidden" /> : null}
           <Button
@@ -294,13 +294,13 @@ export function MultiviewWorkspace({
             <Menu size={17} strokeWidth={1.8} />
           </Button>
           <ShowSidebarButton />
-          <span className="inline-flex items-center gap-1.5 text-body font-semibold text-foreground">
-            <LayoutGrid size={16} strokeWidth={1.9} aria-hidden="true" />
-            <span>{t`Multiview`}</span>
+          <span className="inline-flex min-w-0 items-center gap-1.5 text-body font-semibold text-foreground">
+            <LayoutGrid size={16} strokeWidth={1.9} aria-hidden="true" className="shrink-0" />
+            <span className="truncate">{t`Multiview`}</span>
           </span>
         </div>
 
-        <div className="app-no-drag flex items-center gap-1.5">
+        <div className="app-no-drag flex min-w-0 flex-wrap items-center gap-1.5">
           {!isMobile && liveBotCount >= 2 ? (
             <fieldset
               aria-label={t`Computers shown`}
@@ -433,7 +433,7 @@ export function MultiviewWorkspace({
           ) : null}
         </div>
 
-        <div className="app-no-drag flex items-center gap-1.5">
+        <div className="app-no-drag flex min-w-0 flex-wrap items-center justify-end gap-1.5">
           {!isMobile ? (
             <SquadPresetsMenu
               spaceId={spaceId}

@@ -28,7 +28,6 @@ import {
   withBotSpeech,
 } from "@rakazo/core";
 import { toast } from "@rakazo/ui-web";
-import { useSyncExternalStore } from "react";
 import {
   newLogoAvatarActivitySource,
   openLogoAvatarActivityFeed,
@@ -40,6 +39,19 @@ import { createSpaceRpc, recheckSessionOnUnauthorized, selectedSpaceId } from ".
 import { errorText } from "../query/user-error";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
+import {
+  forgetSignedInUser,
+  getCallIdentity,
+  getSnapshot,
+  isLeavingSession,
+  registerCallEngine,
+  sessionChangedUnderPage,
+  setCallSnapshot,
+  setLeavingSession,
+  subscribe,
+  syncCallIdentity,
+  useCallSession,
+} from "./call-runtime-store.js";
 import type { CallApproval, CallState, StartCallOptions } from "./call-state.js";
 import {
   latestCallReply,
@@ -58,15 +70,20 @@ import {
 } from "./dictation.js";
 import type { LiveVoiceClient } from "./live-voice-client.js";
 import { claimVoiceMicrophone } from "./meeting-microphone.js";
-import { publishSignedInUser, watchOtherTabs } from "./signed-in-user.js";
 import { speaker } from "./tts.js";
 import { ensureVoiceConsent } from "./voice-consent";
 
+export {
+  forgetSignedInUser,
+  getSnapshot,
+  isLeavingSession,
+  sessionChangedUnderPage,
+  subscribe,
+  syncCallIdentity,
+  useCallSession,
+};
+
 let state: CallState | null = null;
-/** The signed-in user this page belongs to; undefined until the session first resolves. */
-let identity: string | null | undefined;
-/** The page is being left for a new session: an answer arriving before it unloads starts nothing. */
-let leaving = false;
 /** Shared by every message this call sends, so the thread can group one call's exchange. */
 let callId = "";
 /** The Space the call's chat is in and its pinned RPC client, set by `startCall`. */
@@ -141,7 +158,6 @@ const interim = createInterimBargeIn(() => {
   sealStream();
   set({ phase: "listening", caption: "" });
 });
-const watchers = new Set<() => void>();
 
 callAutoLanguage.subscribe(() => {
   if (transcribe === false || liveMode) return;
@@ -153,26 +169,13 @@ callAutoLanguage.subscribe(() => {
   }
 });
 
-export function subscribe(watcher: () => void): () => void {
-  watchers.add(watcher);
-  return () => watchers.delete(watcher);
-}
-
-export function getSnapshot(): CallState | null {
-  return state;
-}
-
 export const callClock = {
   subscribe,
   startedAt: (id: string) => (id === callId ? (state?.connectedAt ?? null) : null),
 };
 
-export function useCallSession(): CallState | null {
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-}
-
 function emit() {
-  for (const watcher of [...watchers]) watcher();
+  setCallSnapshot(state);
 }
 
 function set(patch: Partial<CallState>) {
@@ -182,7 +185,7 @@ function set(patch: Partial<CallState>) {
 }
 
 export function startCall(call: StartCallOptions): void {
-  if (leaving) return;
+  if (isLeavingSession()) return;
   endCall();
   if (composerDictation.state.status === "listening") composerDictation.stop("cancel");
   prepareCallAudio();
@@ -366,10 +369,13 @@ export function startCall(call: StartCallOptions): void {
           })
           .catch(() => fallback());
       if (call.liveFallbacks) {
-        void ensureVoiceConsent(spaceId, undefined, signal, identity ?? undefined, true).then(
-          connect,
-          neverStarted,
-        );
+        void ensureVoiceConsent(
+          spaceId,
+          undefined,
+          signal,
+          getCallIdentity() ?? undefined,
+          true,
+        ).then(connect, neverStarted);
       } else void connect();
       return;
     }
@@ -458,12 +464,6 @@ function dropCall(): void {
   }
 }
 
-/** Set once the session changed under this page; a pending sign-out then reloads instead. */
-let sessionChangedHere = false;
-export function sessionChangedUnderPage(): boolean {
-  return sessionChangedHere;
-}
-
 /** The session is already gone: end the call without a hang-up the old user can no longer send. */
 function endCallSignedOut(): void {
   sessionEpoch += 1;
@@ -472,51 +472,16 @@ function endCallSignedOut(): void {
 }
 
 /**
- * The session changed under this page: end the call here, then load a fresh page so nothing
- * from the old session, such as a pending call start or a queued request, survives.
- */
-function reloadForNewSession(): void {
-  endCallSignedOut();
-  // A sign-out still waiting to send must not send it with the new session's cookie.
-  sessionChangedHere = true;
-  // Already leaving, for example signing out: that page load is fresh too.
-  if (leaving) return;
-  leaving = true;
-  window.location.reload();
-}
-
-/**
  * Hangs up while the session still exists, waiting at most `CALL_HANG_UP_WAIT_MS` for pending
  * sends and hang-ups. Hang-ups still queued after that are dropped: by the time they run, the
  * cookie they send may belong to no one or to another user. The page is left right after.
  */
 export async function endCallBeforeSignOut(): Promise<void> {
-  leaving = true;
+  setLeavingSession(true);
   composerDictation.stop("cancel");
   endCall();
   await callSends.closesSettled();
   sessionEpoch += 1;
-}
-
-/** The page is being left for a new session: nothing more may be sent for the old one. */
-export function isLeavingSession(): boolean {
-  return leaving;
-}
-
-/** A call belongs to the signed-in user: when that user changes or signs out, the page reloads. */
-export function syncCallIdentity(userId: string | null): void {
-  const previous = identity;
-  if (previous === userId) return;
-  identity = userId;
-  publishSignedInUser(userId);
-  if (typeof previous === "string") reloadForNewSession();
-  else if (userId !== null) watchOtherTabs(() => identity, reloadForNewSession);
-}
-
-/** This page signed out and leaves on its own: other tabs reload, this one does not. */
-export function forgetSignedInUser(): void {
-  identity = null;
-  publishSignedInUser(null);
 }
 
 export function toggleMute(): void {
@@ -549,6 +514,12 @@ export function setCallMinimized(minimized: boolean): void {
   if (!state) return;
   set({ minimized });
 }
+
+registerCallEngine({
+  endCallSignedOut,
+  endCallBeforeSignOut,
+  setCallMinimized,
+});
 
 /** Live feed for the bot on the call, independent of whichever thread is on screen. */
 function watchThread(botId: string) {
@@ -654,7 +625,8 @@ function speakFarewell(payload: Record<string, unknown>) {
 }
 
 export async function answerCallApproval(approval: CallApproval, answer: string) {
-  if (!identity || state?.approval !== approval) throw new Error(t`Could not submit this answer`);
+  if (!getCallIdentity() || state?.approval !== approval)
+    throw new Error(t`Could not submit this answer`);
   const { botId } = state;
   const { runId, messageId } = approval;
   const { approvalEffectId } = approval.block;
@@ -682,7 +654,7 @@ function commit(next: ThreadSnapshot | null) {
   callThread.recordThreadId(next.threadId);
   recordFinishedRuns(thread, next, finishedRunIds);
   thread = next;
-  const approval = pendingApproval(next, identity);
+  const approval = pendingApproval(next, getCallIdentity());
   if (!sameCallApproval(state?.approval, approval)) set({ approval });
   reactToThread();
   return next;

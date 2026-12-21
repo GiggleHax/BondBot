@@ -1,17 +1,21 @@
 import type { CSSProperties, PointerEvent, ReactNode, RefObject } from "react";
-import { useMemo, useRef, useState } from "react";
-import { CallReturnBar } from "../../../components/call/CallCard";
+import { Suspense, useMemo, useRef, useState } from "react";
+import { LazyCallReturnBar } from "../../../components/call/LazyCallCard";
 import { ThemeBackdrop } from "../../../components/theme-backdrop/ThemeBackdrop";
 import type { CartComposer } from "../../../lib/composer/cart-composer";
 import { CartComposerContext } from "../../../lib/composer/cart-composer";
 import { AttachmentPlaybackPausedContext } from "../../../lib/pages/attachment-playback-context";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { chatSurfaceTokens, isLightSurface } from "../../../lib/preferences/chat-bubble-colors";
 import type { ChatTarget } from "../../../lib/query/query";
 import { FileDropZoneContext } from "../composer/use-composer-file-drop";
 import type { PointAsk } from "../point-ask/use-point-ask";
 import { ChatCartProvider } from "./chat-cart";
-import { ChatFindBar } from "./chat-find-bar";
 import { MessagePinsProvider } from "./message-pins";
+
+const ChatFindBar = lazyComponent(() =>
+  import("./chat-find-bar").then((module) => module.ChatFindBar),
+);
 
 /** The open chat's column beside the sidebar: its floating header, find bar, body and composer. */
 export function ChatColumn({
@@ -87,7 +91,7 @@ export function ChatColumn({
           className="absolute bottom-20 start-0 top-16 z-20 w-8 touch-none md:hidden"
         />
       ) : null}
-      <CallReturnBar />
+      <LazyCallReturnBar />
       {/* The header floats so the transcript scrolls under its buttons. */}
       <div
         ref={chatColumnRef}
@@ -104,7 +108,9 @@ export function ChatColumn({
         />
         {findOpen ? (
           <div className="absolute end-3 top-14 z-20">
-            <ChatFindBar scope={chatColumnRef} inputRef={findInputRef} onClose={onCloseFind} />
+            <Suspense fallback={null}>
+              <ChatFindBar scope={chatColumnRef} inputRef={findInputRef} onClose={onCloseFind} />
+            </Suspense>
           </div>
         ) : null}
         <MessagePinsProvider target={pinTarget} onJump={onJumpToMessage}>

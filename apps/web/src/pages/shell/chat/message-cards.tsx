@@ -639,7 +639,7 @@ function ChartCanvas({
       </div>
     );
   return (
-    <div className="text-foreground/75">
+    <div className="min-w-0 text-foreground/75">
       {meta.title ? (
         <div className="mb-1 text-body-lg font-semibold text-foreground">{meta.title}</div>
       ) : null}
@@ -660,7 +660,10 @@ function ChartCanvas({
           ))}
         </div>
       ) : null}
-      <div ref={ref} className="overflow-hidden [contain:paint] [&_svg]:max-w-full" />
+      <div
+        ref={ref}
+        className="max-w-full overflow-hidden [contain:paint] [&_svg]:h-auto [&_svg]:max-w-full"
+      />
       {linkDialog}
     </div>
   );
@@ -836,7 +839,7 @@ export function ChartBlockView({
           variant="outline"
           size="xs"
           onClick={() => setExpanded(true)}
-          className="absolute end-3 top-3 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+          className="absolute end-3 top-3 transition-opacity [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:focus-visible:opacity-100"
         >
           <Trans>Expand</Trans>
         </Button>

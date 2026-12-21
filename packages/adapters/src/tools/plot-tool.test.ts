@@ -750,4 +750,33 @@ describe("render_plot", () => {
     const alpha = stats.channels[3];
     expect(meta.channels === 3 || (alpha && alpha.min === 255)).toBe(true);
   });
+
+  it("widens marginLeft when long formatted y-axis tick labels would clip past x = 0", () => {
+    const singlePoint = buildPlotParts(
+      { marks: [{ type: "dot", options: { x: "x", y: "y", r: 12 } }] },
+      [{ x: 1, y: 1 }],
+      dom(),
+      { width: 520 },
+    );
+    const tick = singlePoint.svg.querySelector('g[aria-label="y-axis tick label"] text');
+    expect(tick?.textContent).toBe("1.000000");
+    const translateX = Number(
+      /translate\(\s*([+-]?\d*\.?\d+)/.exec(tick?.getAttribute("transform") ?? "")?.[1] ?? 0,
+    );
+    expect(translateX).toBeGreaterThanOrEqual(68);
+
+    // Explicit marginLeft from the spec is preserved untouched.
+    const explicit = buildPlotParts(
+      { marginLeft: 44, marks: [{ type: "dot", options: { x: "x", y: "y", r: 12 } }] },
+      [{ x: 1, y: 1 }],
+      dom(),
+      { width: 520 },
+    );
+    const explicitTick = explicit.svg.querySelector('g[aria-label="y-axis tick label"] text');
+    const explicitX = Number(
+      /translate\(\s*([+-]?\d*\.?\d+)/.exec(explicitTick?.getAttribute("transform") ?? "")?.[1] ??
+        0,
+    );
+    expect(explicitX).toBe(44);
+  });
 });

@@ -14,7 +14,7 @@ import { rpc, selectedSpaceId, withSpaceHeaders } from "../query/rpc.js";
 import { errorText, voiceAccountErrorText } from "../query/user-error.js";
 import { speakOnDevice } from "./device-voice.js";
 import { speechRate } from "./speech-rate-preference.js";
-
+import { registerSpeaker } from "./tts-bridge.js";
 import { ensureVoiceConsent, invalidateVoiceConsent } from "./voice-consent.js";
 
 export type SpeechStatus = "idle" | "preparing" | "speaking";
@@ -313,4 +313,6 @@ export class Speaker {
   }
 }
 
+export { speechFromBlocks } from "@rakazo/core";
 export const speaker = new Speaker();
+registerSpeaker(speaker);

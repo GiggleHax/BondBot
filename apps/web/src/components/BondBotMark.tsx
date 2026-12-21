@@ -1,7 +1,7 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";
 import { lazy, Suspense, useState } from "react";
 import { BONDBOT_VERSION } from "../lib/bondbot-version";
-import { useBondbotUpdate } from "./bondbot-update/BondbotUpdateProvider";
+import { useBondbotUpdate } from "./bondbot-update/bondbot-update-context";
 import { QuakeText } from "./brand/QuakeText";
 
 const LazyBondBotUpdatePopover = lazy(() =>

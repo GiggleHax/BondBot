@@ -5,24 +5,23 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { toast } from "@rakazo/ui-web";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
-import type { ComponentProps } from "react";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ComponentProps, ReactNode } from "react";
+import { Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { BondbotUpdateProvider } from "../components/bondbot-update/BondbotUpdateProvider";
-import { CallCard } from "../components/call/CallCard";
+import type { BondbotUpdateContextValue } from "../components/bondbot-update/bondbot-update-context";
+import { BondbotUpdateContext } from "../components/bondbot-update/bondbot-update-context";
+import { LazyCallCard } from "../components/call/LazyCallCard";
 import { PageLoading } from "../components/PageLoading";
 import { authClient } from "../lib/auth/auth";
 import { toolActivityPreference } from "../lib/chat/tool-activity-preference";
 import { composerEnterToSendPreference } from "../lib/composer/composer-enter-to-send-pref";
 import { useScreenClipboard } from "../lib/computers/use-screen-clipboard";
-import { playBotCreateSounds } from "../lib/fx/bot-create-sounds";
 import { shrinkScreen } from "../lib/motion/screen-motion";
 import { PagesProvider, usePagesForChat } from "../lib/pages/pages";
 import { desktopBridge } from "../lib/platform/desktop";
 import { useDesktopMacApps } from "../lib/platform/desktop-mac-apps";
-import { usePreloadRecoveryState } from "../lib/platform/preload-recovery";
+import { lazyComponent, usePreloadRecoveryState } from "../lib/platform/preload-recovery";
 import { bondbotFeatures } from "../lib/preferences/bondbot-features";
-import { provisionBotSounds } from "../lib/preferences/bot-sound-assignments-pref";
 import { botsSidebarDensityPreference } from "../lib/preferences/bots-sidebar-density-pref";
 import { chatPreferencesQuery, useChatPreferences } from "../lib/preferences/chat-preferences";
 import { multiviewOpenPreference } from "../lib/preferences/multiview-pref";
@@ -34,7 +33,6 @@ import { errorText } from "../lib/query/user-error";
 import { InboundOriginProvider } from "../lib/routines/inbound-url";
 import { useBackLayer } from "../lib/use-back-layer";
 import { useRailSpaceSwitch } from "./shell/app-rail";
-import { BotUsageLine } from "./shell/bots/bot-usage-line";
 import type { CreateBotDialogInput } from "./shell/bots/create-bot-dialog";
 import { markPendingFocusBot } from "./shell/bots/create-bot-in-space";
 import { createBotWithVpn } from "./shell/bots/create-bot-with-vpn";
@@ -55,14 +53,12 @@ import { useComposerActions } from "./shell/composer/use-composer-actions";
 import { useComposerMentions } from "./shell/composer/use-composer-mentions";
 import { useComposerModelShortcuts } from "./shell/composer/use-composer-model-shortcuts";
 import type { PendingVpnChoice } from "./shell/computer-vpn-control";
-import { ShellComputerPanel } from "./shell/computers/shell-computer-panel";
 import { useComputerControls, useComputerState } from "./shell/computers/use-computer";
 import { useShellViewModes } from "./shell/computers/use-shell-view-modes";
 import { useFleetShell } from "./shell/fleet/FleetShellHost";
 import { openBotsInMultiviewConfig } from "./shell/multiview/multiview-state";
 import { useMultiviewTiles } from "./shell/multiview/use-multiview-tiles";
 import { usePointAsk } from "./shell/point-ask/use-point-ask";
-import { useShellDialogs } from "./shell/shell-dialogs";
 import { ShellModalsHost } from "./shell/shell-modals-host";
 import { useSideChats } from "./shell/side-chat/use-side-chats";
 import { ShellSidePanel } from "./shell/side-panel";
@@ -92,11 +88,11 @@ import { useActiveChat } from "./shell/use-active-chat";
 import { useBotCall } from "./shell/use-bot-call";
 import { useBrowserNotifications } from "./shell/use-browser-notifications";
 import { useComputerVpn } from "./shell/use-computer-vpn";
-import { usePaletteActions } from "./shell/use-palette-actions";
 import { useReportedUiLocale } from "./shell/use-reported-ui-locale";
 import { chatSettingsOpener, useRightPanel, useRightPanelRestore } from "./shell/use-right-panel";
 import { useRoutineEditor } from "./shell/use-routine-editor";
 import { useRoutineList } from "./shell/use-routine-list";
+import { useShellDialogs } from "./shell/use-shell-dialogs";
 import { chatAlertRoute, useShellNavigation } from "./shell/use-shell-navigation";
 import { useShellReadyMarks } from "./shell/use-shell-ready-marks";
 import { useShellSettings } from "./shell/use-shell-settings";
@@ -104,6 +100,30 @@ import { useShellShortcutActions } from "./shell/use-shell-shortcut-actions";
 import { useShellStatus } from "./shell/use-shell-status";
 import { useSpaceActions } from "./shell/use-space-actions";
 import { useOpenSpaceChat } from "./shell/use-space-switch";
+
+const BotUsageLine = lazyComponent(() =>
+  import("./shell/bots/bot-usage-line").then((m) => m.BotUsageLine),
+);
+const ShellComputerPanel = lazyComponent(() =>
+  import("./shell/computers/shell-computer-panel").then((m) => m.ShellComputerPanel),
+);
+const BondbotUpdateRuntimeBridge = lazyComponent(() =>
+  import("../components/bondbot-update/BondbotUpdateProvider").then(
+    (m) => m.BondbotUpdateRuntimeBridge,
+  ),
+);
+
+function DeferredBondbotUpdateProvider({ children }: { children: ReactNode }) {
+  const [value, setValue] = useState<BondbotUpdateContextValue | null>(null);
+  return (
+    <BondbotUpdateContext value={value}>
+      <Suspense fallback={null}>
+        <BondbotUpdateRuntimeBridge onChange={setValue} />
+      </Suspense>
+      {children}
+    </BondbotUpdateContext>
+  );
+}
 
 const PENDING_SELECT_MESSAGES_KEY = "bondbot:pending-select-messages";
 const PENDING_SELECT_MESSAGES_TTL_MS = 30_000;
@@ -741,17 +761,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     closeComputer: () => setComputerOpen(false),
   });
 
-  const paletteActions = usePaletteActions({
-    me: bootstrapMe,
-    messagingEnabled: messagingSurfaceEnabled,
-    onNewBot: () => dialogs.setCreateBotOpen(true),
-    onNewGroup: () => setPanel("create-group"),
-    onNewSection: () => dialogs.setNewSectionTarget({ kind: "empty" }),
-    onNewSpace: () => dialogs.setNewSpaceOpen(true),
-    onShortcuts: () => setShortcutsOpen(true),
-    setOverlay,
-    openSettings,
-  });
   const { renameSpace, removeSpace, leftSpace } = useSpaceActions({
     alive,
     setSpaces,
@@ -772,7 +781,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       key: (current?.key ?? 0) + 1,
       durationMs: 600 + created.length * 90,
     }));
-    playBotCreateSounds(created.length);
+    void import("../lib/fx/bot-create-sounds").then((m) => m.playBotCreateSounds(created.length));
   }
 
   async function createBot(
@@ -786,7 +795,9 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     try {
       for (let i = 0; i < inputs.length; i += 1) {
         const bot = await createBotWithVpn(client, inputs[i]!, vpn.refreshVpn);
-        provisionBotSounds([bot.id]);
+        void import("../lib/preferences/bot-sound-assignments-pref").then((m) =>
+          m.provisionBotSounds([bot.id]),
+        );
         created.push(bot);
         if (!targetSpaceId) roster.addCreatedBot(bot);
         onItemCreated?.(i);
@@ -928,71 +939,137 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   });
   const showToolActivity = toolActivityPreference.use();
   const enterToSend = composerEnterToSendPreference.use();
+  const botPanelOpen = panel === "settings" || panel === "routines" || panel === "pages";
+  const openExpandStorageRef = useRef(computerControls.openExpandStorage);
+  openExpandStorageRef.current = computerControls.openExpandStorage;
+  const onExpandDisk = useMemo(
+    () =>
+      botPanelOpen && active && !multiviewOpen
+        ? () => openExpandStorageRef.current(active)
+        : undefined,
+    [botPanelOpen, active, multiviewOpen],
+  );
+  const onConnectModelProvider = useCallback(
+    (provider: string) => openSettings("models", null, provider),
+    [openSettings],
+  );
+  const { setClearTarget } = dialogs;
+  const onClearBot = useCallback(
+    (bot: Bot) => setClearTarget({ kind: "bot", chat: bot }),
+    [setClearTarget],
+  );
+  const computerUsage = useMemo(
+    () =>
+      botPanelOpen && active ? (
+        <Suspense fallback={null}>
+          <BotUsageLine
+            key={active.id}
+            botId={active.id}
+            computer={computerState.computer}
+            onExpandDisk={onExpandDisk}
+          />
+        </Suspense>
+      ) : null,
+    [botPanelOpen, active, computerState.computer, onExpandDisk],
+  );
+  const computerPanel = useMemo(
+    () =>
+      botPanelOpen && active && !multiviewOpen ? (
+        <Suspense fallback={null}>
+          <ShellComputerPanel
+            active={active}
+            computerControls={computerControls}
+            screenBotId={computerState.screenBotId ?? null}
+            shownAbove={screenDockActive}
+            bootstrapMe={bootstrapMe}
+            setBootstrapMe={setBootstrapMe}
+            openSettings={openSettings}
+          />
+        </Suspense>
+      ) : null,
+    [
+      botPanelOpen,
+      active,
+      multiviewOpen,
+      computerControls,
+      computerState.screenBotId,
+      screenDockActive,
+      bootstrapMe,
+      setBootstrapMe,
+      openSettings,
+    ],
+  );
   if (!initialBotsLoaded && !initialLoadFailed) return <PageLoading />;
-  const composerProps: ComponentProps<typeof ChatComposerArea> = {
-    startSideChat: sideChats.start,
-    composer,
-    inGroup,
-    groupId,
-    active,
-    activeGroup,
-    activeSnapshot,
-    meId: userId,
-    memberName: view.resolveMemberName,
-    recordingSkill: Boolean(recordingSkill),
-    running: composerRunning,
-    enterToSend,
-    sendColors: userBubble,
-    modelPicker: chatPreferences.composerModelPicker ? modelShortcuts.pickerProps : null,
-    onBotSaved: (updated) =>
-      setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot))),
-    phoneCallsEnabled: bootstrapMe?.phoneCallsEnabled === true,
-    voiceCall,
-    dictationTranscribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined,
-    artifactTarget: view.artifactTarget,
-    mentionTargets: composerMentionTargets,
-    agentSkills,
-    onSlashOpen: refreshAgentSkills,
-    openSettings,
-    openChatSettings,
-    setPanel,
-    setModelFocusRequest,
-  };
-  const transcriptProps: ComponentProps<typeof Transcript> = {
-    sideChats: sideChats.receipts,
-    scrollRef: thread.messageScroll,
-    scrollRequest,
-    onScrollRequestHandled: clearScrollRequest,
-    ...view.transcriptProps,
-    ...composer.transcriptProps,
-    markedUnreadMessageId: read.markedUnreadMessageId,
-    showToolActivity,
-    unreadAfterSeq: read.unreadAfterSeq,
-    ...paging,
-    userBubble,
-    botBubble,
-    onCallBack,
-    onOpenBot: openBot,
-    onReply: replyToMessage,
-    onMarkUnread: markMessageUnread,
-    onQuote: quoteMessage,
-    onQuoteShortcutChange: registerQuoteShortcut,
-    onJumpToMessage: jumpToReplyMessage,
-    onOpenPeerMessages: setPeerConversation,
-    onRefresh: refreshActiveThread,
-    onBotChanged: refreshBots,
-    onAddRoutine: addSkillRoutine,
-    voiceReady: Boolean(voiceStatus?.ready),
-    speakingMessageId,
-    callHoldsSpeaker,
-    onSpeak: speakMessage,
-    onOpenComputer: computerControls.onOpenComputer,
-    onReleaseComputer: computerControls.onReleaseComputer,
-    onOpenImportSetup: openImportSetup,
-    onOpenAgentImport: openAgentImport,
-    onOpenApprovalSettings: openApprovalSettings,
-    onConnectModel: () => openSettings("models"),
-  };
+  const sideChatPanelProps =
+    panel === "side-chat"
+      ? sideChats.panel({
+          composerOptions,
+          composerProps: {
+            startSideChat: sideChats.start,
+            composer,
+            inGroup,
+            groupId,
+            active,
+            activeGroup,
+            activeSnapshot,
+            meId: userId,
+            memberName: view.resolveMemberName,
+            recordingSkill: Boolean(recordingSkill),
+            running: composerRunning,
+            enterToSend,
+            sendColors: userBubble,
+            modelPicker: chatPreferences.composerModelPicker ? modelShortcuts.pickerProps : null,
+            onBotSaved: (updated) =>
+              setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot))),
+            phoneCallsEnabled: bootstrapMe?.phoneCallsEnabled === true,
+            voiceCall,
+            dictationTranscribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined,
+            artifactTarget: view.artifactTarget,
+            mentionTargets: composerMentionTargets,
+            agentSkills,
+            onSlashOpen: refreshAgentSkills,
+            openSettings,
+            openChatSettings,
+            setPanel,
+            setModelFocusRequest,
+          } satisfies ComponentProps<typeof ChatComposerArea>,
+          transcriptProps: {
+            sideChats: sideChats.receipts,
+            scrollRef: thread.messageScroll,
+            scrollRequest,
+            onScrollRequestHandled: clearScrollRequest,
+            ...view.transcriptProps,
+            ...composer.transcriptProps,
+            markedUnreadMessageId: read.markedUnreadMessageId,
+            showToolActivity,
+            unreadAfterSeq: read.unreadAfterSeq,
+            ...paging,
+            userBubble,
+            botBubble,
+            onCallBack,
+            onOpenBot: openBot,
+            onReply: replyToMessage,
+            onMarkUnread: markMessageUnread,
+            onQuote: quoteMessage,
+            onQuoteShortcutChange: registerQuoteShortcut,
+            onJumpToMessage: jumpToReplyMessage,
+            onOpenPeerMessages: setPeerConversation,
+            onRefresh: refreshActiveThread,
+            onBotChanged: refreshBots,
+            onAddRoutine: addSkillRoutine,
+            voiceReady: Boolean(voiceStatus?.ready),
+            speakingMessageId,
+            callHoldsSpeaker,
+            onSpeak: speakMessage,
+            onOpenComputer: computerControls.onOpenComputer,
+            onReleaseComputer: computerControls.onReleaseComputer,
+            onOpenImportSetup: openImportSetup,
+            onOpenAgentImport: openAgentImport,
+            onOpenApprovalSettings: openApprovalSettings,
+            onConnectModel: () => openSettings("models"),
+          } satisfies ComponentProps<typeof Transcript>,
+        })
+      : undefined;
   const shell = (
     <BotsSidebarLayout
       userId={userId}
@@ -1193,7 +1270,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       </HelperDetailsContext>
       <ShellSidePanel
         helperPanel={helper.panel}
-        sideChat={sideChats.panel({ composerOptions, composerProps, transcriptProps })}
+        sideChat={sideChatPanelProps}
         rpc={rpc}
         panel={panel}
         setPanel={setPanel}
@@ -1211,44 +1288,19 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         onOverlays={setPanelOverlays}
         computerOpen={computerOpen}
         computerStatus={computerState.computer}
-        onExpandDisk={
-          active && !multiviewOpen ? () => computerControls.openExpandStorage(active) : undefined
-        }
+        onExpandDisk={onExpandDisk}
         vpn={vpn}
-        computerUsage={
-          active ? (
-            <BotUsageLine
-              key={active.id}
-              botId={active.id}
-              computer={computerState.computer}
-              onExpandDisk={
-                !multiviewOpen ? () => computerControls.openExpandStorage(active) : undefined
-              }
-            />
-          ) : null
-        }
-        computerPanel={
-          active && !multiviewOpen ? (
-            <ShellComputerPanel
-              active={active}
-              computerControls={computerControls}
-              screenBotId={computerState.screenBotId ?? null}
-              shownAbove={screenDockActive}
-              bootstrapMe={bootstrapMe}
-              setBootstrapMe={setBootstrapMe}
-              openSettings={openSettings}
-            />
-          ) : null
-        }
-        routineList={routineList}
-        routineEditorProps={routineEditorProps}
+        computerUsage={computerUsage}
+        computerPanel={computerPanel}
+        routineList={botPanelOpen ? routineList : undefined}
+        routineEditorProps={panel === "routine" ? routineEditorProps : null}
         openBot={openBot}
-        onConnectModelProvider={(provider) => openSettings("models", null, provider)}
+        onConnectModelProvider={onConnectModelProvider}
         modelFocusRequest={modelFocusRequest}
-        onClearBot={(bot) => dialogs.setClearTarget({ kind: "bot", chat: bot })}
+        onClearBot={onClearBot}
       />
 
-      <CallCard onSettings={() => openSettings("voice")} />
+      <LazyCallCard onSettings={() => openSettings("voice")} />
       <ShellModalsHost
         dialogs={dialogs}
         rpc={rpc}
@@ -1271,7 +1323,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         teamVpnChoice={teamVpnChoice}
         onCloseTeamVpnChoice={() => setTeamVpnChoice(null)}
         deleteRoutineDialogProps={deleteRoutineDialogProps}
-        paletteActions={paletteActions}
+        openSettings={openSettings}
         overlay={overlay}
         setOverlay={setOverlay}
         messagingSurfaceEnabled={messagingSurfaceEnabled}
@@ -1326,11 +1378,11 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
 
   return (
     <SpaceRpcProvider spaceId={openSpaceId}>
-      <BondbotUpdateProvider>
+      <DeferredBondbotUpdateProvider>
         <InboundOriginProvider value={bootstrapMe?.inboundOrigin}>
           <PagesProvider value={pages}>{shell}</PagesProvider>
         </InboundOriginProvider>
-      </BondbotUpdateProvider>
+      </DeferredBondbotUpdateProvider>
     </SpaceRpcProvider>
   );
 }

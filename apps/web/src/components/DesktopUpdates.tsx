@@ -4,9 +4,13 @@ import type { DesktopUpdateState } from "@rakazo/contracts";
 import { CHANGELOG_URL } from "@rakazo/contracts";
 import { Button, SectionHeading, Spinner, toast } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { desktopBridge } from "../lib/platform/desktop";
 import { desktopPendingUpdateFromPreference } from "../lib/preferences/bondbot-update-pref";
+import type { DesktopUpdatesContextValue } from "./desktop-updates-context";
+import { UpdatesContext } from "./desktop-updates-context";
+
+export { useDesktopAppVersion, useSidebarUpdate } from "./desktop-updates-context";
 
 function useDesktopUpdates() {
   const { t } = useLingui();
@@ -121,9 +125,31 @@ function useDesktopUpdates() {
   };
 }
 
-const UpdatesContext = createContext<ReturnType<typeof useDesktopUpdates> | null>(null);
-
 const DESKTOP_UPDATE_TOAST = "desktop-update";
+
+export function DesktopUpdatesRuntimeBridge({
+  onChange,
+}: {
+  onChange: (value: DesktopUpdatesContextValue | null) => void;
+}) {
+  return (
+    <DesktopUpdatesProvider>
+      <DesktopUpdatesValueSync onChange={onChange} />
+    </DesktopUpdatesProvider>
+  );
+}
+
+function DesktopUpdatesValueSync({
+  onChange,
+}: {
+  onChange: (value: DesktopUpdatesContextValue | null) => void;
+}) {
+  const value = useContext(UpdatesContext);
+  useEffect(() => {
+    onChange(value);
+  }, [onChange, value]);
+  return null;
+}
 
 export function DesktopUpdatesProvider({ children }: { children: ReactNode }) {
   const updates = useDesktopUpdates();
@@ -250,28 +276,6 @@ function DesktopUpdatePrompt({ onLater }: { onLater: (version: string | null) =>
       ) : null}
     </aside>
   );
-}
-
-export function useDesktopAppVersion(): string | null {
-  return useContext(UpdatesContext)?.state?.currentVersion ?? null;
-}
-
-export function useSidebarUpdate() {
-  const updates = useContext(UpdatesContext);
-  const phase = updates?.state?.phase;
-  const downloading = phase === "available" || phase === "downloading";
-  const installing = phase === "installing" || Boolean(updates?.installing);
-  const percent = downloading ? Math.max(0, Math.min(100, updates?.state?.percent ?? 0)) : null;
-  return {
-    available: downloading || phase === "ready" || installing,
-    downloading,
-    installing,
-    percent,
-    busy: updates?.busy ?? false,
-    install: () => {
-      void updates?.act("install");
-    },
-  };
 }
 
 export function DesktopUpdateSection() {

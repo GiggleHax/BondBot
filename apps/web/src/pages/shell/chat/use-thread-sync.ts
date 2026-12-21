@@ -47,7 +47,7 @@ import {
   prependThreadMessagePage,
   reduceComputerStatus,
 } from "../../../lib/query/thread-events";
-import { chatSounds } from "../../../lib/sounds/chat-sounds";
+import { chatSounds } from "../../../lib/sounds/lazy-chat-sounds";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { ComputerState } from "../computers/use-computer";
 import type { useBrowserNotifications } from "../use-browser-notifications";
