@@ -10,19 +10,23 @@ import type {
   ModelCallObserver,
 } from "@rakazo/adapter-kit";
 import { ModelAccountError, ModelOutputError, TransientModelError } from "@rakazo/adapter-kit";
-import { MODEL_IMAGE_INPUT_ERROR } from "@rakazo/core";
+import { MODEL_IMAGE_INPUT_ERROR, normalizeRunError } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
 import { withCloudflareAuth } from "../../models/endpoints/cloudflare-ai-gateway.js";
+import { turnMedia } from "../../models/endpoints/turn-media.js";
 import { reasoningCapture, reasoningEnabledFor } from "../../reasoning-capture.js";
+import { CUT_REPLY_CONTINUATION_PROMPT } from "../../runs/assembly/continuation.prompt.js";
 import { finishCheckContinuationPrompt } from "../../runs/turn/finish-check.prompt.js";
 import { uniqueToolCallIdStream } from "../../runs/turn/tool-call-ids.js";
 import type { ComputerModeCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import { restoreTurnCheckpoint, serializeTurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import { ContextBudgetError } from "../context/context-selection.js";
+import { projectReplayedToolResults } from "../context/replayed-tool-results.js";
 import type { RuntimeContextDecision } from "../context/runtime-context.js";
 import { createRuntimeContextPolicy, withLeadingUser } from "../context/runtime-context.js";
+import { turnHistorySignals } from "../context/turn-cache.js";
 import type { RejectedProviderRequest } from "../provider-request-shape.js";
 import { attachRejectedRequests, rejectedRequestsOf } from "../provider-request-shape.js";
 import { withoutThinkingFrom } from "../thinking-signatures.js";
@@ -188,13 +192,14 @@ export class PiAgentRuntime implements AgentRuntime {
       let yielded = false;
       let handBackFailed = false;
       // Ends the turn only once the run's executor has saved it and handed the run back.
-      const handBack = (checkpoint: string) =>
+      const handBack = (checkpoint: string, retryAt?: number) =>
         new Promise<boolean>((resolve) => {
           if (signal.aborted) return resolve(false);
           const stop = () => resolve(false);
           signal.addEventListener("abort", stop, { once: true });
           queue.push({
             type: "yielded",
+            retryAt,
             checkpoint,
             answer: (handedBack) => {
               signal.removeEventListener("abort", stop);
@@ -240,6 +245,7 @@ export class PiAgentRuntime implements AgentRuntime {
           typeof saved?.toolCallCount === "number" ? saved.toolCallCount : 0,
         );
         const initialModelTarget: RuntimeModelTarget = {
+          media: request.loadTurnMedia && turnMedia(request.loadTurnMedia, model, request.model),
           config: request.model,
           models,
           model: completionModel,
@@ -327,14 +333,12 @@ export class PiAgentRuntime implements AgentRuntime {
               },
             })
           : host;
-        const output = createTurnOutput(outputHost);
+        const output = createTurnOutput(outputHost, saved?.quotaContinuation);
         host.hasNarrated = output.hasNarrated;
         const allTools = toAgentTools(toolDefs, host);
         const prepared = await preparePiTurn(host, allTools, this.sessionRecorder);
         const {
           toolsByAgentName,
-          turnMessageIds,
-          restored,
           history,
           representedHistoryIds,
           systemPrompt,
@@ -354,6 +358,18 @@ export class PiAgentRuntime implements AgentRuntime {
             imageTokens: estimatePiImageTokens,
             toolResultRecoveryNotice: host.toolResultRecovery?.notice,
           });
+        const replayBudget = Number(process.env.RAKAZO_REPLAYED_TOOL_TEXT_BUDGET_BYTES ?? 0);
+        const wireContext = (prepared: Context) =>
+          withLeadingUser(
+            host.toolResultRecovery && Number.isSafeInteger(replayBudget) && replayBudget > 0
+              ? projectReplayedToolResults(
+                  prepared,
+                  host.toolResultRecovery,
+                  replayBudget,
+                  request.verbatimMcpServers,
+                )
+              : prepared,
+          );
         let sentContext: { context: Context; sourceLength: number } | undefined;
         const prepareContext = (
           ctx: Context,
@@ -364,7 +380,7 @@ export class PiAgentRuntime implements AgentRuntime {
             const prepared = contextPolicy.prepareContext(ctx, target.model, outputTokens);
             // The checkpoint keeps what the policy chose; the opening turn is added to each call.
             sentContext = { context: prepared, sourceLength: ctx.messages.length };
-            return withLeadingUser(prepared);
+            return wireContext(prepared);
           } catch (error) {
             if (error instanceof ContextBudgetError) {
               getLogger().warn("model.context_limit.exceeded", {
@@ -383,6 +399,26 @@ export class PiAgentRuntime implements AgentRuntime {
           onUsage: (usage: AgentUsage) => {
             contextPolicy.onUsage(usage);
             const decision = contextPolicy.getDecision();
+            if (decision?.turnReuse) {
+              const { previousInputTokens, ...diagnostic } = decision.turnReuse;
+              getLogger().info("model.turn_cache", {
+                ...diagnostic,
+                userTriggered: request.userTriggered,
+                operation: request.usageOperationKind ?? "answer",
+                api: activeStreamTarget.model.api,
+                strategy: decision.strategy,
+                ...turnHistorySignals(request.history),
+                droppedMessages: decision.droppedMessages,
+                truncatedToolResults: decision.truncatedToolResults,
+                // Log numeric buckets together. Keys containing "token" are secret-redacted.
+                promptUsage: {
+                  previousTotal: previousInputTokens,
+                  uncached: usage.inputTokens,
+                  read: usage.cacheReadTokens,
+                  write: usage.cacheWriteTokens,
+                },
+              });
+            }
             if (decision)
               this.onContextDecision?.({
                 ...decision,
@@ -426,11 +462,21 @@ export class PiAgentRuntime implements AgentRuntime {
                 () => target.credentials?.accessToken ?? target.apiKey,
                 (preparedOptions) => {
                   preparedOptions.signal?.throwIfAborted();
+                  const preparedContext = prepareContext(ctx, target, preparedOptions.maxTokens);
                   return observedPiStream(
                     target.models,
                     target.model,
-                    prepareContext(ctx, target, preparedOptions.maxTokens),
-                    preparedOptions,
+                    preparedContext,
+                    target.media && prepared.currentPrompt
+                      ? target.media(
+                          preparedOptions,
+                          prepared.currentPrompt,
+                          contextPolicy.remainingInputTokens(
+                            target.model,
+                            preparedOptions.maxTokens,
+                          ),
+                        )
+                      : preparedOptions,
                     (event) => queue.push(event),
                     target.config.callObserver ?? this.modelCallObserver,
                     {
@@ -480,7 +526,7 @@ export class PiAgentRuntime implements AgentRuntime {
             const policy = contextPolicyFor(target);
             const prepared = policy.prepareContext(ctx, target.model, outputTokens);
             return {
-              context: { ...ctx, ...withLeadingUser(prepared) },
+              context: { ...ctx, ...wireContext(prepared) },
               bounded: policy.getDecision()?.strategy !== "current",
             };
           },
@@ -746,6 +792,7 @@ export class PiAgentRuntime implements AgentRuntime {
             modelId: activeStreamTarget.model.id,
             systemPrompt,
             representedHistoryIds,
+            turnMessageIds: prepared.turnMessageIds,
             foundConnectorTools: host.foundConnectorTools,
           });
         };
@@ -781,7 +828,7 @@ export class PiAgentRuntime implements AgentRuntime {
         signal.addEventListener("abort", onAbort);
 
         // This run's messages start here; a restored turn's earlier steps count too.
-        const runMessagesStart = restored ? 0 : history.length;
+        const runMessagesStart = saved ? 0 : history.length;
         let finishToolCalls = 0;
         if (finishCheck) {
           // Runs before output.subscribe so a candidate answer's turn/text events buffer until checked.
@@ -867,7 +914,7 @@ export class PiAgentRuntime implements AgentRuntime {
                 {
                   request: finishCheck.request,
                   // A restored turn's messages include older chat, which is not "later".
-                  later: restored
+                  later: saved
                     ? []
                     : finishCheckLaterMessages(agent.state.messages.slice(runMessagesStart)),
                   steps: finishCheckSteps(agent.state.messages.slice(runMessagesStart)),
@@ -919,18 +966,82 @@ export class PiAgentRuntime implements AgentRuntime {
         flushFinishEvents();
         if (yielded) return;
 
+        const last = agent.state.messages.at(-1);
+        if (
+          request.allowQuotaWait &&
+          !signal.aborted &&
+          !host.pausePending &&
+          !output.terminatedReply &&
+          mode === "main" &&
+          last?.role === "assistant" &&
+          last.stopReason === "error" &&
+          providerFailures.has(last.content) &&
+          last.errorMessage
+        ) {
+          const { kind, resetAt: retryAt, status } = normalizeRunError(last.errorMessage);
+          if (
+            kind === "spending" &&
+            status === 429 &&
+            retryAt &&
+            // Longer delays overflow the run starter timer and fire immediately.
+            retryAt - Date.now() <= 2_147_483_647
+          ) {
+            const checkpoint = turnCheckpointAt("");
+            // Resolve the current bot selection on resume, even after a backup failed.
+            delete checkpoint.backupModel;
+            delete checkpoint.computerMode;
+            // Never replay incomplete tool calls from the failed response.
+            checkpoint.messages.pop();
+            const partial = output.quotaContinuation();
+            // Replace the previous join only when the same reply was interrupted again.
+            const note = checkpoint.messages.at(-1);
+            if (
+              partial &&
+              saved?.quotaContinuation &&
+              note?.role === "user" &&
+              note.content === CUT_REPLY_CONTINUATION_PROMPT &&
+              checkpoint.messages.at(-2)?.role === "assistant" &&
+              partial.text.startsWith(saved.quotaContinuation.text)
+            ) {
+              checkpoint.messages.splice(-2);
+            }
+            await deliverFinishedShells(
+              (content) => {
+                checkpoint.messages.push({ role: "user", content, timestamp: Date.now() });
+              },
+              host.pendingShells,
+              { toolResults: [] },
+              signal,
+            );
+            if (partial) {
+              checkpoint.quotaContinuation = partial;
+              checkpoint.messages.push(
+                {
+                  ...last,
+                  stopReason: "stop",
+                  errorMessage: undefined,
+                  content: [{ type: "text", text: partial.text }],
+                },
+                { role: "user", content: CUT_REPLY_CONTINUATION_PROMPT, timestamp: Date.now() },
+              );
+            }
+            yielded = await handBack(serializeTurnCheckpoint(checkpoint), retryAt);
+            if (yielded) return;
+          }
+        }
+
         const { streamed, budgetExceeded, terminalMessage } = await output.finish(agent, {
           ignoredWrapUp: budget.ignoredWrapUp,
           fallbackState,
           providerFailures,
           rejectedRequests,
         });
-        // A turn that started fresh and ended in the model's own reply is kept as it was sent.
+        // A turn that ended in the model's own reply is kept as it was sent.
         // Only a turn with its person's message in history can stand in for it there.
         if (
           request.onTranscript &&
           request.sourceMessageId &&
-          !restored &&
+          prepared.turnMessageIds &&
           !budgetExceeded &&
           !output.terminatedReply
         ) {
@@ -939,8 +1050,9 @@ export class PiAgentRuntime implements AgentRuntime {
             : captureTurnTranscript(
                 sentContext?.context.messages,
                 terminalMessage,
-                [...turnMessageIds],
+                [...prepared.turnMessageIds],
                 request.sourceMessageId,
+                contextPolicy.turnCache(),
               );
           if (transcript) request.onTranscript(transcript);
         }

@@ -2,11 +2,12 @@ import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import type { Bot, ComputerStatus } from "@rakazo/contracts";
 import { formatStorageBytes } from "@rakazo/contracts";
-import { computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
+import { backupLimitNotice, computerPreviewPlaceholder } from "@rakazo/i18n/computer-preview";
 import { BotAvatar, Button } from "@rakazo/ui-web";
 import { HardDrive, Loader2, Maximize2, RotateCcw, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
+import { ComputerRestartButton } from "../../../components/computers/ComputerRestartButton";
 import { ComputersUnavailableHint } from "../../../components/computers/ComputersUnavailableHint";
 import { ScreenFpsBadge, useScreenFps } from "../../../components/computers/ScreenFpsBadge";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
@@ -53,6 +54,7 @@ type ComputerPanelProps = {
   onRelease?: () => void;
   hasControl?: boolean;
   takingControl?: boolean;
+  onComputerRestarted?: () => Promise<void>;
   cleaningUpDisk?: boolean;
   onCleanUpDisk?: () => void;
   onDismissDiskWarning?: () => void;
@@ -82,6 +84,7 @@ export function ComputerPanel({
     props.screenBotId,
     props.heldScreen,
   );
+  const backup = owned.computer?.backupLimit && backupLimitNotice(owned.computer.backupLimit);
   const restartTime = formatRestartTime(owned.computer?.lastRestartAt);
   const restartReason = owned.computer?.lastRestartReason;
   const storage = owned.computer?.storage;
@@ -150,6 +153,25 @@ export function ComputerPanel({
           ) : null}
         </div>
       ) : null}
+      {backup && (
+        <div
+          role="status"
+          className="mt-2 flex items-start gap-2 rounded-[14px] border border-warning/40 px-3 py-2 text-body"
+        >
+          <HardDrive
+            aria-hidden
+            size={15}
+            strokeWidth={1.9}
+            className="mt-0.5 shrink-0 text-warning"
+          />
+          <div className="min-w-0">
+            <p>{backup.reason}</p>
+            {backup.detail && (
+              <p className="mt-1 text-caption text-muted-foreground">{backup.detail}</p>
+            )}
+          </div>
+        </div>
+      )}
       {warn && (
         <div
           data-testid="computer-disk-warning"
@@ -307,10 +329,20 @@ function ComputerPreview({
   onRelease,
   hasControl,
   takingControl,
+  onComputerRestarted,
 }: Omit<
   ComputerPanelProps,
-  "cleaningUpDisk" | "onCleanUpDisk" | "onDismissDiskWarning" | "onExpandDisk"
+  | "cleaningUpDisk"
+  | "onCleanUpDisk"
+  | "onDismissDiskWarning"
+  | "onExpandDisk"
+  | "onDismissRestartNotice"
 >) {
+  const showRestartMenu =
+    Boolean(onComputerRestarted) &&
+    !computerScreenError &&
+    computer?.state === "running" &&
+    !computerOpen;
   // A clickable preview invites a boot that costs money, so an idle computer only wakes from its button.
   const idle =
     !computerOpen &&
@@ -386,6 +418,12 @@ function ComputerPreview({
     canOpen || (showingScreen && (controlling || taking || onTakeControl || fps !== null)),
   );
   const showBootingState = Boolean(computerBooting || booting || computer?.state === "booting");
+  // Errors can grow past the preview ratio so their stacked recovery actions stay visible.
+  const previewSizing = computerScreenError
+    ? "py-6"
+    : showingRecoveryHint
+      ? ""
+      : "aspect-[16/10] overflow-hidden";
   return (
     <div>
       <div className="relative rounded-xl">
@@ -396,9 +434,7 @@ function ComputerPreview({
           data-state={
             computer?.state === "running" && !runsOnUserMachine(computer) ? "running" : undefined
           }
-          className={`group relative rounded-xl bg-muted/50 ${
-            showingRecoveryHint ? "" : "aspect-[16/10] overflow-hidden"
-          }`}
+          className={`group relative rounded-xl bg-muted/50 ${previewSizing}`}
         >
           {computerOpen ? (
             <div className="grid h-full place-items-center text-body text-muted-foreground/80">
@@ -475,6 +511,17 @@ function ComputerPreview({
             data-testid="computer-preview-control-ring"
             className="pointer-events-none absolute -inset-[2px] rounded-[14px] ring-2 ring-emerald-400/80"
           />
+        ) : null}
+        {showRestartMenu && onComputerRestarted ? (
+          <div className="absolute end-2 top-2 z-10">
+            <ComputerRestartButton
+              botId={bot.id}
+              computer={computer}
+              onChanged={onComputerRestarted}
+              variant="menu"
+              className="bg-background/90 text-muted-foreground shadow-md ring-1 ring-foreground/10 hover:bg-background"
+            />
+          </div>
         ) : null}
       </div>
       {showFooter ? (

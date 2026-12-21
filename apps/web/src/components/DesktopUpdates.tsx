@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { DesktopUpdateState } from "@rakazo/contracts";
 import { CHANGELOG_URL } from "@rakazo/contracts";
-import { Button, SectionHeading, toast } from "@rakazo/ui-web";
+import { Button, SectionHeading, Spinner, toast } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { desktopBridge } from "../lib/platform/desktop";
@@ -13,12 +13,16 @@ function useDesktopUpdates() {
   const bridge = desktopBridge()?.update;
   const [state, setState] = useState<DesktopUpdateState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [installing, setInstalling] = useState(false);
   const [confirmedCheck, setConfirmedCheck] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [failureSeq, setFailureSeq] = useState(0);
   const pending = useRef(false);
   const revision = useRef(0);
+  const lastMessage = useRef<string | null>(null);
+  const hasChangeSignal = Boolean(bridge?.onChange);
 
-  // Each finished read schedules the next one, two seconds on.
+  // Older desktop shells without onChange fall back to a two-second read; new shells push signals.
   const [nextRefresh, setNextRefresh] = useState<object | null>(null);
   async function refresh() {
     if (!bridge) return;
@@ -26,6 +30,10 @@ function useDesktopUpdates() {
     try {
       const next = await bridge.state();
       if (started === revision.current && !pending.current) {
+        if (next.message && next.message !== lastMessage.current) {
+          setFailureSeq((n) => n + 1);
+        }
+        lastMessage.current = next.message;
         setState((current) =>
           current &&
           Object.entries(next).every(
@@ -34,17 +42,26 @@ function useDesktopUpdates() {
             ? current
             : next,
         );
+        if (next.message || (next.phase !== "ready" && next.phase !== "installing")) {
+          setInstalling(false);
+        }
       }
     } catch {
       // A disappearing bridge during shutdown should not interrupt the app.
     } finally {
-      setNextRefresh({});
+      if (!hasChangeSignal) setNextRefresh({});
     }
   }
   useEffect(() => {
     void refresh();
+    if (!bridge?.onChange) return;
+    return bridge.onChange(() => void refresh());
   }, [bridge]);
-  useTimeout(() => void refresh(), bridge && nextRefresh ? 2_000 : null, nextRefresh);
+  useTimeout(
+    () => void refresh(),
+    bridge && !hasChangeSignal && nextRefresh ? 2_000 : null,
+    nextRefresh,
+  );
 
   async function act(action: "check" | "install") {
     if (!bridge || pending.current) return;
@@ -53,11 +70,15 @@ function useDesktopUpdates() {
     setBusy(true);
     setError(null);
     if (action === "check") setConfirmedCheck(null);
-    if (action === "install" && state?.currentVersion) {
-      desktopPendingUpdateFromPreference.set(state.currentVersion);
+    if (action === "install") {
+      setInstalling(true);
+      if (state?.currentVersion) {
+        desktopPendingUpdateFromPreference.set(state.currentVersion);
+      }
     }
     try {
       const next = await bridge[action]();
+      lastMessage.current = next.message;
       setState(next);
       if (
         action === "check" &&
@@ -69,16 +90,35 @@ function useDesktopUpdates() {
       }
       if (next.phase === "error" || action === "install") {
         setError(next.message);
+        if (next.phase === "error" || next.message !== null) {
+          setFailureSeq((n) => n + 1);
+        }
+      }
+      if (
+        action === "install" &&
+        (next.message !== null || (next.phase !== "installing" && next.phase !== "ready"))
+      ) {
+        setInstalling(false);
       }
     } catch {
+      if (action === "install") setInstalling(false);
       setError(t`Could not complete the update. Try again.`);
+      setFailureSeq((n) => n + 1);
     } finally {
       revision.current++;
       pending.current = false;
       setBusy(false);
     }
   }
-  return { state, busy, error, act, confirmedCheck };
+  return {
+    state,
+    busy,
+    installing: state?.phase === "installing" || installing,
+    error,
+    failureSeq,
+    act,
+    confirmedCheck,
+  };
 }
 
 const UpdatesContext = createContext<ReturnType<typeof useDesktopUpdates> | null>(null);
@@ -91,18 +131,21 @@ export function DesktopUpdatesProvider({ children }: { children: ReactNode }) {
     active: false,
     version: null,
   });
-  const { state, error } = updates;
+  const { state, error, failureSeq } = updates;
+  const failureMessage = error ?? state?.message ?? null;
   useEffect(() => {
-    if (error) setDismissed({ active: false, version: null });
-  }, [error]);
+    if (failureSeq > 0) setDismissed({ active: false, version: null });
+  }, [failureSeq]);
   const isDismissed = dismissed.active && dismissed.version === (state?.availableVersion ?? null);
   const prompt = Boolean(
-    state && (state.phase === "ready" || (error && state.availableVersion)) && !isDismissed,
+    state &&
+      (state.phase === "ready" || (failureMessage && state.availableVersion)) &&
+      !isDismissed,
   );
-  // Keep the toast up while a retry runs, so a quick failure reuses it instead of racing
-  // its dismissal.
+  // Keep the toast up while a retry or install runs, so a quick failure reuses it instead of
+  // racing its dismissal.
   const [shown, setShown] = useState(false);
-  const visible = prompt || (shown && updates.busy);
+  const visible = prompt || (shown && (updates.busy || updates.installing));
   useEffect(() => {
     setShown(visible);
   }, [visible]);
@@ -128,7 +171,7 @@ function DesktopUpdatePrompt({ onLater }: { onLater: (version: string | null) =>
   const { t } = useLingui();
   const updates = useContext(UpdatesContext);
   if (!updates?.state) return null;
-  const { state, busy, error, act } = updates;
+  const { state, busy, installing, error, act } = updates;
   const downloading = state.phase === "downloading";
   const pct = Math.max(0, Math.min(100, state.percent ?? 0));
   return (
@@ -176,16 +219,25 @@ function DesktopUpdatePrompt({ onLater }: { onLater: (version: string | null) =>
           </p>
           <div className="flex items-center gap-2">
             <Button
-              disabled={busy}
+              disabled={busy || installing}
               onClick={() => void act(state.phase === "ready" ? "install" : "check")}
             >
-              {state.phase === "ready" ? (
+              {installing ? (
+                <>
+                  <Spinner aria-hidden="true" />
+                  <Trans>Restarting…</Trans>
+                </>
+              ) : state.phase === "ready" ? (
                 <Trans>Restart to update</Trans>
               ) : (
                 <Trans>Check for updates</Trans>
               )}
             </Button>
-            <Button variant="ghost" disabled={busy} onClick={() => onLater(state.availableVersion)}>
+            <Button
+              variant="ghost"
+              disabled={busy || installing}
+              onClick={() => onLater(state.availableVersion)}
+            >
               <Trans>Later</Trans>
             </Button>
           </div>
@@ -206,8 +258,15 @@ export function useDesktopAppVersion(): string | null {
 
 export function useSidebarUpdate() {
   const updates = useContext(UpdatesContext);
+  const phase = updates?.state?.phase;
+  const downloading = phase === "available" || phase === "downloading";
+  const installing = phase === "installing" || Boolean(updates?.installing);
+  const percent = downloading ? Math.max(0, Math.min(100, updates?.state?.percent ?? 0)) : null;
   return {
-    available: updates?.state?.phase === "ready",
+    available: downloading || phase === "ready" || installing,
+    downloading,
+    installing,
+    percent,
     busy: updates?.busy ?? false,
     install: () => {
       void updates?.act("install");
@@ -218,7 +277,7 @@ export function useSidebarUpdate() {
 export function DesktopUpdateSection() {
   const updates = useContext(UpdatesContext);
   if (!updates?.state) return null;
-  const { state, busy, error, act, confirmedCheck } = updates;
+  const { state, busy, installing, error, act, confirmedCheck } = updates;
   const ready = state.phase === "ready";
   const downloading = state.phase === "available" || state.phase === "downloading";
   return (
@@ -243,10 +302,15 @@ export function DesktopUpdateSection() {
         </div>
         <Button
           variant="outline"
-          disabled={busy || downloading || state.phase === "checking"}
+          disabled={busy || installing || downloading || state.phase === "checking"}
           onClick={() => void act(ready ? "install" : "check")}
         >
-          {ready ? (
+          {installing ? (
+            <>
+              <Spinner aria-hidden="true" />
+              <Trans>Restarting…</Trans>
+            </>
+          ) : ready ? (
             <Trans>Restart to update</Trans>
           ) : downloading ? (
             <Trans>Downloading…</Trans>

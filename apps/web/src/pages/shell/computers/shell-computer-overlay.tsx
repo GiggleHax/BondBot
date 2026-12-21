@@ -25,7 +25,7 @@ export function ShellComputerOverlay({
     <ComputerOverlay
       {...props}
       composerRunning={props.bot.status !== "idle"}
-      sending={stop.pending}
+      stopping={stop.pending}
       sendError={stop.error ? t`Failed to stop` : null}
       onStopRun={() => stop.run(props.bot.id)}
     />

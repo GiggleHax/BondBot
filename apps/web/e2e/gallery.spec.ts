@@ -36,6 +36,43 @@ test("gallery shows a tool's question as plain text with its form", async ({ pag
   await captureScreenshot(page, testInfo, "tool-question-card");
 });
 
+test("gallery renders a question's Markdown detail and keeps a draft as written", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/e2e/fixtures/gallery.html?scenario=questions&theme=light");
+  const details = page.getByTestId("ask-detail");
+  await expect(details).toHaveCount(2);
+  // A draft the person is asked to read keeps every character.
+  await expect(details.first()).toHaveText("Thanks Sam, Tuesday at 2 pm works for me.");
+  await expect(details.first().locator("strong")).toHaveCount(0);
+  await expect(details.last().locator("strong")).toHaveText([
+    "Sender verified:",
+    "Delete:",
+    "Approve:",
+  ]);
+  await expect(details.last()).not.toContainText("**");
+  await details.last().scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "question-markdown-detail");
+  const card = page.getByTestId("question-card").filter({ hasText: "Acme Deals" });
+  const choice = card.getByRole("button", { name: /Delete/ });
+  await choice.click();
+  await expect(choice).toHaveAttribute("aria-pressed", "true");
+});
+
+test("gallery shows routine changes as small rows", async ({ page }, testInfo) => {
+  await page.goto("/e2e/fixtures/gallery.html?scenario=routines&theme=light");
+  const rows = page.getByTestId("routine-event-row");
+  await expect(rows).toHaveText([
+    'Created routine "Morning stretch"',
+    'Updated routine "Morning stretch"',
+    'Updated routine "Morning stretch"',
+    'Disabled routine "Morning stretch"',
+    'Enabled routine "Morning stretch"',
+    'Deleted routine "Morning stretch"',
+  ]);
+  await captureScreenshot(page, testInfo, "routine-change-rows");
+});
+
 test("gallery renders every chat scenario in both themes", async ({ page }, testInfo) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

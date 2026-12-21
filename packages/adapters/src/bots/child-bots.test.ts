@@ -2967,7 +2967,13 @@ describe("archiveBot", () => {
     expect(stop).toHaveBeenCalledOnce();
     expect(updateMany).toHaveBeenLastCalledWith({
       where: { id: "computer-1", state: "running", providerRef: "provider-1" },
-      data: { state: "stopped", runningSince: null, providerStartedAt: null },
+      data: {
+        state: "stopped",
+        awakeUntil: null,
+        lastForegroundAt: null,
+        runningSince: null,
+        providerStartedAt: null,
+      },
     });
   });
 
@@ -3007,7 +3013,13 @@ describe("archiveBot", () => {
       expect(updates.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: "c-1", state: { notIn: ["running", "quarantined"] } },
-          data: { state: "stopped", runningSince: null, providerStartedAt: null },
+          data: {
+            state: "stopped",
+            awakeUntil: null,
+            lastForegroundAt: null,
+            runningSince: null,
+            providerStartedAt: null,
+          },
         }),
       );
 

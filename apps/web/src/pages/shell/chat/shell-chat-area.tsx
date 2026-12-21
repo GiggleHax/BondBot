@@ -79,8 +79,9 @@ export function ShellChatArea({
   clearScrollRequest,
   jumpToReplyMessage,
   read,
-  loadOlder,
-  loadingOlder,
+  paging,
+  startSideChat,
+  sideChats,
   refreshActiveThread,
   replyToMessage,
   quoteMessage,
@@ -150,8 +151,9 @@ export function ShellChatArea({
   clearScrollRequest: Jump["clearScrollRequest"];
   jumpToReplyMessage: Jump["jumpToReplyMessage"];
   read: ReturnType<typeof useChatRead>;
-  loadOlder: Sync["loadOlder"];
-  loadingOlder: Sync["loadingOlder"];
+  paging: Sync["paging"];
+  startSideChat?: Composer["startSideChat"];
+  sideChats?: TranscriptProps["sideChats"];
   refreshActiveThread: Sync["refreshActiveThread"];
   replyToMessage: Actions["replyToMessage"];
   quoteMessage: Actions["quoteMessage"];
@@ -390,6 +392,7 @@ export function ShellChatArea({
           }
           composer={
             <ChatComposerArea
+              startSideChat={startSideChat}
               composer={composer}
               inGroup={inGroup}
               groupId={groupId}
@@ -435,7 +438,7 @@ export function ShellChatArea({
               className={`flex min-h-0 min-w-0 flex-1 flex-col ${screenDockActive && active && !computerOpen ? "-mt-20" : ""}`}
             >
               <Transcript
-                meId={userId}
+                sideChats={sideChats}
                 scrollRef={thread.messageScroll}
                 scrollRequest={scrollRequest}
                 onScrollRequestHandled={clearScrollRequest}
@@ -444,11 +447,10 @@ export function ShellChatArea({
                 markedUnreadMessageId={read.markedUnreadMessageId}
                 showToolActivity={showToolActivity}
                 unreadAfterSeq={read.unreadAfterSeq}
-                loadingOlder={loadingOlder}
+                {...paging}
                 userBubble={userBubble}
                 botBubble={botBubble}
                 onCallBack={onCallBack}
-                onLoadOlder={loadOlder}
                 onOpenBot={openBot}
                 onAnswer={composer.answerMessage}
                 onReply={replyToMessage}

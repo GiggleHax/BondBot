@@ -173,6 +173,13 @@ export default function SettingsLayout() {
         }}
       />
       <Stack.Screen
+        name="organization/activity"
+        options={{
+          ...glassHeaderOptions(t`Activity log`),
+          contentStyle: { backgroundColor: native.groupedPage },
+        }}
+      />
+      <Stack.Screen
         name="organization/models"
         options={{
           ...glassHeaderOptions(t`Models`),

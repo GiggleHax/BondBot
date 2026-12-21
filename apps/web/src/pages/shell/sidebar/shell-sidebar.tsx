@@ -64,6 +64,7 @@ type AppMarks = Array<{ name: string; logo?: string | null }>;
 import { SidebarHeader } from "./sidebar-header";
 import { useBotsSidebarHidden } from "./sidebar-layout";
 import { SidebarPins } from "./sidebar-pins";
+import { useDragEdgeScroll } from "./use-drag-edge-scroll-lazy";
 import type { SidebarSearch } from "./use-sidebar-search";
 
 const PointAskOffer = lazyComponent(() => import("./PointAskOffer").then((m) => m.PointAskOffer));
@@ -183,6 +184,7 @@ export function ShellSidebar({
   const wideRail = isWideAppRail();
   const [onboardingVisible, setOnboardingVisible] = useState(true);
   const workspaceApps = useWorkspaceApps();
+  const dragEdgeScroll = useDragEdgeScroll();
   const {
     query,
     setQuery,
@@ -288,6 +290,7 @@ export function ShellSidebar({
               />
             </InputGroup>
           )}
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: drag handlers only observe roster/pin HTML5 drags so the list can edge-scroll; rows keep the keyboard Move to path. */}
           <div
             ref={scrollRef}
             data-roster-list=""
@@ -297,6 +300,10 @@ export function ShellSidebar({
                 ? (event) => bulk.handleContainerPointerDown(event, event.currentTarget)
                 : undefined
             }
+            onDragStart={dragEdgeScroll.onDragStart}
+            onDragOver={dragEdgeScroll.onDragOver}
+            onDragLeave={dragEdgeScroll.onDragLeave}
+            onDrop={dragEdgeScroll.onDrop}
             className={`rk-scroll scroll-fade-y scroll-fade-12 relative isolate flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pb-2.5 ${
               bulk?.marqueeRect ? "select-none" : ""
             }`}
@@ -404,6 +411,7 @@ export function ShellSidebar({
             <ErrorBoundary fallback={<SectionLoadFailed />}>
               <Suspense>
                 <OnboardingChecklist
+                  shown={!mini && (!isMobile || mobileOpen)}
                   onVisibleChange={setOnboardingVisible}
                   onWriteMessage={() => setMobileOpen(false)}
                   onOpenIntegrations={() => {
@@ -427,7 +435,8 @@ export function ShellSidebar({
             {!onboardingVisible ? <PasskeyOffer /> : null}
             {desktopBridge()?.pointAskSettings?.setup && !mini && !onboardingVisible ? (
               <Suspense fallback={null}>
-                <PointAskOffer visible={!mini && !onboardingVisible} />
+                {/* Pause the sidebar promotion while keeping shortcut setup resumable. */}
+                <PointAskOffer visible={false} />
               </Suspense>
             ) : null}
             {changelog && !mini && !onboardingVisible ? (

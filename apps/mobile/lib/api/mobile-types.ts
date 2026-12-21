@@ -40,6 +40,9 @@ export type MobileBot = Pick<
   | "crossSpaceCommunication"
   | "dailyCheckIns"
   | "meetingsEnabled"
+  | "meetingVoiceAvailable"
+  | "speakInInternalMeetings"
+  | "speakInExternalMeetings"
 > &
   Partial<
     Pick<
@@ -78,6 +81,7 @@ export type MobileMe = Pick<
   | "hostCredentialProvider"
   | "hostCredentialSource"
   | "needsModel"
+  | "starterCredits"
   | "isDeploymentOwner"
   | "needsSignupSurvey"
   | "billingEnabled"

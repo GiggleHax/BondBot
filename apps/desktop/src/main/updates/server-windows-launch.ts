@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { app, net } from "electron";
-import { desktop } from "../desktop-state.js";
+import { desktop, permissionTarget } from "../desktop-state.js";
 import { resolveStartupTarget, serverHeadersFor } from "../setup/setup-config.js";
 import { reportDesktopError } from "../system/monitoring.js";
-import { remoteServerOrigin, resolveSessionForTarget } from "../windows/app-window.js";
+import { resolveSessionForTarget } from "../windows/app-window.js";
 import type { ElectronAutoUpdater, UpdaterEnvironment } from "./auto-update.js";
 import { DesktopUpdateController } from "./auto-update.js";
 import { verifyDownloadedLinuxUpdate } from "./linux-update-signature.js";
@@ -12,6 +12,18 @@ import {
   createServerWindowsAutoUpdater,
   removeStaleWindowsInstallers,
 } from "./server-windows-update.js";
+
+function remoteServerOrigin(): string | null {
+  if (desktop.currentSetup?.mode === "new") return null;
+  const target = permissionTarget()?.url;
+  if (!target) return null;
+  try {
+    const parsed = new URL(target);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.origin : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The server whose builds update this app: the one on screen, else the saved one. */
 function configuredRemoteOrigin(): string | null {

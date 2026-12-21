@@ -12,13 +12,13 @@ import {
   HELPER_RESULT_TRIGGER,
   isAppConnectionFollowUp,
   isCallClientNonce,
+  isConversationalRun,
   isOwnerStartedRun,
   messagingChannelPrivacyBlock,
   messagingDmSurfaceNote,
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
 import {
-  hasActiveComputerControl,
   mayBeChannelMessage,
   mayCreateBots,
   PrivateChatComputerOffError,
@@ -35,7 +35,6 @@ import { routineSleepNotAfter, scheduleComputerSleep } from "../../computers/com
 import {
   provisionComputer,
   screenLeaseIdForRun,
-  toComputerRef,
   waitForRunComputerLease,
 } from "../../computers/computer-lifecycle.js";
 import { resolveComputerRunModel } from "../../computers/computer-model-settings.js";
@@ -82,7 +81,7 @@ import {
   currentTurnFilesInstruction,
   recentThreadFilesInstruction,
 } from "../../storage/thread-artifacts.prompt.js";
-import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
+import { helperToolAllowed } from "../../tasks/background-helpers.js";
 import { TASK_CATALOG_GUIDANCE } from "../../tasks/task-catalog.prompt.js";
 import { agentConnectionTools } from "../../tools/builtin.tool-definition.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
@@ -114,9 +113,8 @@ import { refreshTakeoverContinuePlan } from "../turn/takeover-resume.js";
 import { historyReplaysOutsideContent, historyToolResults } from "../turn/tool-step-calls.js";
 import type { ThreadHistory, TurnContext } from "./run-assembly-history.js";
 import type { ConnectedRun, RunRecords, SavedTurn } from "./run-assembly-records.js";
-import { loadRunSourceMessage } from "./run-assembly-records.js";
 import { runBrowserRouting } from "./run-browser-routing.js";
-import { lazyRunComputer } from "./run-computer.js";
+import { lazyRunComputer, runningComputerForSave, workspaceSaveTarget } from "./run-computer.js";
 import { BOT_DIRECTORY_LIMIT } from "./run-instructions.prompt.js";
 import { runReplyMode } from "./run-replies.prompt.js";
 import { createRunTrustLoaders } from "./run-trust.js";
@@ -303,11 +301,9 @@ export async function prepareRunComputer(
       earlierFiles.computerStarted();
       computerUse.screenRelease = { computer, context, keepWarm: false };
       recordComputerDisk(deps, storedComputer.id, computer, context, storedComputer.diskLimitBytes);
-      scheduleComputerSleep(
-        deps.jobs,
-        storedComputer.id,
-        run.trigger === "routine" && computer.started === true ? routineSleepNotAfter() : undefined,
-      );
+      const sleepAt =
+        !isConversationalRun(run.trigger) && computer.started ? routineSleepNotAfter() : undefined;
+      scheduleComputerSleep(deps.jobs, storedComputer.id, sleepAt);
       await prepareBrowserRouting(computer);
       // Earlier attachments wait for the computer's first use; every start copies them
       // again, so they need no checkpoint, and each copy logs and skips its own failure.
@@ -325,39 +321,38 @@ export async function prepareRunComputer(
     (await deps.sandbox.provisionKind?.(storedComputer.homeKey)) ?? storedComputer.kind;
   const computerAvailable = !computerOff && !sandboxKindCapabilities(computerKind).unavailable;
   const workspaceCheckpoint = createRunWorkspaceCheckpoint(
-    async () => {
-      // A save would close the browsers on the user who has the screen.
-      if (hold.takeover.heldForTakeover) return;
+    async (target) => {
+      const report = (outcome: string) => {
+        if (target)
+          getLogger().info("computer.checkpoint_resume", {
+            outcome,
+            "computer.id": storedComputer.id,
+          });
+      };
+      if (hold.takeover.heldForTakeover) return report("user_control");
       let computer = runComputer.ready;
-      if (!computer && hold.takeover.resumeCheckpoint) {
-        // A resumed turn that used no tools still saves the takeover, but never starts a computer.
-        const current = await deps.prisma.computer.findUnique({
-          where: { id: storedComputer.id },
-          select: {
-            state: true,
-            providerRef: true,
-            kind: true,
-            homeKey: true,
-            controlHolder: true,
-            controlLeaseId: true,
-            controlLeaseExpiresAt: true,
-          },
-        });
-        // The user may have taken the screen again since answering.
-        if (
-          current?.state === "running" &&
-          current.providerRef &&
-          !hasActiveComputerControl(current)
-        )
-          computer = toComputerRef(current);
+      if (!computer && (target || hold.takeover.resumeCheckpoint)) {
+        computer = await runningComputerForSave(deps.prisma, storedComputer.id);
       }
-      if (!computer) return;
-      await checkpointRunComputerWorkspace(deps, storedComputer, computer, context, {
-        requireNoUserControl: Boolean(hold.takeover.resumeCheckpoint),
-      });
+      if (!computer) return report("unavailable");
+      if (target && workspaceSaveTarget(storedComputer.id, computer) !== target)
+        return report("replaced");
+      report("started");
+      const revision = await checkpointRunComputerWorkspace(
+        deps,
+        storedComputer,
+        computer,
+        { ...context, signal: runAbortController.signal },
+        {
+          requireNoUserControl: Boolean(hold.takeover.resumeCheckpoint),
+          resumedSave: Boolean(target),
+        },
+      );
+      report(revision ? "saved" : "skipped");
     },
     { id: storedComputer.id, kind: computerKind },
-    context.signal,
+    runAbortController.signal,
+    () => ({ shuttingDown: Boolean(deps.shutdownSignal?.aborted), leaseValid: hold.lease.valid }),
   );
   const pendingTurnFiles: MessageBlock[][] = computerAvailable ? [turnBlocks ?? []] : [];
   let copyingTurnFiles = Promise.resolve();
@@ -478,8 +473,15 @@ export async function resolveRunCapabilities(
   const { deps, run, runId } = hold;
   const { pinnedTurnModels, savedComputerMode, resolveCheckpointModel, storedTurnCheckpoint } =
     parts.saved;
-  const { bot, messagingChannelRun, nonOwnerChatRun, conversationRun, conversationThread, origin } =
-    parts.records;
+  const {
+    bot,
+    messagingChannelRun,
+    nonOwnerChatRun,
+    conversationRun,
+    conversationThread,
+    origin,
+    sourceMessage,
+  } = parts.records;
   const { cloudAgentPromise } = parts.connected;
   const { people } = parts.thread;
   const { credential, resolved, runModelId, runModelProvider, scripted, thinkingLevel } =
@@ -500,7 +502,6 @@ export async function resolveRunCapabilities(
     paymentWalletEnabled,
     held,
     computerModel,
-    sourceMessage,
     emailName,
     cloudAgent,
   ] = await Promise.all([
@@ -552,7 +553,6 @@ export async function resolveRunCapabilities(
             { userId: run.userId, spaceId: run.spaceId },
             mainRunModel,
           ),
-    loadRunSourceMessage(hold),
     deps.inboundEmailDomain
       ? deps.prisma.botEmailAddress.findUnique({
           where: { botId: bot.id },
@@ -607,7 +607,12 @@ export async function resolveRunCapabilities(
     modelSeesImages ||
     Boolean(computerModel || savedComputerMode);
   const graphicalToolsAllowed = graphical && acceptsImages && !heldForTakeover;
-  const pageBrowserAllowed = graphical && browser.describe().capabilities.page && !heldForTakeover;
+  // One deployment can run computers on providers with and without the page tools.
+  const pageBrowserAllowed =
+    graphical &&
+    browser.describe().capabilities.page &&
+    ((await deps.sandbox.offersPageBrowser?.(parts.computer.storedComputer.homeKey)) ?? true) &&
+    !heldForTakeover;
   const disabledBuiltinTools = disabledBuiltinToolSet(bot.disabledBuiltinTools);
   const replyMode = runReplyMode(run.trigger, bot.replyMode, disabledBuiltinTools);
   const botEmail = emailName ? `${emailName.name}@${deps.inboundEmailDomain}` : null;
@@ -822,7 +827,7 @@ export async function selectRunTools(
       routineItemsEnabled: Boolean(parts.records.routineItems),
       meetingTranscriptsAvailable: parts.meetingTranscriptsAvailable,
       teamChatCapabilities: await teamChatRunCapabilities(deps, run, conversationThread),
-      memoryArchiveAvailable: parts.turnContext.memoryArchiveAvailable,
+      nativeMemoryEnabled: parts.turnContext.nativeMemoryEnabled,
       computerAvailable,
       devSandboxesAvailable: sandbox?.available,
       graphicalToolsAllowed,
@@ -868,9 +873,7 @@ export async function selectRunTools(
       emailClaimable: Boolean(deps.inboundEmailDomain) && !emailName && run.userId === bot.userId,
       emailSend: Boolean(deps.email),
       contextPolicy: botContextPolicy,
-    }).filter(
-      (tool) => tool.name !== "run_subagent" || backgroundHelpersAllowed({ trigger: run.trigger }),
-    ),
+    }).filter((tool) => helperToolAllowed(tool.name, run.trigger)),
     // Cross-owner agent connections only exist for chat-linked bots. The chat link is its
     // creator's, and a connected agent's messages run as them, so only their runs may
     // open, approve or use one.

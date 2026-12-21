@@ -30,7 +30,13 @@ import {
   createPersistentLoginStore,
 } from "./auth/persistent-login.js";
 import { registerPersistentLoginIpc } from "./auth/persistent-login-ipc.js";
-import { appWindowTargets, desktop, permissionTarget, pointAskWindow } from "./desktop-state.js";
+import {
+  appWindowTargets,
+  desktop,
+  deviceServerOrigin,
+  permissionTarget,
+  pointAskWindow,
+} from "./desktop-state.js";
 import { deviceName, remoteComputerRoot } from "./devices/user-device.js";
 import { confirmBrowserEgress, registerUserDeviceIpc } from "./devices/user-device-ipc.js";
 import { createWindowDevices } from "./devices/window-devices.js";
@@ -152,7 +158,6 @@ import {
   markOnce,
   pendingAppAppearanceSave,
   probeAccessDocument,
-  remoteServerOrigin,
   resolveSessionForTarget,
   ServerUnavailable,
   sessionLoading,
@@ -237,7 +242,7 @@ async function saveHostChoice(computerHost: "docker" | "this-mac") {
 const localComputerChoice = createLocalComputerChoice({
   save: saveHostChoice,
   revoke: () => desktop.hostComputer?.revoke(),
-  settled: () => installApplicationMenu(),
+  settled: syncHostComputerAccess,
 });
 const persistHostChoice = localComputerChoice.persist;
 const revokeLocalComputerAccess = localComputerChoice.revoke;
@@ -615,13 +620,10 @@ function syncHostComputerAccess() {
     return;
   }
   const local =
-    desktop.currentSetup?.mode === "new" &&
-    desktop.mainWindow !== null &&
-    !desktop.mainWindow.isDestroyed() &&
-    appWindowTargets.get(desktop.mainWindow) === desktop.localStack.webUrl();
+    desktop.currentSetup?.mode === "new" && permissionTarget()?.url === desktop.localStack.webUrl();
   if (!local && managedWindowOpen()) desktop.hostComputer?.pause();
   else desktop.hostComputer?.activate(local);
-  desktop.userDevices = windowDevices?.select(remoteServerOrigin());
+  desktop.userDevices = windowDevices?.select(deviceServerOrigin());
   installApplicationMenu();
   refreshTray?.();
 }
@@ -1017,7 +1019,7 @@ app.whenReady().then(async () => {
     createComputerAccessHandler({
       isSwitching: isSetupSaveInProgress,
       persistHostChoice: () => persistHostChoice("this-mac"),
-      installApplicationMenu,
+      syncHostComputerAccess,
       prepareAccess: prepareComputerAccess,
     }),
   );

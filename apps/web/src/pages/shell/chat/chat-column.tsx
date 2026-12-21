@@ -2,14 +2,16 @@ import type { CSSProperties, PointerEvent, ReactNode, RefObject } from "react";
 import { useMemo, useRef, useState } from "react";
 import { CallReturnBar } from "../../../components/call/CallCard";
 import { ThemeBackdrop } from "../../../components/theme-backdrop/ThemeBackdrop";
+import type { CartComposer } from "../../../lib/composer/cart-composer";
+import { CartComposerContext } from "../../../lib/composer/cart-composer";
 import { AttachmentPlaybackPausedContext } from "../../../lib/pages/attachment-playback-context";
 import { chatSurfaceTokens, isLightSurface } from "../../../lib/preferences/chat-bubble-colors";
 import type { ChatTarget } from "../../../lib/query/query";
 import { FileDropZoneContext } from "../composer/use-composer-file-drop";
 import type { PointAsk } from "../point-ask/use-point-ask";
+import { ChatCartProvider } from "./chat-cart";
 import { ChatFindBar } from "./chat-find-bar";
 import { MessagePinsProvider } from "./message-pins";
-import "./chat-top-fade.css";
 
 /** The open chat's column beside the sidebar: its floating header, find bar, body and composer. */
 export function ChatColumn({
@@ -20,6 +22,7 @@ export function ChatColumn({
   onCloseFind,
   header,
   pinTarget,
+  cartThreadId,
   onJumpToMessage,
   chatBackground,
   onEmptyAreaPointerDown,
@@ -36,6 +39,7 @@ export function ChatColumn({
   onCloseFind: () => void;
   header: ReactNode;
   pinTarget?: ChatTarget;
+  cartThreadId?: string;
   onJumpToMessage?: (messageId: string) => void;
   chatBackground?: string | null;
   onEmptyAreaPointerDown?: (event: PointerEvent<HTMLElement>) => void;
@@ -44,6 +48,7 @@ export function ChatColumn({
   pointAsk?: PointAsk | null;
 }) {
   const chatColumnRef = useRef<HTMLDivElement>(null);
+  const cartComposer = useRef<CartComposer | null>(null);
   const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
   const surfaceStyle = useMemo(
     () => chatSurfaceTokens(chatBackground ?? null) as CSSProperties | undefined,
@@ -95,7 +100,7 @@ export function ChatColumn({
         <div
           aria-hidden="true"
           data-testid="chat-top-fade"
-          className="chat-top-fade pointer-events-none absolute inset-x-0 top-0 z-[5] print:hidden"
+          className="header-fade h-(--chat-top-clearance) pointer-events-none absolute inset-x-0 top-0 z-[5] print:hidden"
         />
         {findOpen ? (
           <div className="absolute end-3 top-14 z-20">
@@ -103,13 +108,22 @@ export function ChatColumn({
           </div>
         ) : null}
         <MessagePinsProvider target={pinTarget} onJump={onJumpToMessage}>
-          {header}
-          <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
-            {children}
-          </AttachmentPlaybackPausedContext>
+          <ChatCartProvider
+            key={cartThreadId}
+            target={pinTarget}
+            threadId={cartThreadId}
+            composer={cartComposer}
+          >
+            {header}
+            <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
+              {children}
+            </AttachmentPlaybackPausedContext>
+          </ChatCartProvider>
         </MessagePinsProvider>
       </div>
-      <FileDropZoneContext value={dropZone}>{composer}</FileDropZoneContext>
+      <CartComposerContext value={cartComposer}>
+        <FileDropZoneContext value={dropZone}>{composer}</FileDropZoneContext>
+      </CartComposerContext>
     </main>
   );
 }

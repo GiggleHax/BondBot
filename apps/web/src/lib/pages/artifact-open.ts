@@ -2,6 +2,11 @@ import { isAbortError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { recheckSessionOnUnauthorized, selectedSpaceId, withSpaceHeaders } from "../query/rpc";
 
+// A stalled upload fails rather than holding its send open; the deadline grows with the file, so
+// a slow connection that is still moving finishes.
+const UPLOAD_BASE_TIMEOUT_MS = 60_000;
+const UPLOAD_MIN_BYTES_PER_MS = 32;
+
 export type ArtifactTarget = { botId: string } | { groupId: string };
 
 export function decodeArtifactBase64(contentBase64: string) {
@@ -39,6 +44,9 @@ export async function uploadArtifactFile(
         spaceId,
       ),
       body: file,
+      signal: AbortSignal.timeout(
+        UPLOAD_BASE_TIMEOUT_MS + Math.ceil(file.size / UPLOAD_MIN_BYTES_PER_MS),
+      ),
     }),
   ).then((response) => response.json());
 }

@@ -44,6 +44,7 @@ const FEEDBACK_HEAD_BUDGET_MS = 250;
  */
 export function useThreadLiveSubscription({
   botId,
+  sideThreadId,
   chatThreadId,
   groupId,
   foreground,
@@ -70,6 +71,7 @@ export function useThreadLiveSubscription({
   markReadIfVisible,
 }: {
   botId?: string;
+  sideThreadId?: string;
   /** The bot's chat for this person: a new one, after a switch to or from private chats, starts over. */
   chatThreadId?: string;
   groupId?: string;
@@ -180,10 +182,14 @@ export function useThreadLiveSubscription({
           ? requestDeadline(FEEDBACK_HEAD_BUDGET_MS, "Feedback baseline timed out", abort.signal)
           : undefined;
         try {
-          const head = await rpc("threads/head", groupId ? { groupId } : { botId: botId! }, {
-            signal: deadline?.signal ?? abort.signal,
-            requestContext: threadContext && (await threadContext()),
-          });
+          const head = await rpc(
+            "threads/head",
+            groupId ? { groupId } : { botId: botId!, sideThreadId },
+            {
+              signal: deadline?.signal ?? abort.signal,
+              requestContext: threadContext && (await threadContext()),
+            },
+          );
           if (!current()) return;
           applyBoundaryCursor(head.cursor);
           return;
@@ -255,7 +261,7 @@ export function useThreadLiveSubscription({
         const seen = spaceAvailabilityGeneration();
         try {
           next = messageId
-            ? await rpc("threads/get", groupId ? { groupId } : { botId: botId! }, {
+            ? await rpc("threads/get", groupId ? { groupId } : { botId: botId!, sideThreadId }, {
                 requestContext: threadContext && (await threadContext()),
               })
             : await refresh();
@@ -306,7 +312,7 @@ export function useThreadLiveSubscription({
         try {
           liveSubscribed.current = true;
           await subscribeThread(
-            groupId ? { groupId } : { botId: botId! },
+            groupId ? { groupId } : { botId: botId!, sideThreadId },
             cursor,
             (event) => {
               if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) return;

@@ -61,9 +61,7 @@ import {
   resolveDeploymentModel,
   ScriptedAgentRuntime,
   SpaceMemoryProviderResolver,
-  StripeBillingProvider,
   startServerFoundation,
-  stripeBillingConfigFromEnv,
   UserDevices,
   verifyModelServesAgents,
   withHostComputerScreen,
@@ -96,10 +94,13 @@ import type { Hono } from "hono";
 import { finishStalledOrganizationDeletions } from "./account/account-deletion.js";
 import { authLibraryLogger } from "./auth/auth-library-failures.js";
 import { organizationEnrollment, scimDirectory } from "./auth/directory-route.js";
+import { requestSessions } from "./auth/request-session.js";
 import { accountLifecycleHooks } from "./auth/session-hooks.js";
 import { mobileAuthOrigins } from "./auth/trusted-origins.js";
+import { mountWatchCallRoute, watchCallAccess } from "./auth/watch-call-access.js";
 import { createBillingService } from "./billing/billing.js";
-import { localBillingProvider } from "./billing/provider.js";
+import { BILLING_WEBHOOK_MAX_BODY_BYTES, STORE_WEBHOOK_PATH } from "./billing/billing-webhook.js";
+import { billingProviders } from "./billing/provider.js";
 import { migratedSeatPool, startSeatWorker } from "./billing/seat-count.js";
 import { prepareMcpAuthorization } from "./bot-access/public-api-routes.js";
 import { createSpeechSummarizer } from "./calls/speech-summary.js";
@@ -114,6 +115,7 @@ import type { AppEnv } from "./env.js";
 import { loadEnv, withEnvOverrides } from "./env.js";
 import type { AppLifecycle } from "./http/app-lifecycle.js";
 import { createClientIpResolver, defaultTrustedProxies } from "./http/client-ip.js";
+import { readBoundedBody } from "./http/http-body.js";
 import { mountAppHttp } from "./http/mount-app-http.js";
 import { startPeriodicSweep } from "./http/periodic-sweep.js";
 import { moveMcpArgsIntoSecrets } from "./integrations/mcp-args-migration.js";
@@ -212,10 +214,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const runtimeEnv: RunRuntimeEnv = { ...env, inboundEmailDomain: env.inboundEmail?.domain };
   const logger = loggerOverride ?? createServiceLogger({ service: SERVICE_NAMES.api });
   installLogger(logger);
-  const stripeBilling = stripeBillingConfigFromEnv(env);
-  const billingProvider =
-    billingOverride ??
-    (stripeBilling ? new StripeBillingProvider(stripeBilling) : localBillingProvider(env));
+  const { store, billingProvider } = billingProviders(env, billingOverride);
   // Graphile holds one LISTEN connection for the lifetime of the billing worker.
   const seatUrl = env.realtimeDatabaseUrl === env.databaseUrl ? undefined : env.realtimeDatabaseUrl;
   const seatListener = billingProvider && !seatUrl ? 1 : 0;
@@ -225,6 +224,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     ? { prisma: prismaOverride, pool: undefined }
     : createDb(env.databaseUrl, {
         poolMax: poolMax + seatListener,
+        idleTimeoutMillis: parsePositiveInteger(process.env.DB_POOL_IDLE_MS, 0),
         applicationName: "rakazo-api",
         keyProvider: contentKeyProviderFromEnv(),
         encryptContent: env.contentEncryption,
@@ -325,6 +325,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     ? createBillingService({
         prisma,
         provider: billingProvider,
+        experiments,
+        ...(store && { store }),
         seatBackups: Boolean(seatPool),
         sandbox,
         mediaGeneration,
@@ -432,6 +434,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     webOrigin: env.webOrigin,
     signupsEnabled: env.signupsEnabled,
     signupAllowlist: env.signupAllowlist,
+    blockDisposableEmails: env.blockDisposableEmails,
     admitsSignup: env.desktopStackToken ? localSignupAdmitter(env.desktopStackToken) : undefined,
     phonePairingEnabled: env.desktopPhonePairing === true,
     email,
@@ -500,6 +503,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       billingEnabled: modelCreditsEnabled,
       phoneCalls: phoneCalls.service,
       analytics,
+      experiments,
       mediaGeneration,
       meetingWork: meetingProvider && meetings.work.bind(meetings),
       meetingCalendar,
@@ -553,6 +557,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const reconciler = inMemoryJobs
     ? createRunReconciler(
         {
+          analytics,
           prisma,
           secretStore: secrets,
           phoneCalls: phoneCalls.service,
@@ -703,50 +708,67 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   };
   const router = createRouter(routerDeps);
   let seatWorker: Awaited<ReturnType<typeof startSeatWorker>>;
-  const { app, inFlight, voiceNotes, messagingRuntime, sessionActor, stopLargeUploadSweep } =
-    await mountAppHttp({
-      env,
-      logger,
-      clientIp,
-      auth,
-      prisma,
-      realtime,
-      secrets,
-      artifacts,
-      home,
-      sandbox,
-      jobs,
-      events,
-      email,
-      localEmailEmulator,
-      onEmailError,
-      billing,
-      billingProvider,
-      directory,
-      pushTokens,
-      deviceSessions,
-      meetings,
-      meetingProvider,
-      meetingMedia,
-      meetingCalendar,
-      userDeviceHub,
-      userDevices,
-      userDeviceSecret,
-      browserEgressEnabled,
-      messaging,
-      messagingInstallations,
-      messagingDelivery,
-      teamChat,
-      mcpAuth,
-      routerDeps,
-      router,
-      spaceDeletionDeps,
-      integrationProviders: [stack.composio, pipedream, connectors.digitalocean],
-      seatQueueDown: () => seatWorker?.down(),
+  const { app, inFlight, voiceNotes, messagingRuntime, stopLargeUploadSweep } = await mountAppHttp({
+    env,
+    logger,
+    clientIp,
+    auth,
+    prisma,
+    realtime,
+    secrets,
+    artifacts,
+    home,
+    sandbox,
+    jobs,
+    events,
+    email,
+    localEmailEmulator,
+    onEmailError,
+    billing,
+    billingProvider,
+    directory,
+    pushTokens,
+    deviceSessions,
+    meetings,
+    meetingProvider,
+    meetingMedia,
+    meetingCalendar,
+    userDeviceHub,
+    userDevices,
+    userDeviceSecret,
+    browserEgressEnabled,
+    messaging,
+    messagingInstallations,
+    messagingDelivery,
+    teamChat,
+    mcpAuth,
+    routerDeps,
+    router,
+    spaceDeletionDeps,
+    integrationProviders: [stack.composio, pipedream, connectors.digitalocean],
+    seatQueueDown: () => seatWorker?.down(),
+  });
+  if (billing && billingProvider && store) {
+    app.post(STORE_WEBHOOK_PATH, async (c) => {
+      const raw = await readBoundedBody(c.req.raw, BILLING_WEBHOOK_MAX_BODY_BYTES);
+      if (raw === null) return c.json({ error: "Payload too large" }, 413);
+      try {
+        const event = await store.parseNotification(raw, c.req.raw.headers);
+        if (!event) return c.json({ error: "Invalid signature" }, 401);
+        if (event !== "ignored") await billing.syncStorePurchase(event.purchaseToken);
+        return c.json({ ok: true });
+      } catch {
+        getLogger().warn("store subscription sync failed");
+        return c.json({ error: "Sync failed" }, 503);
+      }
     });
+  }
+  const sessions = requestSessions({ auth, prisma });
+  const watch = watchCallAccess({ prisma, authSecret: env.authSecret, sessions });
+  if (env.phoneCallsEnabled) mountWatchCallRoute(app, watch, env);
   seatWorker = await startSeatWorker(seatPool, billing, REQUEST_DRAIN_MS, seatUrl);
   app.route("/", desktopSsoRoutes(analytics));
-  const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, sessionActor, botUserDevices);
+  const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, watch.callActor, botUserDevices);
   app.use("*", logRouteMiss);
 
   let stopped: Promise<void> | undefined;

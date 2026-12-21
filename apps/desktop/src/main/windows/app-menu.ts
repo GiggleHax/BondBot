@@ -1,6 +1,5 @@
 import type { DesktopMenuCommand, DesktopSetup, DesktopUpdateState } from "@rakazo/contracts";
-import type { BrowserWindow } from "electron";
-import { app, dialog, Menu, powerMonitor } from "electron";
+import { app, BrowserWindow, dialog, Menu, powerMonitor } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
 import {
@@ -11,7 +10,6 @@ import {
 import type { createLocalComputerChoice } from "../this-computer/local-settings.js";
 import { quitAndStopBotsItem } from "../this-computer/stop-local-stack.js";
 import { updaterSupport } from "../updates/auto-update.js";
-import { remoteServerOrigin } from "./app-window.js";
 import { revealSecondInstanceWindow, secondInstanceWindow } from "./second-instance.js";
 import { switchServer } from "./server-switch.js";
 
@@ -89,9 +87,9 @@ export async function installUpdate(options?: { silent?: boolean }) {
     return desktop.desktopUpdater.state();
   }
   const state = await desktop.desktopUpdater.install(options);
-  // A failed install stays ready for retry but reports a message. Restore normal
+  // A failed install returns to ready for retry and reports a message. Restore normal
   // window behavior while the user keeps working after that failure.
-  if (state.phase !== "ready" || state.message !== null) desktop.quitting = false;
+  if (state.phase !== "installing" || state.message !== null) desktop.quitting = false;
   return state;
 }
 const AWAY_SECONDS = 3 * 60;
@@ -129,7 +127,16 @@ export function followUpdateState(rebuildMenu: () => void) {
       progressWindow.setProgressBar(-1);
     progressWindow = window;
     if (window && !window.isDestroyed()) {
-      window.setProgressBar(state.phase === "downloading" ? (state.percent ?? 0) / 100 : -1);
+      window.setProgressBar(
+        state.phase === "downloading"
+          ? (state.percent ?? 0) / 100
+          : state.phase === "installing"
+            ? 2
+            : -1,
+      );
+    }
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send("desktop.update.changed");
     }
     if (state.phase !== phase) {
       phase = state.phase;
@@ -141,6 +148,7 @@ function updateMenuLabel(phase: DesktopUpdateState["phase"] | undefined) {
   if (phase === "checking") return t("Checking for Updates…");
   if (phase === "available" || phase === "downloading") return t("Downloading Update…");
   if (phase === "ready") return t("Restart to Update…");
+  if (phase === "installing") return t("Installing Update…");
   return t("Check for Updates…");
 }
 /**
@@ -245,7 +253,7 @@ export function applicationMenuInstaller({
     };
     const revokeComputerAccess: Electron.MenuItemConstructorOptions = {
       label: t("Revoke Local Computer Access"),
-      visible: remoteServerOrigin() === null && desktop.hostComputer?.isEnabled() === true,
+      visible: desktop.currentSetup?.mode === "new" && desktop.hostComputer?.isEnabled() === true,
       click: () => void revokeLocalComputerAccess().catch(() => undefined),
     };
     // Cmd+, is the macOS Settings chord, and no page keydown can see it: the OS takes
@@ -259,7 +267,10 @@ export function applicationMenuInstaller({
     const checkForUpdates: Electron.MenuItemConstructorOptions = {
       label: updateMenuLabel(updatePhase),
       enabled:
-        updatePhase !== "checking" && updatePhase !== "available" && updatePhase !== "downloading",
+        updatePhase !== "checking" &&
+        updatePhase !== "available" &&
+        updatePhase !== "downloading" &&
+        updatePhase !== "installing",
       visible: updaterSupport(updaterEnvironment).supported,
       click: () => void checkForUpdatesFromMenu(),
     };

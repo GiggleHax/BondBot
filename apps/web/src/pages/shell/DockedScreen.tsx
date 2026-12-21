@@ -335,11 +335,7 @@ export function DockedScreen({
     }
   };
   const onZoomDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (
-      controlling ||
-      (event.target as HTMLElement).closest('button, [role="dialog"]')
-    )
-      return;
+    if (controlling || (event.target as HTMLElement).closest('button, [role="dialog"]')) return;
     if (event.pointerType === "mouse") {
       if (event.button === 0) requestControlRef.current();
       return;

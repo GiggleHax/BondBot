@@ -11,6 +11,7 @@ import {
 } from "@rakazo/contracts";
 import {
   approvalMenuAnswers,
+  askDetailIsMarkdown,
   askOptionLetter,
   inlineCustomAskAnswer,
   isApprovalAccepted,
@@ -208,7 +209,6 @@ function PromptAskCard({
   const [error, setError] = useState<string | null>(null);
   const submitting = pendingAction !== null;
   const answered = block.status === "answered" || acceptedAnswer !== undefined;
-  const answeredQuestion = answered && isQuestionAskBlock(block);
   const displayedAnswer = block.status === "answered" ? block.answer : acceptedAnswer;
   const approvalActions = isApprovalAskBlock(block) ? block.actions : undefined;
   // The import option opens the importer instead of answering, so it has no place once answered.
@@ -427,17 +427,14 @@ function PromptAskCard({
       }
       data-chat-block={!answered && canAnswer ? "needs" : undefined}
       size={routineUpdate ? "md" : approvalActions && !block.instructionUpdate ? "lg" : "xl"}
-      className={cn(
-        "@container relative",
-        answeredQuestion && !optionQuestion && "opacity-50 [&_button:disabled]:opacity-100",
-      )}
+      className="@container relative"
     >
       <div className="flex items-start gap-2">
         <div
           className={cn(
             "min-w-0 flex-1 text-body-lg leading-[1.5] text-foreground",
             routineUpdate && "font-semibold",
-            optionQuestion && optionsClosed && "text-foreground/55",
+            optionQuestion && !answered && !canAnswer && "text-foreground/55",
           )}
         >
           {block.instructionUpdate ? (
@@ -511,19 +508,29 @@ function PromptAskCard({
           </Collapsible>
         </div>
       ) : block.detail ? (
-        <pre
-          data-testid="ask-detail"
-          dir={detailDirection}
-          className={
-            block.detailFormat === "text"
-              ? "mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words font-sans text-body-lg leading-[1.5] text-foreground"
-              : compactDetail
-                ? "mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-body-sm leading-[1.5] text-muted-foreground"
-                : "mt-2.5 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-background/50 px-3 py-2 font-mono text-body-sm leading-[1.55] text-foreground/90"
-          }
-        >
-          {block.detail}
-        </pre>
+        askDetailIsMarkdown(block) ? (
+          <div
+            data-testid="ask-detail"
+            dir={detailDirection}
+            className="mt-3 max-h-72 overflow-auto break-words text-body-lg leading-[1.5] text-foreground"
+          >
+            <ChatMarkdown>{block.detail}</ChatMarkdown>
+          </div>
+        ) : (
+          <pre
+            data-testid="ask-detail"
+            dir={detailDirection}
+            className={
+              block.detailFormat === "text"
+                ? "mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words font-sans text-body-lg leading-[1.5] text-foreground"
+                : compactDetail
+                  ? "mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-body-sm leading-[1.5] text-muted-foreground"
+                  : "mt-2.5 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-background/50 px-3 py-2 font-mono text-body-sm leading-[1.55] text-foreground/90"
+            }
+          >
+            {block.detail}
+          </pre>
+        )
       ) : null}
       {block.instructionUpdate && editing && canAnswer && !answered ? (
         <form

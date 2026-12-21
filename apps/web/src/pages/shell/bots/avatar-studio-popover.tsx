@@ -30,10 +30,10 @@ import { BotShapePreview } from "@rakazo/ui-web/components/ui/bot-shape-preview"
 import { Button } from "@rakazo/ui-web/components/ui/button";
 import { Check, Pencil, Sparkles, Upload, X } from "lucide-react";
 import type { ClipboardEvent, DragEvent } from "react";
-import { useRef, useState } from "react";
-import { squareImageDataUrl } from "../../../lib/images/square-image";
+import { useEffect, useRef, useState } from "react";
 import { AvatarDownloadMenu } from "./avatar-download-menu";
 import { CustomAvatarAction } from "./avatar-pack-picker";
+import { createAvatarUpload } from "./avatar-upload";
 import { BotStylePicker } from "./bot-style-picker";
 
 /**
@@ -229,10 +229,18 @@ export function AvatarStudioPopover({
   disabled = false,
   onGenerate,
 }: AvatarStudioPopoverProps) {
-  const [open, setOpen] = useState(false);
+  const [open, setDialogOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"bot" | "upload">("bot");
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [upload] = useState(createAvatarUpload);
+  useEffect(() => upload.cancel, [upload]);
+
+  function setOpen(next: boolean) {
+    if (!next) upload.cancel();
+    setDialogOpen(next);
+  }
 
   function generatePortrait() {
     setOpen(false);
@@ -240,14 +248,14 @@ export function AvatarStudioPopover({
   }
 
   function restoreDefaultAvatar() {
+    upload.cancel();
     const next = defaultBotAvatarValue(value);
     if (next !== value) onChange(next);
   }
 
   function processImageFile(file: File) {
-    void squareImageDataUrl(file, 256, { round: true }).then((dataUrl) => {
-      if (!dataUrl) return;
-      onChange(dataUrl);
+    upload.processImageFile(file, (image) => {
+      onChange(image);
       setOpen(false);
     });
   }
@@ -339,7 +347,10 @@ export function AvatarStudioPopover({
 
           <Tabs
             value={activeTab}
-            onValueChange={(next) => setActiveTab(next as "bot" | "upload")}
+            onValueChange={(next) => {
+              upload.cancel();
+              setActiveTab(next as "bot" | "upload");
+            }}
             className="gap-4"
           >
             <div className="flex items-center justify-between border-b border-border pb-1">

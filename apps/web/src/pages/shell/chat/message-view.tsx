@@ -19,15 +19,14 @@ import { consecutiveImageRun, isAttachmentAudioMimeType } from "@rakazo/contract
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
-  composerDraftKey,
   isPeerReceiptBlocks,
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
+  productOffset,
   visibleReplyStamp,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
-import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import {
   BotAvatar,
   CopyTextFallback,
@@ -52,9 +51,11 @@ import {
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
+import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { ModelSwitchNote } from "../../../components/ModelSwitchNote";
 import { ArtifactFileCard } from "../../../components/messages/ArtifactFileCard";
 import { AskCard } from "../../../components/messages/AskCard";
+import { ChatBubble } from "../../../components/messages/ChatBubble";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
 import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCard";
 import { StampTime } from "../../../components/messages/StampTime";
@@ -71,13 +72,11 @@ import {
   workOf,
 } from "../../../components/messages/work-timeline/work-steps";
 import { PageBlockCard } from "../../../components/pages/PageBlockCard";
-import { SkillDraftCard } from "../../../components/teach/SkillDraftCard";
 import { webLogoAvatarActivity } from "../../../lib/bots/logo-avatar-activity";
 import {
   renderableMessageBlocks,
   shouldRenderToolCard,
 } from "../../../lib/chat/tool-activity-view";
-import { offerComposerText } from "../../../lib/composer/composer-draft";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
@@ -105,8 +104,11 @@ import {
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
 import { OwnSenderLabel } from "./own-sender-label";
-import { ProductsBlockView } from "./products-block";
 import { RoutineEventRow } from "./routine-event-row";
+
+const ProductMessage = lazyComponent(() =>
+  import("./product-message").then((module) => module.ProductMessage),
+);
 
 const McpAppCard = lazyComponent(() =>
   import("../../../components/messages/McpAppCard").then((module) => module.McpAppCard),
@@ -114,6 +116,10 @@ const McpAppCard = lazyComponent(() =>
 
 const ToolQuestionCard = lazyComponent(() =>
   import("../../../components/messages/ToolQuestionCard").then((module) => module.ToolQuestionCard),
+);
+
+const SkillDraftCard = lazyComponent(() =>
+  import("../../../components/teach/SkillDraftCard").then((module) => module.SkillDraftCard),
 );
 
 const PhoneCallCard = lazyComponent(() =>
@@ -223,7 +229,7 @@ export const MessageView = memo(function MessageView({
   /** A time separator sits above this message. */
   separated?: boolean;
   onReply: (message: ThreadMessage) => void;
-  onMarkUnread: (message: ThreadMessage) => void;
+  onMarkUnread?: (message: ThreadMessage) => void;
   markedUnread?: boolean;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
   onDeleteMessage?: (message: ThreadMessage) => void;
@@ -319,7 +325,7 @@ export const MessageView = memo(function MessageView({
   const author = message.role === "user" ? otherAuthor(message.author, meId) : undefined;
   const speakerBot = message.botId ? peerBot?.(message.botId) : undefined;
   const quoteWells = message.replyQuotes?.length ? (
-    <QuoteWells quotes={message.replyQuotes} own={!author} onJump={onJumpToMessage} />
+    <QuoteWells quotes={message.replyQuotes} onJump={onJumpToMessage} />
   ) : null;
   const firstTextIndex = blocks.findIndex((block) => block.kind === "text");
   const pointMark = pointPanel ? <pointPanel.Mark blocks={blocks} /> : null;
@@ -346,6 +352,7 @@ export const MessageView = memo(function MessageView({
         onReply={onReply}
         onMarkUnread={onMarkUnread}
         markedUnread={markedUnread}
+        pageTarget={isLive ? undefined : artifactTarget}
         skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
         onReact={onReact}
         onDelete={onDeleteMessage}
@@ -392,7 +399,7 @@ export const MessageView = memo(function MessageView({
             <div
               data-testid="message-user-bubble"
               className={cn(
-                "max-w-full rounded-2xl p-2 text-body-lg",
+                "max-w-full rounded-2xl px-4 py-2.5 text-body-lg",
                 author ? "bg-muted text-foreground/90" : "bg-chat-user text-chat-user-foreground",
               )}
             >
@@ -486,11 +493,7 @@ export const MessageView = memo(function MessageView({
           className="relative w-fit max-w-full [@media(hover:none)]:w-full"
         >
           <div className="flex w-fit max-w-full justify-start gap-2 [@media(hover:none)]:w-full">
-            <div
-              data-testid="message-bot-bubble"
-              className="max-w-full space-y-2.5 rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
-              dir="auto"
-            >
+            <ChatBubble speaker="bot" className="space-y-2.5">
               {bodyBlocks.map((block, i) => {
                 if (block.kind === "thinking") {
                   if (i !== firstNarrationThinking) return null;
@@ -535,7 +538,7 @@ export const MessageView = memo(function MessageView({
                 }
                 return null;
               })}
-            </div>
+            </ChatBubble>
             {replyAt ? (
               <StampTime at={replyAt} label={t`Replied at`} className="self-end pb-1 text-label" />
             ) : null}
@@ -667,18 +670,14 @@ export const MessageView = memo(function MessageView({
                 key={i}
                 className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full"
               >
-                <div
-                  data-testid="message-bot-bubble"
-                  className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
-                  dir="auto"
-                >
+                <ChatBubble speaker="bot">
                   <TypedMarkdown
                     text={block.text}
                     streaming
                     renderMention={renderMention}
                     onOpenPage={openPage}
                   />
-                </div>
+                </ChatBubble>
               </div>
             );
           }
@@ -703,7 +702,7 @@ export const MessageView = memo(function MessageView({
               botId && !message.id.startsWith("subagent:")
                 ? () => rpc.threads.stopHelper({ botId, messageId: message.id })
                 : undefined;
-            return <SubagentCard key={i} block={block} onStop={onStop} />;
+            return <SubagentCard key={i} message={message} block={block} onStop={onStop} />;
           }
           if (block.kind === "child_bot") {
             return (
@@ -750,17 +749,20 @@ export const MessageView = memo(function MessageView({
               />
             );
           }
-          if (block.kind === "products")
+          if (block.kind === "products") {
             return (
-              <ProductsBlockView
-                key={i}
-                items={block.items}
-                onNotifyRestock={(item) => {
-                  const text = restockNotifyText(item);
-                  if (text) offerComposerText(composerDraftKey(artifactTarget), text);
-                }}
-              />
+              <ErrorBoundary key={i} fallback={<SectionLoadFailed />}>
+                <Suspense fallback={null}>
+                  <ProductMessage
+                    messageId={message.id}
+                    items={block.items}
+                    offset={productOffset(blocks, i)}
+                    target={artifactTarget}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             );
+          }
           if (block.kind === "chart") {
             return (
               <div key={i} className="flex justify-start">
@@ -910,24 +912,17 @@ export const MessageView = memo(function MessageView({
                 )}
               >
                 {i === firstTextIndex ? pointMark : null}
-                <div
-                  data-testid="message-user-bubble"
-                  data-sent-bubble={author ? undefined : ""}
-                  data-quote-message-id={quoteMessageId}
-                  className={cn(
-                    "max-w-full whitespace-pre-wrap wrap-anywhere rounded-2xl px-4 py-2.5 text-body-lg",
-                    pointPanel && "point-bubble",
-                    author
-                      ? "bg-muted text-foreground/90"
-                      : "bg-chat-user text-chat-user-foreground",
-                  )}
-                  dir="auto"
+                <ChatBubble
+                  speaker="user"
+                  quoteMessageId={quoteMessageId}
+                  otherAuthor={Boolean(author)}
+                  className={pointPanel ? "point-bubble" : undefined}
                 >
                   {i === firstTextIndex ? quoteWells : null}
                   <FoldableText text={block.text}>
                     <LinkifiedText onOpenPage={openPage}>{block.text}</LinkifiedText>
                   </FoldableText>
-                </div>
+                </ChatBubble>
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>
             );
@@ -938,11 +933,7 @@ export const MessageView = memo(function MessageView({
                 key={i}
                 className="relative flex w-fit max-w-full justify-start [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
               >
-                <div
-                  data-testid="message-bot-bubble"
-                  className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
-                  dir="auto"
-                >
+                <ChatBubble speaker="bot">
                   <div data-quote-message-id={quoteMessageId}>
                     <TypedMarkdown
                       text={block.text}
@@ -951,7 +942,7 @@ export const MessageView = memo(function MessageView({
                       onOpenPage={openPage}
                     />
                   </div>
-                </div>
+                </ChatBubble>
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>
             );
@@ -978,9 +969,15 @@ export const MessageView = memo(function MessageView({
                 {block.outgoingDraft ? (
                   <OutgoingDraftCard
                     block={block}
-                    message={message}
-                    target={artifactTarget}
-                    canAnswer={canAnswer}
+                    canAnswer={canAnswer && Boolean(message.runId)}
+                    onAnswer={(answer, client) =>
+                      client.threads.answer({
+                        ...artifactTarget,
+                        runId: message.runId!,
+                        messageId: message.id,
+                        answer,
+                      })
+                    }
                   />
                 ) : (
                   <AskCard
@@ -1005,7 +1002,15 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "skill_draft") {
             return (
               <div key={`${i}:${block.skillId}`} className="flex justify-start">
-                <SkillDraftCard block={block} onRefresh={onRefresh} onAddRoutine={onAddRoutine} />
+                <ErrorBoundary fallback={<SectionLoadFailed />}>
+                  <Suspense fallback={null}>
+                    <SkillDraftCard
+                      block={block}
+                      onRefresh={onRefresh}
+                      onAddRoutine={onAddRoutine}
+                    />
+                  </Suspense>
+                </ErrorBoundary>
               </div>
             );
           }

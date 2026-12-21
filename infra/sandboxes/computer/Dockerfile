@@ -59,6 +59,7 @@ RUN /tmp/apt-security.sh
 # deployment passes one in (SANDBOX_COMPUTER_GPU); vulkaninfo tells whether that
 # GPU works. Without a node nothing loads them.
 # Debian names fd-find's binary fdfind, so the image links it as fd.
+# ping and ip let a bot check the computer's own network, and work without root.
 ARG BROWSER
 # Follow Debian's security repository while rejecting older Chromium packages from stale mirrors.
 ARG CHROMIUM_MIN_VERSION=156.0.8078.149-1~deb13u1
@@ -122,6 +123,8 @@ RUN browser="$BROWSER"; \
     yt-dlp \
     nftables \
     sudo \
+    iputils-ping \
+    iproute2 \
   && if [ "$browser" = chromium ]; then \
     installed=$(dpkg-query -W -f='${Version}' chromium) \
       && dpkg --compare-versions "$installed" ge "$CHROMIUM_MIN_VERSION" \
@@ -139,6 +142,8 @@ RUN browser="$BROWSER"; \
   && sqlite3 --version \
   && ffmpeg -version \
   && yt-dlp --version \
+  && ip -V \
+  && ping -V \
   && groupadd --gid 1000 rakazo \
   && useradd --uid 1000 --gid rakazo --create-home --shell /bin/bash rakazo \
   && printf 'rakazo ALL=(ALL:ALL) NOPASSWD: ALL\nDefaults !requiretty\n' > /etc/sudoers.d/rakazo \

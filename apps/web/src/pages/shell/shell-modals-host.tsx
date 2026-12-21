@@ -178,7 +178,7 @@ export function ShellModalsHost({
   fleetShell: ReturnType<typeof useFleetShell>;
 }) {
   const { bots, spaces, bootstrapMe, setBootstrapMe, refreshBots } = roster;
-  const { sending, sendError, stopRun, discardThreadAttachments } = composer;
+  const { stopping, sendError, stopRun, discardThreadAttachments } = composer;
   const { computerOpen, setComputerOpen } = computerState;
   const { computerBot, openComputer } = computerControls;
 
@@ -328,7 +328,7 @@ export function ShellModalsHost({
             teachBusy={teachBusy}
             hasControl={computerControls.hasControl}
             composerRunning={composerRunning}
-            sending={sending}
+            stopping={stopping}
             sendError={sendError}
             onStopTeaching={stopTeaching}
             onStopRun={() => void stopRun()}

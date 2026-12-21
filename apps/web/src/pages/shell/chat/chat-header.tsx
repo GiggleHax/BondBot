@@ -32,6 +32,7 @@ import { InviteDialog } from "../organization-dialogs";
 import { ShowSidebarButton } from "../sidebar/show-sidebar-button";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { hasBotVpn } from "../use-computer-vpn";
+import { ChatCartButton } from "./chat-cart";
 import { MessagePinsMenu } from "./message-pins";
 import { ContextRing, SessionUsagePopover } from "./session-usage-control";
 
@@ -186,6 +187,7 @@ export function ChatHeader({
         ) : null}
       </div>
       <div className="flex items-center justify-self-end gap-2">
+        <ChatCartButton />
         {connectionBarsEnabled ? <ConnectionBars /> : null}
         <MobileHeaderMenu
           inGroup={inGroup}

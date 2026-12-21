@@ -74,11 +74,9 @@ import { BotStyleGallery } from "../shell/bots/bot-style-picker";
 import { CustomAvatarsOption } from "../shell/bots/custom-avatars-option";
 import { AppIconPicker } from "./AppIconPicker";
 import { AppearancePicker } from "./appearance-pickers";
-import { PointAskSettings } from "./PointAskSettings";
 import { ServerAdminRow } from "./ServerAdminRow";
 
 export type SettingsGeneralProps = {
-  onSectionChange?: (section: "voice" | "computer") => void;
   email?: string | null;
   name: string;
   image?: string | null;
@@ -96,7 +94,6 @@ export type SettingsGeneralProps = {
 };
 
 export function GeneralSettingsPanels({
-  onSectionChange,
   email,
   name,
   image,
@@ -330,8 +327,6 @@ export function GeneralSettingsPanels({
         ) : null}
       </SettingsGroup>
 
-      <PointAskSettings onSectionChange={onSectionChange} callsEnabled={me?.phoneCallsEnabled} />
-
       <SettingsGroup title={<Trans>Preferences</Trans>}>
         <SettingsRow
           label={<Trans>Appearance</Trans>}
@@ -488,6 +483,16 @@ export function GeneralSettingsPanels({
           checked={loadRemoteImages}
           onCheckedChange={(checked) => remoteImagesPreference.set(checked)}
         />
+        {me?.chatPreferences?.openLinksWithoutPrompt !== undefined ? (
+          <SettingsSwitchRow
+            label={<Trans>Open links without asking</Trans>}
+            description={<Trans>A link from a bot can lead somewhere other than it shows.</Trans>}
+            data-testid="open-links-without-prompt-toggle"
+            checked={me.chatPreferences.openLinksWithoutPrompt}
+            disabled={chatSaveDisabled}
+            onCheckedChange={(openLinksWithoutPrompt) => chatSave.run({ openLinksWithoutPrompt })}
+          />
+        ) : null}
       </SettingsGroup>
 
       {chatSave.error ? (

@@ -1,0 +1,12 @@
+/*
+ * The content scrolls under the floating header and fades cleanly into the background
+ * without a full-width backdrop-filter blur pass on every scroll frame.
+ */
+.header-fade {
+  background: linear-gradient(
+    to bottom,
+    var(--fade-surface, var(--background)) 0%,
+    color-mix(in srgb, var(--fade-surface, var(--background)) 78%, transparent) 42%,
+    transparent 100%
+  );
+}

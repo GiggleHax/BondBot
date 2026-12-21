@@ -39,8 +39,9 @@ test("adds a stdio MCP server with encrypted environment variables", async ({ pa
       body: JSON.stringify({ json: servers }),
     });
   });
-  await page.context().route("**/rpc/mcp/servers/create", async (route) => {
-    const { json } = route.request().postDataJSON() as { json: Record<string, unknown> };
+  await page.context().route("**/rpc/mcp/servers/create*", async (route) => {
+    const body = route.request().postDataJSON().json;
+    const json = body.config ?? body;
     expect(json).toMatchObject({
       transport: "stdio",
       command: "npx",
@@ -91,7 +92,7 @@ test("adds a stdio MCP server with encrypted environment variables", async ({ pa
   });
 
   await openIntegrations(page);
-  await openIntegrationsAdd(page, "Manage MCP servers");
+  await openIntegrationsAdd(page, "MCP server");
 
   await page.getByLabel("Server name").fill("Invoices");
   await page.getByRole("tab", { name: "STDIO", exact: true }).click();

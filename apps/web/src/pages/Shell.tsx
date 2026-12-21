@@ -5,12 +5,15 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { toast } from "@rakazo/ui-web";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
+import type { ComponentProps } from "react";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { BondbotUpdateProvider } from "../components/bondbot-update/BondbotUpdateProvider";
 import { CallCard } from "../components/call/CallCard";
 import { PageLoading } from "../components/PageLoading";
 import { authClient } from "../lib/auth/auth";
+import { toolActivityPreference } from "../lib/chat/tool-activity-preference";
+import { composerEnterToSendPreference } from "../lib/composer/composer-enter-to-send-pref";
 import { useScreenClipboard } from "../lib/computers/use-screen-clipboard";
 import { playBotCreateSounds } from "../lib/fx/bot-create-sounds";
 import { shrinkScreen } from "../lib/motion/screen-motion";
@@ -37,7 +40,9 @@ import { markPendingFocusBot } from "./shell/bots/create-bot-in-space";
 import { createBotWithVpn } from "./shell/bots/create-bot-with-vpn";
 import { useTeaching } from "./shell/bots/use-teaching";
 import { useChatMenu } from "./shell/chat/chat-context-menu";
+import { HelperDetailsContext, useHelperDetails } from "./shell/chat/helper-details";
 import { ShellChatArea } from "./shell/chat/shell-chat-area";
+import type { Transcript } from "./shell/chat/transcript";
 import { useChatRead } from "./shell/chat/use-chat-read";
 import { useMessageActions } from "./shell/chat/use-message-actions";
 import { useMessageJump } from "./shell/chat/use-message-jump";
@@ -45,6 +50,7 @@ import { useReadAloud } from "./shell/chat/use-read-aloud";
 import { useThreadState } from "./shell/chat/use-thread-state";
 import { useThreadSync } from "./shell/chat/use-thread-sync";
 import { useTranscriptView } from "./shell/chat/use-transcript-view";
+import type { ChatComposerArea } from "./shell/composer/chat-composer-area";
 import { useComposerActions } from "./shell/composer/use-composer-actions";
 import { useComposerMentions } from "./shell/composer/use-composer-mentions";
 import { useComposerModelShortcuts } from "./shell/composer/use-composer-model-shortcuts";
@@ -56,9 +62,9 @@ import { useFleetShell } from "./shell/fleet/FleetShellHost";
 import { openBotsInMultiviewConfig } from "./shell/multiview/multiview-state";
 import { useMultiviewTiles } from "./shell/multiview/use-multiview-tiles";
 import { usePointAsk } from "./shell/point-ask/use-point-ask";
-import { rightPanelStorageKey, writeRightPanelState } from "./shell/right-panel-state";
 import { useShellDialogs } from "./shell/shell-dialogs";
 import { ShellModalsHost } from "./shell/shell-modals-host";
+import { useSideChats } from "./shell/side-chat/use-side-chats";
 import { ShellSidePanel } from "./shell/side-panel";
 import { ArchivedChats } from "./shell/sidebar/archived-chats";
 import type { BulkBotTarget } from "./shell/sidebar/bulk-bot-actions";
@@ -88,7 +94,7 @@ import { useBrowserNotifications } from "./shell/use-browser-notifications";
 import { useComputerVpn } from "./shell/use-computer-vpn";
 import { usePaletteActions } from "./shell/use-palette-actions";
 import { useReportedUiLocale } from "./shell/use-reported-ui-locale";
-import { useRightPanel, useRightPanelRestore } from "./shell/use-right-panel";
+import { chatSettingsOpener, useRightPanel, useRightPanelRestore } from "./shell/use-right-panel";
 import { useRoutineEditor } from "./shell/use-routine-editor";
 import { useRoutineList } from "./shell/use-routine-list";
 import { chatAlertRoute, useShellNavigation } from "./shell/use-shell-navigation";
@@ -181,6 +187,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     refreshAgentSkills,
     messagingEnabled: messagingSurfaceEnabled,
     messagingProviders,
+    messagingIdentities,
     chatConnections,
     voiceStatus,
   } = useShellStatus(queries, Boolean(session.data?.user));
@@ -263,6 +270,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     phoneCallsEnabled: Boolean(bootstrapMe?.phoneCallsEnabled),
     voiceStatus,
     openVoiceSettings: () => openSettings("voice"),
+    spaceId: openSpaceId,
   });
   const { multiviewOpen, toggleMultiview, screenDockActive, openBot, selectBot } =
     useShellViewModes({ inGroup, hasActiveBot: Boolean(active), navigate, setMobileSidebarOpen });
@@ -348,6 +356,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const pointAsk = usePointAsk({ bots, activeBotId: active?.id, navigate, me: bootstrapMe, live });
   const covered = multiview.coveredBotId ?? (mobileSidebarOpen || undefined);
   const read = useChatRead({
+    snapshot: searchParams.get("m") ? null : snapshot,
     rpc,
     active,
     groupId,
@@ -364,8 +373,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     refreshThreadRef,
     refreshGroupThreadRef,
     refreshActiveThread,
-    loadOlder,
-    loadingOlder,
+    paging,
     terminalRunReceipts,
   } = useThreadSync({
     rpc,
@@ -383,8 +391,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     searchParamsRef,
     refreshBots,
     notifyBrowserForEvent,
-    markBotReadIfVisible: read.markBotReadIfVisible,
-    markGroupReadOnReply: read.markGroupReadOnReply,
     meId: userId,
     enabled: !multiviewOpen,
   });
@@ -395,6 +401,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     restoreRoutine,
     editRoutine,
     startRoutine,
+    runFromList,
     resetRoutineTarget,
     leaveRoutine,
     addSkillRoutine,
@@ -408,6 +415,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     refreshThread,
     openGroup: (id) => navigate(`/app/g/${id}`),
     setPanel,
+    messagingIdentities,
     chatConnections,
     messagingProviders,
   });
@@ -502,6 +510,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     meId: userId,
   });
   const { activeSnapshot, transcript, composerRunning } = view;
+  const sideChats = useSideChats(rpc, userId, view, setPanel);
   const { composerMentionTargets, footerLogos } = useComposerMentions({
     rpc,
     queries,
@@ -555,6 +564,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     editRoutine,
     resetRoutineTarget,
   });
+  const helper = useHelperDetails(activeSnapshot?.messages, panel, setPanel, jumpToReplyMessage);
   const computerControls = useComputerControls({
     rpc,
     state: computerState,
@@ -582,7 +592,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openComputer,
     currentSpaceId: bootstrapMe?.spaceId ?? shellSpaceId ?? undefined,
   });
-  const composer = useComposerActions({
+  const composerOptions = {
     rpc,
     queries,
     spaceId: openSpaceId,
@@ -606,7 +616,8 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     commitComputer,
     clearReadBoundary: read.clearReadBoundary,
     flushPendingBrowserNotifications,
-  });
+  };
+  const composer = useComposerActions(composerOptions);
   const { stopRun } = composer;
   const { speakingMessageId, speakMessage, callHoldsSpeaker } = useReadAloud({
     active,
@@ -626,23 +637,22 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     activeBotId,
     refreshThread,
     startRoutine,
+    runFromList,
     stopRun,
     setSendError: composer.setSendError,
   });
+  const openChatSettingsRaw = chatSettingsOpener(
+    rightPanel,
+    userId,
+    bootstrapMe?.spaceId,
+    openSpaceChat,
+    navigate,
+  );
   function openChatSettings(kind: "bot" | "group", id: string, spaceId = bootstrapMe?.spaceId) {
     multiviewOpenPreference.set(false);
     setMobileSidebarOpen(false);
-    const destKey = userId && spaceId ? rightPanelStorageKey(userId, spaceId, kind, id) : null;
-    const nextPanel = kind === "bot" ? "settings" : "group-settings";
-    const path = kind === "bot" ? `/app/${id}` : `/app/g/${id}`;
-    if (spaceId && spaceId !== bootstrapMe?.spaceId) {
-      if (destKey) writeRightPanelState(destKey, nextPanel);
-      openSpaceChat(spaceId, path);
-      return;
-    }
-    rightPanel.openPanelInChat(destKey, nextPanel, () => navigate(path));
+    openChatSettingsRaw(kind, id, spaceId);
   }
-
   useRightPanelRestore({
     rightPanel,
     userId,
@@ -857,7 +867,71 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       setSelectMessagesRequest(Date.now());
     },
   });
+  const showToolActivity = toolActivityPreference.use();
+  const enterToSend = composerEnterToSendPreference.use();
   if (!initialBotsLoaded && !initialLoadFailed) return <PageLoading />;
+  const composerProps: ComponentProps<typeof ChatComposerArea> = {
+    startSideChat: sideChats.start,
+    composer,
+    inGroup,
+    groupId,
+    active,
+    activeGroup,
+    activeSnapshot,
+    meId: userId,
+    memberName: view.resolveMemberName,
+    recordingSkill: Boolean(recordingSkill),
+    running: composerRunning,
+    enterToSend,
+    sendColors: userBubble,
+    modelPicker: chatPreferences.composerModelPicker ? modelShortcuts.pickerProps : null,
+    onBotSaved: (updated) =>
+      setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot))),
+    phoneCallsEnabled: bootstrapMe?.phoneCallsEnabled === true,
+    voiceCall,
+    dictationTranscribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined,
+    artifactTarget: view.artifactTarget,
+    mentionTargets: composerMentionTargets,
+    agentSkills,
+    onSlashOpen: refreshAgentSkills,
+    openSettings,
+    openChatSettings,
+    setPanel,
+    setModelFocusRequest,
+  };
+  const transcriptProps: ComponentProps<typeof Transcript> = {
+    sideChats: sideChats.receipts,
+    scrollRef: thread.messageScroll,
+    scrollRequest,
+    onScrollRequestHandled: clearScrollRequest,
+    ...view.transcriptProps,
+    ...composer.transcriptProps,
+    markedUnreadMessageId: read.markedUnreadMessageId,
+    showToolActivity,
+    unreadAfterSeq: read.unreadAfterSeq,
+    ...paging,
+    userBubble,
+    onCallBack,
+    onOpenBot: openBot,
+    onReply: replyToMessage,
+    onMarkUnread: markMessageUnread,
+    onQuote: quoteMessage,
+    onQuoteShortcutChange: registerQuoteShortcut,
+    onJumpToMessage: jumpToReplyMessage,
+    onOpenPeerMessages: setPeerConversation,
+    onRefresh: refreshActiveThread,
+    onBotChanged: refreshBots,
+    onAddRoutine: addSkillRoutine,
+    voiceReady: Boolean(voiceStatus?.ready),
+    speakingMessageId,
+    callHoldsSpeaker,
+    onSpeak: speakMessage,
+    onOpenComputer: computerControls.onOpenComputer,
+    onReleaseComputer: computerControls.onReleaseComputer,
+    onOpenImportSetup: openImportSetup,
+    onOpenAgentImport: openAgentImport,
+    onOpenApprovalSettings: openApprovalSettings,
+  };
   const shell = (
     <BotsSidebarLayout
       userId={userId}
@@ -892,6 +966,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         roster={
           <SidebarRoster
             mini={sidebar.mini}
+            searching={Boolean(search.query.trim())}
             inbox={sidebar.inbox}
             setFilter={inbox.setFilter}
             sidebarGroups={sidebar.sidebarGroups}
@@ -975,84 +1050,91 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         hasSelectableBots={orderedVisibleBotIds.length > 0}
         fleetShell={fleetShell}
       />
-      <ShellChatArea
-        rpc={rpc}
-        queries={queries}
-        userId={userId}
-        shellSpaceId={shellSpaceId}
-        chatPreferences={chatPreferences}
-        multiview={multiview}
-        userBubble={userBubble}
-        botBubble={botBubble}
-        chatBackground={chatBackground}
-        active={active}
-        activeGroup={activeGroup}
-        inGroup={inGroup}
-        groupId={groupId}
-        view={view}
-        composer={composer}
-        vpn={vpn}
-        computerState={computerState}
-        computerControls={computerControls}
-        thread={thread}
-        scrollRequest={scrollRequest}
-        clearScrollRequest={clearScrollRequest}
-        jumpToReplyMessage={jumpToReplyMessage}
-        read={read}
-        loadOlder={loadOlder}
-        loadingOlder={loadingOlder}
-        refreshActiveThread={refreshActiveThread}
-        replyToMessage={replyToMessage}
-        quoteMessage={quoteMessage}
-        markMessageUnread={markMessageUnread}
-        registerQuoteShortcut={registerQuoteShortcut}
-        openBot={openBot}
-        openPeerMessages={setPeerConversation}
-        addSkillRoutine={addSkillRoutine}
-        speakingMessageId={speakingMessageId}
-        speakMessage={speakMessage}
-        callHoldsSpeaker={callHoldsSpeaker}
-        openImportSetup={openImportSetup}
-        openAgentImport={openAgentImport}
-        openApprovalSettings={openApprovalSettings}
-        recordingSkill={recordingSkill}
-        composerMentionTargets={composerMentionTargets}
-        agentSkills={agentSkills}
-        refreshAgentSkills={refreshAgentSkills}
-        modelShortcuts={modelShortcuts}
-        openSettings={openSettings}
-        openChatSettings={openChatSettings}
-        setPanel={setPanel}
-        setModelFocusRequest={setModelFocusRequest}
-        dialogs={dialogs}
-        isMobileSidebar={isMobileSidebar}
-        mobileSidebarOpen={mobileSidebarOpen}
-        setMobileSidebarOpen={setMobileSidebarOpen}
-        panelCoversChat={panelCoversChat}
-        chatPanelOpen={chatPanelOpen}
-        toggleChatPanel={toggleChatPanel}
-        findOpen={findOpen}
-        setFindOpen={(open) => {
-          if (!open) closeFind();
-        }}
-        findInputRef={findInputRef}
-        focusComposer={focusComposer}
-        onCallBack={onCallBack}
-        voiceCall={voiceCall}
-        voiceReady={Boolean(voiceStatus?.ready)}
-        phoneCallsEnabled={Boolean(bootstrapMe?.phoneCallsEnabled)}
-        dictationTranscribe={Boolean(voiceStatus?.transcribe)}
-        toggleMultiview={toggleMultiview}
-        screenDockActive={screenDockActive}
-        showNewBotPrompt={showNewBotPrompt}
-        roster={roster}
-        onEmptyAreaPointerDown={
-          !isMobileSidebar && !computerOpen ? bulk.handleExternalPointerDown : undefined
-        }
-        onResumeBot={(bot) => toggleBotPaused({ id: bot.id, spaceId: bot.spaceId, paused: false })}
-        selectMessagesRequest={selectMessagesRequest}
-      />
+      <HelperDetailsContext value={helper.context}>
+        <ShellChatArea
+          rpc={rpc}
+          queries={queries}
+          userId={userId}
+          shellSpaceId={shellSpaceId}
+          chatPreferences={chatPreferences}
+          multiview={multiview}
+          userBubble={userBubble}
+          botBubble={botBubble}
+          chatBackground={chatBackground}
+          active={active}
+          activeGroup={activeGroup}
+          inGroup={inGroup}
+          groupId={groupId}
+          view={view}
+          composer={composer}
+          vpn={vpn}
+          computerState={computerState}
+          computerControls={computerControls}
+          thread={thread}
+          scrollRequest={scrollRequest}
+          clearScrollRequest={clearScrollRequest}
+          jumpToReplyMessage={jumpToReplyMessage}
+          read={read}
+          paging={paging}
+          startSideChat={sideChats.start}
+          sideChats={sideChats.receipts}
+          refreshActiveThread={refreshActiveThread}
+          replyToMessage={replyToMessage}
+          quoteMessage={quoteMessage}
+          markMessageUnread={markMessageUnread}
+          registerQuoteShortcut={registerQuoteShortcut}
+          openBot={openBot}
+          openPeerMessages={setPeerConversation}
+          addSkillRoutine={addSkillRoutine}
+          speakingMessageId={speakingMessageId}
+          speakMessage={speakMessage}
+          callHoldsSpeaker={callHoldsSpeaker}
+          openImportSetup={openImportSetup}
+          openAgentImport={openAgentImport}
+          openApprovalSettings={openApprovalSettings}
+          recordingSkill={recordingSkill}
+          composerMentionTargets={composerMentionTargets}
+          agentSkills={agentSkills}
+          refreshAgentSkills={refreshAgentSkills}
+          modelShortcuts={modelShortcuts}
+          openSettings={openSettings}
+          openChatSettings={openChatSettings}
+          setPanel={setPanel}
+          setModelFocusRequest={setModelFocusRequest}
+          dialogs={dialogs}
+          isMobileSidebar={isMobileSidebar}
+          mobileSidebarOpen={mobileSidebarOpen}
+          setMobileSidebarOpen={setMobileSidebarOpen}
+          panelCoversChat={panelCoversChat}
+          chatPanelOpen={chatPanelOpen}
+          toggleChatPanel={toggleChatPanel}
+          findOpen={findOpen}
+          setFindOpen={(open) => {
+            if (!open) closeFind();
+          }}
+          findInputRef={findInputRef}
+          focusComposer={focusComposer}
+          onCallBack={onCallBack}
+          voiceCall={voiceCall}
+          voiceReady={Boolean(voiceStatus?.ready)}
+          phoneCallsEnabled={Boolean(bootstrapMe?.phoneCallsEnabled)}
+          dictationTranscribe={Boolean(voiceStatus?.transcribe)}
+          toggleMultiview={toggleMultiview}
+          screenDockActive={screenDockActive}
+          showNewBotPrompt={showNewBotPrompt}
+          roster={roster}
+          onEmptyAreaPointerDown={
+            !isMobileSidebar && !computerOpen ? bulk.handleExternalPointerDown : undefined
+          }
+          onResumeBot={(bot) =>
+            toggleBotPaused({ id: bot.id, spaceId: bot.spaceId, paused: false })
+          }
+          selectMessagesRequest={selectMessagesRequest}
+        />
+      </HelperDetailsContext>
       <ShellSidePanel
+        helperPanel={helper.panel}
+        sideChat={sideChats.panel({ composerOptions, composerProps, transcriptProps })}
         rpc={rpc}
         panel={panel}
         setPanel={setPanel}

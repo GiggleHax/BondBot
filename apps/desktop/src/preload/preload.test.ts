@@ -99,7 +99,13 @@ describe("desktop preload bridge", () => {
       "state",
       "toggleMaximize",
     ]);
-    expect(Object.keys(bridge.update).sort()).toEqual(["check", "download", "install", "state"]);
+    expect(Object.keys(bridge.update).sort()).toEqual([
+      "check",
+      "download",
+      "install",
+      "onChange",
+      "state",
+    ]);
 
     await bridge.auth?.getSavedLogin();
     await bridge.auth?.saveLogin({ email: "a@b.com", password: "pw", rememberMe: true });

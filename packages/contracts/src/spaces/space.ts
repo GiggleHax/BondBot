@@ -188,6 +188,7 @@ export const SpaceChangeKind = z.enum([
   "voiceNotes",
   "memory",
   "messagePins",
+  "cart",
   "integrations",
   "integrationInventory",
   "vault",
@@ -203,5 +204,6 @@ export const CAPABILITY_READ_PATHS = [
   "agentSkills/list",
   "agentSkills/get",
   "mcp/servers/list",
+  "mcp/servers/spaceAccess",
   "spacePolicy/get",
 ] as const;

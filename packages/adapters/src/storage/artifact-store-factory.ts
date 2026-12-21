@@ -23,7 +23,7 @@ import {
   readMeetingTurns,
 } from "../meetings/meeting-transcript.js";
 import type { ArtifactKeys } from "./artifacts.js";
-import { ArtifactTooLargeError, LocalArtifactStore } from "./artifacts.js";
+import { ArtifactTooLargeError, LocalArtifactStore, readBoundedArtifact } from "./artifacts.js";
 import { createObjectStorage } from "./create-object-storage.js";
 
 const OBJECT_ID = /^object:([0-9a-f-]{36})$/;
@@ -82,7 +82,7 @@ export class ObjectArtifactStore implements ArtifactStore {
         return key;
       },
       id,
-      this.storage.get(this.key(id, context.spaceId)),
+      this.storage.get(this.key(id, context.spaceId), context.signal),
     )) {
       context.signal.throwIfAborted();
       yield part;
@@ -101,6 +101,10 @@ export class ObjectArtifactStore implements ArtifactStore {
     }
     const bytes = await buffer(bounded(this.getStream(id, context)));
     return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  }
+
+  getBounded(id: string, context: AdapterContext, maxBytes: number) {
+    return readBoundedArtifact(this.getStream(id, context), maxBytes, context.signal);
   }
 
   async remove(id: string, context: AdapterContext) {
