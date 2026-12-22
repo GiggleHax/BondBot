@@ -22,6 +22,7 @@ import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { Composer } from "./composer";
+import { OfflineNotice } from "./OfflineNotice";
 import type { useComposerActions } from "./use-composer-actions";
 
 const ComposerModelPicker = lazyComponent(() =>
@@ -190,6 +191,11 @@ export function ChatComposerArea({
       {!inGroup && active && vpn ? (
         <div className="pointer-events-auto mb-3 px-3 md:px-[max(1.5rem,calc((100%_-_var(--chat-column-width))/2))]">
           <BotVpnAlertBar botId={active.id} botName={active.name} vpn={vpn} />
+        </div>
+      ) : null}
+      {acceptsOffers ? (
+        <div className="px-3 md:px-[max(1.5rem,calc((100%_-_var(--chat-column-width))/2))]">
+          <OfflineNotice target={artifactTarget} />
         </div>
       ) : null}
       <Composer
