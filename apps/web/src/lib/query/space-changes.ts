@@ -119,6 +119,8 @@ export const isReadChangeKind = (kind: string): kind is ReadChangeKind =>
 
 export const preferencesChanges = new EventTarget();
 export const vpnChanges = new EventTarget();
+/** The shell is reading its roster again: something changed in one of the person's chats. */
+export const rosterChanges = new EventTarget();
 
 export function isOnboardingChecklistIncomplete(data: unknown): boolean {
   if (!data || typeof data !== "object" || !("eligible" in data) || !("steps" in data)) {

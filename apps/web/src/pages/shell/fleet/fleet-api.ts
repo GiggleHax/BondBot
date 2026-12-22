@@ -1,3 +1,4 @@
+import type { FleetInboxItem } from "@rakazo/contracts";
 import { recheckSessionOnUnauthorized, withSpaceHeaders } from "../../../lib/query/rpc";
 
 export type FleetBotStatus = "working" | "needs_you" | "vpn_alert" | "idle" | "error";
@@ -30,39 +31,6 @@ export type FleetOverview = {
   todayCostUsd: number;
   bots: FleetBotSummary[];
   updatedAt: string;
-};
-
-export type FleetInboxKind = "approval" | "tool_question" | "captcha_takeover" | "vpn_switch";
-export type FleetInboxRisk = "low" | "medium" | "high";
-
-export type FleetInboxItem = {
-  id: string;
-  kind: FleetInboxKind;
-  botId: string;
-  botName: string;
-  spaceId: string;
-  spaceName?: string;
-  threadId?: string;
-  runId?: string;
-  messageId?: string;
-  promptId?: string;
-  title: string;
-  detail: string;
-  risk: FleetInboxRisk;
-  createdAt: string;
-  actionHint?: string;
-};
-
-export type FleetResolveRequestItem = {
-  id: string;
-  botId?: string;
-  spaceId: string;
-  threadId?: string;
-  kind: FleetInboxKind;
-  decision: "approve" | "deny";
-  runId?: string;
-  messageId?: string;
-  promptId?: string;
 };
 
 export type CompiledSkill = {
@@ -228,126 +196,19 @@ export async function fetchFleetOverview(signal?: AbortSignal): Promise<FleetOve
   };
 }
 
-function normalizeInboxKind(raw: string): FleetInboxKind {
-  const value = raw.toLowerCase();
-  if (value.includes("vpn")) return "vpn_switch";
-  if (value.includes("captcha") || value.includes("takeover") || value.includes("login"))
-    return "captcha_takeover";
-  if (value.includes("question") || value.includes("ask")) return "tool_question";
-  return "approval";
-}
-
-function normalizeRisk(raw: string): FleetInboxRisk {
-  const value = raw.toLowerCase();
-  if (value === "high" || value === "critical") return "high";
-  if (value === "medium" || value === "moderate") return "medium";
-  return "low";
-}
-
+/** What the person's bots are waiting on, across every space they are in. */
 export async function fetchFleetInbox(signal?: AbortSignal): Promise<FleetInboxItem[]> {
-  const response = await fetch("/api/fleet/inbox", {
-    method: "GET",
+  const response = await fetch("/api/fleet/inbox?secrets=1", {
     credentials: "include",
     headers: withSpaceHeaders(),
     signal,
   });
   if (!response.ok) {
     recheckSessionOnUnauthorized(response.status);
-    throw new Error(`Failed to load fleet inbox (${response.status})`);
+    throw new Error(`Failed to load what needs you (${response.status})`);
   }
-  const payload = await response.json();
-  const rec = asRecord(payload);
-  const rawItems = Array.isArray(payload)
-    ? payload
-    : Array.isArray(rec?.items)
-      ? rec.items
-      : Array.isArray(rec?.inbox)
-        ? rec.inbox
-        : [];
-  const items: FleetInboxItem[] = [];
-  for (const entry of rawItems) {
-    const item = asRecord(entry);
-    if (!item) continue;
-    const id = asString(item.id);
-    const spaceId = asString(item.spaceId);
-    if (!id || !spaceId) continue;
-    const kind = normalizeInboxKind(asString(item.kind || item.type));
-    const botId = asString(item.botId);
-    if (!botId && kind !== "vpn_switch") continue;
-    items.push({
-      id,
-      kind,
-      botId,
-      botName: asString(item.botName, kind === "vpn_switch" ? "Computer VPN" : "Bot"),
-      spaceId,
-      spaceName: asString(item.spaceName) || undefined,
-      threadId: asString(item.threadId) || undefined,
-      runId: asString(item.runId) || undefined,
-      messageId: asString(item.messageId) || undefined,
-      promptId: asString(item.promptId) || undefined,
-      title: asString(item.title || item.summary, "Action required"),
-      detail: asString(item.detail || item.description || item.prompt),
-      risk: normalizeRisk(asString(item.risk || item.riskLevel, "medium")),
-      createdAt: asString(item.createdAt, new Date().toISOString()),
-      actionHint: asString(item.actionHint) || undefined,
-    });
-  }
+  const { items } = (await response.json()) as { items: FleetInboxItem[] };
   return items;
-}
-
-function wireKindForResolve(
-  kind: FleetInboxKind,
-): "approval" | "tool_question" | "takeover" | "vpn_switch" {
-  return kind === "captcha_takeover" ? "takeover" : kind;
-}
-
-function wireActionForResolve(
-  kind: FleetInboxKind,
-  decision: "approve" | "deny",
-): "approve" | "deny" | "cancel" | "done" | "skip" | "switch" | "decline" | "answer" {
-  if (kind === "captcha_takeover") return decision === "approve" ? "done" : "cancel";
-  if (kind === "vpn_switch") return decision === "approve" ? "switch" : "decline";
-  if (kind === "tool_question") return decision === "approve" ? "answer" : "skip";
-  return decision;
-}
-
-export async function resolveFleetInboxItems(
-  items: FleetResolveRequestItem[],
-): Promise<{ resolvedIds: string[]; failedIds: string[] }> {
-  const wireItems = items.map((item) => ({
-    id: item.id,
-    kind: wireKindForResolve(item.kind),
-    spaceId: item.spaceId,
-    ...(item.botId ? { botId: item.botId } : {}),
-    ...(item.threadId ? { threadId: item.threadId } : {}),
-    ...(item.runId ? { runId: item.runId } : {}),
-    ...(item.messageId ? { messageId: item.messageId } : {}),
-    ...(item.promptId ? { promptId: item.promptId } : {}),
-    action: wireActionForResolve(item.kind, item.decision),
-  }));
-  const response = await fetch("/api/fleet/inbox/resolve", {
-    method: "POST",
-    credentials: "include",
-    headers: withSpaceHeaders({ "content-type": "application/json" }),
-    body: JSON.stringify({ items: wireItems }),
-  });
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw new Error(text || `Failed to resolve inbox items (${response.status})`);
-  }
-  const payload = asRecord(await response.json().catch(() => ({})));
-  const failedFromWire = Array.isArray(payload?.failed)
-    ? payload.failed
-        .map((entry) => asString(asRecord(entry)?.id))
-        .filter((id): id is string => Boolean(id))
-    : Array.isArray(payload?.failedIds)
-      ? payload.failedIds.filter((id): id is string => typeof id === "string")
-      : [];
-  const failedSet = new Set(failedFromWire);
-  const resolvedIds = Array.isArray(payload?.resolvedIds)
-    ? payload.resolvedIds.filter((id): id is string => typeof id === "string")
-    : items.map((item) => item.id).filter((id) => !failedSet.has(id));
-  return { resolvedIds, failedIds: failedFromWire };
 }
 
 export async function fetchComputerPreviewImage(

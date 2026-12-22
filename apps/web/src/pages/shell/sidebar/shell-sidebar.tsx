@@ -66,6 +66,7 @@ const UpdateCard = lazyComponent(() =>
 const ConfirmDialog = lazyComponent(() =>
   import("../../../components/ConfirmDialog").then((m) => m.ConfirmDialog),
 );
+const NeedsYou = lazyComponent(() => import("./NeedsYou").then((m) => m.NeedsYou));
 const SpaceSearchResults = lazyComponent(() =>
   import("../../space/SpaceSearch").then((m) => m.SpaceSearchResults),
 );
@@ -351,6 +352,18 @@ export function ShellSidebar({
               </Suspense>
             ) : (
               <>
+                {mini ? null : (
+                  <ErrorBoundary fallback={null}>
+                    <Suspense fallback={null}>
+                      <NeedsYou
+                        onOpen={(spaceId, path) => {
+                          setMobileOpen(false);
+                          openSpaceChat(spaceId, path);
+                        }}
+                      />
+                    </Suspense>
+                  </ErrorBoundary>
+                )}
                 {pins ? (
                   <SidebarPins
                     rpc={pins.rpc}

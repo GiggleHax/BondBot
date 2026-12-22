@@ -232,7 +232,7 @@ export function ShellModalsHost({
       overlay.kind === "mcp");
   const hasSettingsOverlay =
     (overlay?.kind === "settings" && showSettings) || Boolean(peerConversation);
-  const hasFleetOverlay = fleetShell.missionOpen || fleetShell.inboxOpen || fleetShell.logOpen;
+  const hasFleetOverlay = fleetShell.missionOpen || fleetShell.logOpen;
 
   return (
     <>

@@ -645,14 +645,12 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     onUpgrade: () => openSettings("billing"),
     onSendError: (message) => composer.setSendError(message),
   });
-  const { openComputer } = computerControls;
   const fleetShell = useFleetShell({
     bots,
     vpn,
     multiview,
     openBot,
     openSpaceChat,
-    openComputer,
     currentSpaceId: bootstrapMe?.spaceId ?? shellSpaceId ?? undefined,
   });
   const composerOptions = {

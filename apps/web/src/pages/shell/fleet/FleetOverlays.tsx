@@ -7,9 +7,6 @@ import type { useFleetShell } from "./FleetShellHost";
 const MissionControlModal = lazyComponent(() =>
   import("./MissionControlModal").then((module) => module.MissionControlModal),
 );
-const ApprovalsInboxDrawer = lazyComponent(() =>
-  import("./ApprovalsInboxDrawer").then((module) => module.ApprovalsInboxDrawer),
-);
 const ComputerLogDrawer = lazyComponent(() =>
   import("./ComputerLogDrawer").then((module) => module.ComputerLogDrawer),
 );
@@ -36,20 +33,6 @@ export function FleetOverlays({
           onRefresh={fleetShell.fleet.refresh}
           onJumpToChat={fleetShell.jumpToChat}
           onOpenInMultiview={fleetShell.openInMultiview}
-        />
-      ) : null}
-      {fleetShell.inboxOpen ? (
-        <ApprovalsInboxDrawer
-          open={fleetShell.inboxOpen}
-          onOpenChange={fleetShell.setInboxOpen}
-          items={fleetShell.inbox.items}
-          loading={fleetShell.inbox.loading}
-          onRefresh={fleetShell.inbox.refresh}
-          onItemsResolved={(resolvedIds) => {
-            const resolved = new Set(resolvedIds);
-            fleetShell.inbox.setItems((prev) => prev.filter((item) => !resolved.has(item.id)));
-          }}
-          onTakeoverBot={fleetShell.takeoverBot}
         />
       ) : null}
       {fleetShell.logOpen ? (

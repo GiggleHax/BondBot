@@ -42,6 +42,7 @@ import {
 } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { rpcForSpace } from "../../../lib/query/rpc";
+import { rosterChanges } from "../../../lib/query/space-changes";
 import { errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { readLabSnapshot } from "../../../lib/use-lab";
@@ -725,7 +726,10 @@ export function useSpaceBootstrap({
     refreshRosterRef.current = () => {
       if (document.visibilityState !== "visible" && !callsEnabledRef.current) return;
       window.clearTimeout(refreshTimer);
-      refreshTimer = window.setTimeout(() => void refreshBots().catch(() => undefined), 50);
+      refreshTimer = window.setTimeout(() => {
+        void refreshBots().catch(() => undefined);
+        rosterChanges.dispatchEvent(new Event("change"));
+      }, 50);
     };
     return () => {
       cancelled = true;
