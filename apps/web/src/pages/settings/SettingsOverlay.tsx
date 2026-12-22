@@ -14,7 +14,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, XIcon } from "lucide-react";
 import type { ComponentProps } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { PlanUsage } from "../../components/billing/PlanUsage";
 import {
   CloudComputerSizes,
@@ -191,7 +191,7 @@ export function SettingsOverlay({
     plainHttp;
   const showUpdates = Boolean(desktopBridge()?.update);
   const showVpn = Boolean(vpn);
-  const { navItems, hasPhoneAccess } = useSettingsNavItems({
+  const { groups, navItems, hasPhoneAccess } = useSettingsNavItems({
     messaging: messagingEnabled,
     wallet: Boolean(paymentWalletProvider),
     computer: showComputer,
@@ -410,37 +410,50 @@ export function SettingsOverlay({
                 ) : null}
                 {search.visible.map(({ item, label }) => {
                   const Icon = item.icon;
+                  // Search mixes sections by match, so headings show only on the whole list.
+                  const heading = search.active
+                    ? undefined
+                    : groups.find((group) => group.items[0]?.id === item.id)?.label;
                   // A space's page is reached from Spaces, so Spaces stays marked.
                   const active =
                     !search.active && item.id === (section === "space" ? "spaces" : section);
                   return (
-                    <button
-                      key={JSON.stringify([item.id, label])}
-                      type="button"
-                      data-testid={label ? undefined : `settings-nav-${item.id}`}
-                      aria-current={active ? "page" : undefined}
-                      disabled={panelBusy}
-                      onClick={() => {
-                        if (item.id === "organization") setOrganizationPage("main");
-                        search.select(item.id, label);
-                        onSectionChange(item.id);
-                      }}
-                      className={`flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-body transition-colors disabled:pointer-events-none disabled:opacity-50 ${
-                        active
-                          ? "bg-accent text-accent-foreground"
-                          : "text-muted-foreground hover:bg-accent hover:text-foreground"
-                      }`}
-                    >
-                      <Icon className="size-4 shrink-0" strokeWidth={1.75} />
-                      <span className="min-w-0 whitespace-nowrap md:whitespace-normal">
-                        {label ?? item.label}
-                        {label ? (
-                          <span className="block text-caption text-muted-foreground">
-                            {item.label}
-                          </span>
-                        ) : null}
-                      </span>
-                    </button>
+                    <Fragment key={JSON.stringify([item.id, label])}>
+                      {heading ? (
+                        <span
+                          data-testid="settings-nav-heading"
+                          className="hidden px-2.5 pt-3 pb-0.5 text-label font-medium text-muted-foreground/80 first:pt-0 md:block"
+                        >
+                          {heading}
+                        </span>
+                      ) : null}
+                      <button
+                        type="button"
+                        data-testid={label ? undefined : `settings-nav-${item.id}`}
+                        aria-current={active ? "page" : undefined}
+                        disabled={panelBusy}
+                        onClick={() => {
+                          if (item.id === "organization") setOrganizationPage("main");
+                          search.select(item.id, label);
+                          onSectionChange(item.id);
+                        }}
+                        className={`flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-body transition-colors disabled:pointer-events-none disabled:opacity-50 ${
+                          active
+                            ? "bg-accent text-accent-foreground"
+                            : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                        }`}
+                      >
+                        <Icon className="size-4 shrink-0" strokeWidth={1.75} />
+                        <span className="min-w-0 whitespace-nowrap md:whitespace-normal">
+                          {label ?? item.label}
+                          {label ? (
+                            <span className="block text-caption text-muted-foreground">
+                              {item.label}
+                            </span>
+                          ) : null}
+                        </span>
+                      </button>
+                    </Fragment>
                   );
                 })}
                 <span

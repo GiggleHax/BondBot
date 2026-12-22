@@ -269,6 +269,31 @@ it("reports a section picked in the nav so the shell can keep it in the URL", as
   }
 });
 
+it("lists the sections under headings, and drops the headings while searching", async () => {
+  const { container, cleanup } = await render({});
+  const headings = () =>
+    [...container.querySelectorAll('[data-testid="settings-nav-heading"]')].map(
+      (heading) => heading.textContent,
+    );
+  try {
+    // This server has no computers, so their heading is left out too.
+    expect(headings()).toEqual(["You", "Bots", "Connections", "Server"]);
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]');
+    if (!input) throw new Error("Missing settings search");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        input,
+        "BondBot",
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(headings()).toEqual([]);
+    expect(container.querySelector('[data-testid="settings-nav-bondbot"]')).not.toBeNull();
+  } finally {
+    await cleanup();
+  }
+});
+
 it("opens a linked billing section once billing turns out to be on", async () => {
   const { container, rerender, cleanup } = await render({
     section: "billing",
