@@ -30,7 +30,7 @@ import { modelRetryLabel } from "@rakazo/i18n/run-error";
 import { workingFallback } from "@rakazo/i18n/working-label";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { Button, Spinner } from "@rakazo/ui-web";
-import { ArrowDown, Check, Reply, Trash2, X } from "lucide-react";
+import { Check, Reply, Trash2, X } from "lucide-react";
 import type { CSSProperties, RefObject } from "react";
 import {
   Fragment,
@@ -79,6 +79,7 @@ import { TimeSeparator, UnreadDivider } from "./chat-context";
 import { helperRowKey } from "./helper-details";
 import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
+import { JumpToLatest, useUnseenReplies } from "./jump/JumpToLatest";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { OwnSenderLabel } from "./own-sender-label";
@@ -883,6 +884,8 @@ export const Transcript = memo(function Transcript({
     }
   }, [atEnd]);
 
+  const { unseen, markSeen } = useUnseenReplies(visibleReceipts, atEnd, scrollRef, jumpButtonRef);
+
   const loadOlder = useCallback(() => {
     const wasFollowing = following.current;
     // Prepend must not race the messages-driven snap-to-end follow path.
@@ -978,6 +981,7 @@ export const Transcript = memo(function Transcript({
             }
             const held = isHeld(event.currentTarget, heldAt.current);
             setAtEnd(nearEnd && !held);
+            markSeen();
             // A jump scroll owns the viewport until its animation settles; its
             // own near-end crossings must not re-arm tail-following.
             if (jumpScrolling.current || held) return;
@@ -1307,20 +1311,7 @@ export const Transcript = memo(function Transcript({
           </Button>
         </div>
       ) : null}
-      <Button
-        ref={jumpButtonRef}
-        variant="floating"
-        size="icon-lg"
-        aria-label={t`Jump to latest`}
-        aria-hidden={atEnd}
-        tabIndex={atEnd ? -1 : 0}
-        onClick={jumpToLatest}
-        className={`absolute bottom-11 left-1/2 z-20 -translate-x-1/2 shadow-md transition-[opacity,transform,background-color] duration-200 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none ${
-          atEnd ? "pointer-events-none translate-y-2 opacity-0" : "translate-y-0 opacity-100"
-        }`}
-      >
-        <ArrowDown strokeWidth={1.8} className="size-[17px]" />
-      </Button>
+      <JumpToLatest ref={jumpButtonRef} hidden={atEnd} unseen={unseen} onClick={jumpToLatest} />
     </div>
   );
 });

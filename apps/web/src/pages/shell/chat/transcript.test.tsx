@@ -772,3 +772,34 @@ it("renders selectable message checkboxes without nested interactive elements an
     "m4",
   ]);
 });
+
+it("counts replies that arrive below the reader on the jump button, and stops once they are read", () => {
+  const messages = history();
+  render(baseProps(messages));
+  // The jump button has no message id, so "" places it.
+  const tops: Record<string, number> = { "": 500, "later-1": 900, "later-2": 1_200 };
+  const { transcript, size } = measuredTranscript(tops);
+  const jump = () => container.querySelector<HTMLButtonElement>('[aria-label*="Jump to latest"]')!;
+  size.content = 2_000;
+  act(() => {
+    transcript.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+    transcript.dispatchEvent(new Event("scroll"));
+  });
+  expect(jump().tabIndex).toBe(0);
+  expect(jump().textContent).toBe("");
+
+  const later = [
+    ...messages,
+    textMessage("later-1", "bot", "2021 is done"),
+    textMessage("mine", "user", "Go on"),
+    textMessage("later-2", "bot", "2022 is done"),
+  ];
+  render(baseProps([...later, liveMessage("Checking 2023")]));
+  expect(jump().textContent).toBe("2 new messages");
+
+  tops["later-1"] = 100;
+  act(() => {
+    transcript.dispatchEvent(new Event("scroll"));
+  });
+  expect(jump().textContent).toBe("1 new message");
+});
