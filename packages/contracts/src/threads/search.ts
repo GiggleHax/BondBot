@@ -17,6 +17,8 @@ export const SearchHitSchema = z
     snippet: z.string(),
     messageId: Id.optional(),
     seq: z.number().int().nonnegative().optional(),
+    /** When a matching message was sent. */
+    createdAt: z.string().optional(),
     artifactId: Id.optional(),
     routineId: Id.optional(),
     url: z.string().optional(),

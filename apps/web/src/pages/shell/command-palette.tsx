@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { Trans } from "@lingui/react/macro";
 import { PageIcon } from "@rakazo/chat-ui/web";
-import type { Bot, PageSummary } from "@rakazo/contracts";
+import type { Bot, PageSummary, SearchHit } from "@rakazo/contracts";
 import {
   BotAvatar,
   Command,
@@ -16,14 +16,18 @@ import {
 } from "@rakazo/ui-web";
 import { Check } from "lucide-react";
 import type { ComponentType } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Notice } from "../../components/Notice";
 import { formatRelativeTime } from "../../lib/locale/relative-time";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useEventListener } from "../../lib/use-event-listener";
+import { PaletteHit, paletteHitValue } from "./command-palette-search";
 import { isApplePlatform } from "./shell-shortcuts";
+import type { PaletteSearch } from "./use-palette-search";
 
 /** Pages listed before anything is typed. */
 const RECENT_PAGES = 5;
+const NO_HITS: SearchHit[] = [];
 
 export type CommandPaletteAction = {
   id: string;
@@ -51,6 +55,8 @@ export function CommandPalette({
   pages = [],
   onSelectPage,
   onSearchChange,
+  found,
+  onSelectHit,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -62,8 +68,12 @@ export function CommandPalette({
   onSelectPage?: (page: PageSummary) => void;
   /** The typed search, so pages beyond the first loaded can be asked for. */
   onSearchChange?: (search: string) => void;
+  /** What the space's search found for the typed text. */
+  found?: PaletteSearch;
+  onSelectHit?: (hit: SearchHit) => void;
 }) {
   const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState("");
   useEffect(() => onSearchChange?.(search), [search, onSearchChange]);
   const desktop = Boolean(desktopBridge());
   const [modKey, setModKey] = useState("⌘");
@@ -93,7 +103,7 @@ export function CommandPalette({
   }, [actions, search]);
 
   // Without a search only the latest few pages show, so actions stay in reach; with one, titles
-  // that start with it come first, and if one does the pages lead the menu.
+  // that start with it come first.
   const needle = search.trim().toLowerCase();
   const filteredPages = useMemo(() => {
     if (!needle) return pages.slice(0, RECENT_PAGES);
@@ -102,8 +112,9 @@ export function CommandPalette({
       .filter((page) => page.title.toLowerCase().includes(needle))
       .sort((a, b) => Number(starts(b)) - Number(starts(a)));
   }, [pages, needle]);
-  const pagesFirst =
-    needle !== "" && filteredPages.some((page) => page.title.toLowerCase().startsWith(needle));
+  // Typing a bot's name is how people switch bots, so that keeps leading; else what was said does.
+  const botsFirst =
+    needle === "" || filteredBots.some((bot) => bot.name.toLowerCase().startsWith(needle));
   const pagesGroup =
     filteredPages.length > 0 && onSelectPage ? (
       <CommandGroup heading={t`Pages`}>
@@ -111,6 +122,7 @@ export function CommandPalette({
           <CommandItem
             key={page.id}
             value={`page:${page.id}`}
+            data-testid={`command-palette-page-${page.id}`}
             onSelect={() => {
               onOpenChange(false);
               onSelectPage(page);
@@ -132,6 +144,90 @@ export function CommandPalette({
         ))}
       </CommandGroup>
     ) : null;
+  const botsGroup = filteredBots.length ? (
+    <CommandGroup heading={needle ? t`Bots` : undefined}>
+      {filteredBots.map((bot, index) => {
+        const subtitle = botSubtitle(bot);
+        // Browsers keep Cmd/Ctrl+1–9 for switching tabs, so only the desktop app answers them.
+        const shortcut = desktop && index < 9 ? `${modKey}${index + 1}` : null;
+        return (
+          <CommandItem
+            key={bot.id}
+            value={bot.id}
+            data-testid={`command-palette-bot-${bot.id}`}
+            onSelect={() => {
+              onSelectBot(bot.id);
+              onOpenChange(false);
+            }}
+            className="items-center gap-3 rounded-xl! px-2.5 py-2.5"
+          >
+            <BotAvatar
+              avatarSet={bot.avatarSet}
+              color={bot.color}
+              identity={bot.id}
+              size={32}
+              status={bot.status}
+            />
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-medium text-foreground" dir="auto">
+                {bot.name}
+              </div>
+              {subtitle ? (
+                <div className="mt-0.5 truncate text-body-sm text-muted-foreground" dir="auto">
+                  {subtitle}
+                </div>
+              ) : null}
+            </div>
+            {shortcut ? (
+              <CommandShortcut className="tracking-normal">
+                <Kbd>{shortcut}</Kbd>
+              </CommandShortcut>
+            ) : null}
+          </CommandItem>
+        );
+      })}
+    </CommandGroup>
+  ) : null;
+  const hits = found?.hits ?? NO_HITS;
+  const hitGroups = needle
+    ? [
+        { heading: t`Messages`, hits: hits.filter((hit) => hit.kind === "message") },
+        {
+          heading: t`Files, links and routines`,
+          hits: hits.filter((hit) => ["file", "link", "routine"].includes(hit.kind)),
+        },
+        // Bots have rows of their own here; groups have no other.
+        {
+          heading: t`Groups`,
+          hits: hits.filter((hit) => hit.kind === "conversation" && hit.groupId),
+        },
+      ].filter((group) => group.hits.length > 0)
+    : [];
+  const foundGroups = hitGroups.map((group) => (
+    <CommandGroup key={group.heading} heading={group.heading}>
+      {group.hits.map((hit) => (
+        <PaletteHit
+          key={paletteHitValue(hit)}
+          hit={hit}
+          bot={bots.find((bot) => bot.id === hit.botId)}
+          query={search}
+          selected={selected === paletteHitValue(hit)}
+          onSelect={() => {
+            onOpenChange(false);
+            onSelectHit?.(hit);
+          }}
+        />
+      ))}
+    </CommandGroup>
+  ));
+  // Results land above what was listed while they loaded: the highlight goes up with them, unless
+  // the person has already moved it.
+  const moved = useRef(false);
+  const firstHit = botsFirst ? undefined : hitGroups[0]?.hits[0];
+  const firstHitValue = firstHit ? paletteHitValue(firstHit) : null;
+  useEffect(() => {
+    if (firstHitValue && !moved.current) setSelected(firstHitValue);
+  }, [firstHitValue]);
   useEventListener(open ? window : null, "keydown", (event) => {
     if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.repeat) {
       return;
@@ -149,72 +245,40 @@ export function CommandPalette({
       open={open}
       onOpenChange={onOpenChange}
       title={t`Command menu`}
-      description={t`Search bots, actions, and settings`}
+      description={t`Search messages, pages, bots and settings`}
       className="sm:max-w-xl"
     >
       <Command
         shouldFilter={false}
+        value={selected}
+        onValueChange={setSelected}
+        onKeyDown={(event) => {
+          if (event.key.startsWith("Arrow")) moved.current = true;
+        }}
+        onPointerMove={() => {
+          moved.current = true;
+        }}
         className="rounded-xl! bg-popover"
         data-testid="command-palette"
       >
         <CommandInput
           value={search}
-          onValueChange={setSearch}
+          onValueChange={(next) => {
+            moved.current = false;
+            setSearch(next);
+          }}
           placeholder={t`Search`}
           aria-label={t`Search`}
           data-testid="command-palette-search"
         />
-        <CommandList className="max-h-80" data-testid="command-palette-list">
+        <CommandList className="max-h-[min(60dvh,30rem)]" data-testid="command-palette-list">
           <CommandEmpty>
-            <Trans>No results</Trans>
+            {found?.searching ? <Trans>Searching…</Trans> : <Trans>No results</Trans>}
           </CommandEmpty>
-          {pagesFirst ? pagesGroup : null}
-          <CommandGroup>
-            {filteredBots.map((bot, index) => {
-              const subtitle = botSubtitle(bot);
-              // Browsers keep Cmd/Ctrl+1–9 for switching tabs, so only the desktop app answers them.
-              const shortcut = desktop && index < 9 ? `${modKey}${index + 1}` : null;
-              return (
-                <CommandItem
-                  key={bot.id}
-                  value={bot.id}
-                  data-testid={`command-palette-bot-${bot.id}`}
-                  onSelect={() => {
-                    onSelectBot(bot.id);
-                    onOpenChange(false);
-                  }}
-                  className="items-center gap-3 rounded-xl! px-2.5 py-2.5"
-                >
-                  <BotAvatar
-                    avatarSet={bot.avatarSet}
-                    color={bot.color}
-                    identity={bot.id}
-                    size={32}
-                    status={bot.status}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium text-foreground" dir="auto">
-                      {bot.name}
-                    </div>
-                    {subtitle ? (
-                      <div
-                        className="mt-0.5 truncate text-body-sm text-muted-foreground"
-                        dir="auto"
-                      >
-                        {subtitle}
-                      </div>
-                    ) : null}
-                  </div>
-                  {shortcut ? (
-                    <CommandShortcut className="tracking-normal">
-                      <Kbd>{shortcut}</Kbd>
-                    </CommandShortcut>
-                  ) : null}
-                </CommandItem>
-              );
-            })}
-          </CommandGroup>
-          {pagesFirst ? null : pagesGroup}
+          {botsFirst ? botsGroup : null}
+          {foundGroups}
+          {pagesGroup}
+          {botsFirst ? null : botsGroup}
           {filteredActions.length > 0 ? (
             <CommandGroup>
               {filteredActions.map((action) => (
@@ -246,6 +310,11 @@ export function CommandPalette({
                 </CommandItem>
               ))}
             </CommandGroup>
+          ) : null}
+          {found?.error ? (
+            <Notice tone="error" className="m-2">
+              {found.error}
+            </Notice>
           ) : null}
         </CommandList>
       </Command>

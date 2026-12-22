@@ -1334,7 +1334,7 @@ test("a group's pages show in its settings, and the palette finds and opens a pa
   await expect(palette).toBeVisible();
   await page.keyboard.type("launch che");
   await expect(palette.getByText("Pages", { exact: true })).toBeVisible();
-  const row = palette.getByRole("option", { name: /Launch checklist/ });
+  const row = palette.getByTestId(/^command-palette-page-/).filter({ hasText: "Launch checklist" });
   await expect(row).toBeVisible();
   await captureScreenshot(page, testInfo, "page-palette");
   await row.click();

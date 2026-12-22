@@ -1,5 +1,5 @@
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { Bot, ChatAlert, Group } from "@rakazo/contracts";
+import type { Bot, ChatAlert, Group, SearchHit } from "@rakazo/contracts";
 import { externalConversationAsksPath } from "@rakazo/contracts";
 import { chatSnoozed } from "@rakazo/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -115,6 +115,15 @@ export function useShellNavigation() {
     overlay,
     setOverlay,
   };
+}
+
+/** Where a search result opens: its chat, at the message or routine it names. */
+export function searchHitRoute(hit: SearchHit): string {
+  const params = new URLSearchParams();
+  if (hit.messageId) params.set("m", hit.messageId);
+  if (hit.routineId) params.set("routine", hit.routineId);
+  const chat = hit.groupId ? `/app/g/${hit.groupId}` : `/app/${hit.botId}`;
+  return params.size ? `${chat}?${params}` : chat;
 }
 
 /** Where an alert opens: a team-chat conversation's own page, a group, or the bot's chat. */

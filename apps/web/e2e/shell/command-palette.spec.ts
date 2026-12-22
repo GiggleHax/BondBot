@@ -47,11 +47,13 @@ test("command palette switches bots and runs actions", async ({ page }, testInfo
   await page.keyboard.type("Research");
   await expect(search).toHaveValue("Research");
   await captureScreenshot(page, testInfo, "command-palette-icon-focus");
-  await expect(page.getByRole("option", { name: /Researcher/ })).toBeVisible();
-  await expect(page.getByRole("option", { name: /Chief/ })).toHaveCount(0);
+  // Messages that mention a bot are results too, so the bots are found by their own rows.
+  const researcherRow = page.getByTestId(`command-palette-bot-${researcher.id}`);
+  await expect(researcherRow).toBeVisible();
+  await expect(page.getByTestId(`command-palette-bot-${chiefId}`)).toHaveCount(0);
   await captureScreenshot(page, testInfo, "command-palette-filtered");
 
-  await page.getByRole("option", { name: /Researcher/ }).click();
+  await researcherRow.click();
   await expect(dialog).toBeHidden();
   await page.waitForURL(new RegExp(`/app/${researcher.id}$`));
   expect(activeBotId(page)).toBe(researcher.id);
@@ -76,7 +78,7 @@ test("command palette switches bots and runs actions", async ({ page }, testInfo
   await page.keyboard.press("ControlOrMeta+K");
   await search.fill("models");
   await expect(page.getByRole("option", { name: "Settings: Models" })).toBeVisible();
-  await expect(page.getByRole("option", { name: /Chief/ })).toHaveCount(0);
+  await expect(page.getByTestId(`command-palette-bot-${chiefId}`)).toHaveCount(0);
   await page.getByRole("option", { name: "Settings: Models" }).click();
   await page.waitForURL(/[?&]settings=models/);
 });

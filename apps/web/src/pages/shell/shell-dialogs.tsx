@@ -19,6 +19,8 @@ import { SpaceRpcProvider, useBoundSpaceId } from "../../lib/query/space-rpc";
 import type { CreateBotDialogInput } from "./bots/create-bot-dialog";
 import type { SettingsSection, ShellOverlay } from "./shell-overlay-url";
 import { usePaletteActions } from "./use-palette-actions";
+import { usePaletteSearch } from "./use-palette-search";
+import { searchHitRoute } from "./use-shell-navigation";
 
 const CreateBotDialog = lazyComponent(() =>
   import("./bots/create-bot-dialog").then((module) => module.CreateBotDialog),
@@ -138,6 +140,7 @@ export function ShellDialogs({
     if (!commandPaletteOpen) setPageSearch("");
   }, [commandPaletteOpen]);
   const pageQuery = useDeferredValue(pageSearch.trim());
+  const found = usePaletteSearch(pageSearch);
   const pages = useQuery({
     ...queries.pages.list.queryOptions({ input: pageQuery ? { query: pageQuery } : {} }),
     enabled: commandPaletteOpen,
@@ -295,6 +298,11 @@ export function ShellDialogs({
               }}
               pages={pages.data?.items.filter((page) => page.groupId || page.botId)}
               onSearchChange={setPageSearch}
+              found={found}
+              onSelectHit={(hit) => {
+                closeMobileSidebar();
+                navigate(searchHitRoute(hit));
+              }}
               onSelectPage={(page) => {
                 closeMobileSidebar();
                 const chat = page.groupId ? `/app/g/${page.groupId}` : `/app/${page.botId}`;
