@@ -56,7 +56,7 @@ if [[ -n "${BONDBOT_BEFORE:-}" && "$BONDBOT_BEFORE" != 0000000000000000000000000
     echo "Could not resolve stable BondBot versions for this push." >&2
     exit 1
   fi
-  if [[ "$version" != "$previous" ]]; then
+  if [[ "$version" != "$previous" ]] || ! docker buildx imagetools inspect "$IMAGE:v$version" >/dev/null 2>&1; then
     release_tag="$IMAGE:v$version"
     tag_args+=(-t "$release_tag")
     first_tag="$IMAGE:sha-${GITHUB_SHA:?}"

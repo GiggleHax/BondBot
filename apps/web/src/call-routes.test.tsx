@@ -215,6 +215,7 @@ it("rings for an incoming call on a page outside the shell", async () => {
   await render("/app/artifacts");
   expect(container.textContent).toContain("Artifacts page");
   expect(find('[data-testid="incoming-call"]')).toBeNull();
+  await vi.waitFor(() => expect(mocks.subscribeCalls).toHaveBeenCalled());
   await act(async () => pushCalls([ringing("call-1")]));
   await settle();
   expect(find('[data-testid="incoming-call"]')?.getAttribute("aria-label")).toBe(
@@ -236,6 +237,7 @@ it("rings for an incoming call on a page outside the shell", async () => {
 
 it("stops ringing when the call stream says the call ended, and ignores other Spaces", async () => {
   await render("/app/artifacts");
+  await vi.waitFor(() => expect(mocks.subscribeCalls).toHaveBeenCalled());
   await act(async () => pushCalls([ringing("call-1", "space-2")]));
   await settle();
   expect(find('[data-testid="incoming-call"]')).toBeNull();

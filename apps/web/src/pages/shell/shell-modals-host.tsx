@@ -2,6 +2,7 @@ import type { Bot } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { ComponentProps } from "react";
 import { Suspense } from "react";
+import { BondBotUpdatedPrompt } from "../../components/bondbot-update/BondBotUpdatedPrompt";
 import { LazyIncomingCall } from "../../components/call/LazyIncomingCall";
 import { useComputerUpdateWatch } from "../../components/computers/use-computer-update-watch";
 import { PageViewHost } from "../../components/pages/PageViewHost";
@@ -187,6 +188,7 @@ export function ShellModalsHost({
 
   return (
     <>
+      <BondBotUpdatedPrompt />
       {bootstrapMe !== undefined ? (
         <HostComputerPrompt initialMe={bootstrapMe ?? undefined} onMeUpdated={setBootstrapMe} />
       ) : null}

@@ -38,7 +38,13 @@ export function BondBotMark({ mini = false }: { mini?: boolean }) {
       >
         <QuakeText text={mini ? "B" : "BONDBOT"} zoom={mini ? 3 : 2} className="bb-mark" />
         {mini ? (
-          upstreamNotice ? (
+          offered ? (
+            <span
+              aria-hidden="true"
+              data-testid="bondbot-update-dot"
+              className="absolute -top-0.5 -right-1 size-1.5 rounded-full bg-emerald-400"
+            />
+          ) : upstreamNotice ? (
             <span
               aria-hidden="true"
               data-testid="rakazo-upstream-dot"
@@ -48,7 +54,13 @@ export function BondBotMark({ mini = false }: { mini?: boolean }) {
         ) : (
           <div className="flex items-center gap-1.5">
             <QuakeText text={`V${BONDBOT_VERSION}`} zoom={1} className="bb-mark bb-ver" />
-            {upstreamNotice ? (
+            {offered ? (
+              <span
+                aria-hidden="true"
+                data-testid="bondbot-update-dot"
+                className="size-1.5 rounded-full bg-emerald-400"
+              />
+            ) : upstreamNotice ? (
               <span
                 aria-hidden="true"
                 data-testid="rakazo-upstream-dot"

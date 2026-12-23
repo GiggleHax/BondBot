@@ -417,7 +417,8 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     // Refetching can replace in-flight account and skill reads, and the message box's model
     // picker (on by default in BondBot) re-reads models the same way, and a new usage record
     // replaces an in-flight read of the chat header's session usage, and a computer update signal
-    // replaces an in-flight read of the computer log.
+    // replaces an in-flight read of the computer log. A viewport change can also abort the
+    // messaging installations read the shell starts once messaging is enabled.
     const pathname = new URL(request.url()).pathname;
     if (
       (pathname === "/rpc/notifications/subscribe" ||
@@ -428,7 +429,8 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
         pathname === "/rpc/models/list" ||
         pathname === "/rpc/models/credentials" ||
         pathname === "/rpc/usage/session" ||
-        pathname === "/rpc/computer/log") &&
+        pathname === "/rpc/computer/log" ||
+        pathname === "/rpc/messaging/installations/list") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
     )
       return;
@@ -494,7 +496,6 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "14-active-bot-work");
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByTestId("call-button")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   await expect(composer).toHaveAttribute("placeholder", "Message Chief");
   await captureScreenshot(page, testInfo, "14-active-bot-work-mobile");
@@ -515,13 +516,12 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   });
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await stopRequestStarted;
-  await expect(page.getByTestId("call-button")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeDisabled();
   releaseStopRequest();
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, {
     timeout: 30_000,
   });
-  await expect(page.getByTestId("call-button")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
 
   await page.context().clearCookies();
   await page.goto("/sign-in");

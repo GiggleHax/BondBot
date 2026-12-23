@@ -6,6 +6,7 @@ import { Button, SectionHeading, toast } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { desktopBridge } from "../lib/platform/desktop";
+import { desktopPendingUpdateFromPreference } from "../lib/preferences/bondbot-update-pref";
 
 function useDesktopUpdates() {
   const { t } = useLingui();
@@ -52,6 +53,9 @@ function useDesktopUpdates() {
     setBusy(true);
     setError(null);
     if (action === "check") setConfirmedCheck(null);
+    if (action === "install" && state?.currentVersion) {
+      desktopPendingUpdateFromPreference.set(state.currentVersion);
+    }
     try {
       const next = await bridge[action]();
       setState(next);
@@ -194,6 +198,10 @@ function DesktopUpdatePrompt({ onLater }: { onLater: (version: string | null) =>
       ) : null}
     </aside>
   );
+}
+
+export function useDesktopAppVersion(): string | null {
+  return useContext(UpdatesContext)?.state?.currentVersion ?? null;
 }
 
 export function useSidebarUpdate() {

@@ -237,8 +237,8 @@ test("chat composer controls are vertically centered", async ({ page }, testInfo
 
   const bar = page.getByTestId("composer-bar");
   const composer = page.getByRole("combobox", { name: "Message Chief" });
-  await expect(bar.getByTestId("call-button")).toBeVisible();
-  await captureScreenshot(page, testInfo, "composer-voice-chat");
+  await expect(bar.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "composer-controls");
   await composer.fill("Short note");
   const centers = await bar.evaluate((composerBar) =>
     ["Attach file", "Message Chief", "Record voice note", "Send"].map((label) => {

@@ -83,6 +83,8 @@ export const BondbotUpdateJobSchema = z.object({
   lastOutputAt: z.string().optional(),
   /** Seconds left, judged by how long the last update took. Absent when that is unknown. */
   etaSeconds: z.number().nonnegative().optional(),
+  /** True when the updater sidecar has a local `src/` checkout and `local` image tag fallback. */
+  sourceAvailable: z.boolean().optional(),
 });
 export type BondbotUpdateJob = z.infer<typeof BondbotUpdateJobSchema>;
 

@@ -94,7 +94,7 @@ test("the composer stays expanded with a long model label at phone width", async
 }, testInfo) => {
   const { composer, picker } = await selectLongModel(page);
   await page.setViewportSize({ width: 360, height: 800 });
-  await expect(picker).toContainText(model);
+  await expect(picker).toContainText(modelLabel);
 
   const message = composer.getByRole("combobox", { name: /^Message/ });
   const draft = "Please summarize the notes from today";

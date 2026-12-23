@@ -123,3 +123,113 @@ export function extractLatestChangelogNotes(
   if (!body) return null;
   return body.length > 1500 ? `${body.slice(0, 1497)}...` : body;
 }
+
+export interface BondbotChangelogRelease {
+  version: string;
+  items: string[];
+}
+
+const RELEASE_HEADING_VERSION = /^v?(\d+\.\d+\.\d+)\b/;
+
+/** Extract concise bullet items from a changelog section body. */
+export function parseChangelogBullets(body: string): string[] {
+  const normalized = body.replace(/\r\n/g, "\n").trim();
+  if (!normalized) return [];
+
+  const bullets: string[] = [];
+  const paragraphs: string[] = [];
+  let activeBullet: string | null = null;
+
+  for (const rawLine of normalized.split("\n")) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      if (activeBullet) {
+        bullets.push(activeBullet);
+        activeBullet = null;
+      }
+      continue;
+    }
+    if (/^#{1,6}\s+/.test(trimmed)) continue;
+
+    const bulletMatch = /^[-*]\s+(.+)$/.exec(trimmed);
+    if (bulletMatch) {
+      if (activeBullet) bullets.push(activeBullet);
+      activeBullet = bulletMatch[1]!.trim();
+      continue;
+    }
+
+    if (activeBullet) {
+      activeBullet = `${activeBullet} ${trimmed}`;
+    } else {
+      paragraphs.push(trimmed);
+    }
+  }
+  if (activeBullet) bullets.push(activeBullet);
+  return bullets.length > 0 ? bullets : paragraphs;
+}
+
+/** Parse versioned release sections from `docs/bondbot/CHANGELOG-BONDBOT.md` (newest first). */
+export function parseBondbotChangelog(markdown: string, limit = 20): BondbotChangelogRelease[] {
+  const normalized = markdown.replace(/\r\n/g, "\n");
+  const matches = [...normalized.matchAll(new RegExp(CHANGELOG_HEADING.source, "gm"))];
+  if (matches.length === 0) return [];
+
+  const releases: BondbotChangelogRelease[] = [];
+  const seen = new Set<string>();
+
+  for (let i = 0; i < matches.length; i += 1) {
+    const match = matches[i]!;
+    if (match.index === undefined) continue;
+    const headingText = (match[1] ?? "").trim();
+    if (/^(?:unreleased|server-side|deployed\s+to)\b/i.test(headingText)) continue;
+
+    const versionMatch = RELEASE_HEADING_VERSION.exec(headingText);
+    const version = versionMatch?.[1];
+    if (!version || seen.has(version)) continue;
+
+    const afterHeader = normalized.indexOf("\n", match.index);
+    const bodyStart = afterHeader < 0 ? normalized.length : afterHeader + 1;
+    const bodyEnd = matches[i + 1]?.index ?? normalized.length;
+    const body = normalized.slice(bodyStart, bodyEnd).trim();
+    const items = parseChangelogBullets(body);
+
+    if (items.length === 0) {
+      const title = headingText
+        .replace(/^v?\d+\.\d+\.\d+(?:\s*\/\s*\d+\.\d+\.\d+)?(?:\s*\([^)]*\))?\s*/, "")
+        .trim();
+      items.push(title || "Bug fixes and improvements.");
+    }
+
+    seen.add(version);
+    releases.push({ version, items });
+    if (releases.length >= limit) break;
+  }
+
+  return releases;
+}
+
+/**
+ * Select releases applied between `previousVersion` (exclusive) and `currentVersion` (inclusive),
+ * sorted newest first. Falls back to the current release or a generic entry if none match.
+ */
+export function selectBondbotReleasesAfter(
+  releases: readonly BondbotChangelogRelease[],
+  previousVersion: string | null | undefined,
+  currentVersion: string,
+): BondbotChangelogRelease[] {
+  const current = normalizeSemverTag(currentVersion) ?? currentVersion.replace(/^v/i, "");
+  const previous = normalizeSemverTag(previousVersion);
+
+  const matched = releases
+    .filter((release) => {
+      const version = normalizeSemverTag(release.version);
+      if (!version) return false;
+      if (compareBondbotSemver(version, current) > 0) return false;
+      if (previous) return compareBondbotSemver(version, previous) > 0;
+      return compareBondbotSemver(version, current) === 0;
+    })
+    .sort((a, b) => compareBondbotSemver(b.version, a.version));
+
+  if (matched.length > 0) return matched;
+  return [{ version: current, items: ["Bug fixes and improvements."] }];
+}

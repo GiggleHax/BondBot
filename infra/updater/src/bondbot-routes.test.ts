@@ -149,7 +149,12 @@ describe("updater BondBot routes", () => {
         if (mode === "unauthorized") {
           return { ok: false, exitCode: 1, stdout: "", output: "unauthorized" };
         }
-        builtRevision = `GIT_SHA=${mode === "wrong-revision" ? fixture.main : fixture.release}`;
+        const targetTag = args.at(-1) ?? "";
+        builtRevision = `GIT_SHA=${
+          mode === "wrong-revision" || targetTag.endsWith(":v0.31.0")
+            ? fixture.main
+            : fixture.release
+        }`;
       } else if (args[0] === "tag" && args.at(-1) === "rakazo-voice:local") {
         tag = args[1] === newImage ? newImage : oldImage;
       } else if (args[0] === "build") {
@@ -198,13 +203,27 @@ describe("updater BondBot routes", () => {
 
   it("pulls the requested release without updating src or building", async () => {
     const fixture = releaseFixture();
-    const { apply, builds, pulls } = runWithFixture(fixture, "published");
+    const { app, apply, builds, pulls } = runWithFixture(fixture, "published");
+    expect(
+      ((await jobStatus(app)) as BondbotUpdateJob & { sourceAvailable?: boolean }).sourceAvailable,
+    ).toBe(true);
     const job = await apply("0.30.0");
     expect(job.phase).toBe("succeeded");
     expect(job.targetCommit).toBe(fixture.release.slice(0, 10));
     expect(pulls).toEqual(["ghcr.io/gigglehax/bondbot/app:v0.30.0"]);
     expect(builds).toEqual([]);
     expect(fixture.head()).toBe(fixture.old);
+  });
+
+  it("accepts a published image matching main when the release tag does not exist yet", async () => {
+    const fixture = releaseFixture();
+    const { apply, builds, pulls } = runWithFixture(fixture, "published");
+    // Override docker inspect to report the main commit SHA when v0.31.0 (untagged) is pulled.
+    const res = await apply("0.31.0");
+    expect(res.phase).toBe("succeeded");
+    expect(res.targetCommit).toBe(fixture.main.slice(0, 10));
+    expect(pulls).toEqual(["ghcr.io/gigglehax/bondbot/app:v0.31.0"]);
+    expect(builds).toEqual([]);
   });
 
   it.each(["unauthorized", "wrong-revision"] as const)("does not build on %s", async (mode) => {

@@ -5,10 +5,13 @@ import {
   isBondbotVersionNewer,
   isRakazoUpdateSignificant,
   normalizeSemverTag,
+  parseBondbotChangelog,
   parseBondbotVersionFile,
+  parseChangelogBullets,
   RAKAZO_BASE_COMMIT,
   RAKAZO_SIGNIFICANT_AHEAD_COMMITS,
   rakazoCompareUrl,
+  selectBondbotReleasesAfter,
 } from "./bondbot-update.js";
 
 describe("bondbot-update helpers", () => {
@@ -77,5 +80,56 @@ describe("bondbot-update helpers", () => {
       false,
     );
     expect(isRakazoUpdateSignificant({ aheadBy: RAKAZO_SIGNIFICANT_AHEAD_COMMITS })).toBe(true);
+  });
+
+  it("parses BondBot changelog releases and selects versions applied in an update", () => {
+    const markdown = [
+      "# BondBot changelog",
+      "",
+      "## v0.28.2 / 1.30.2 (2026-12-11)  VPN Prompt Buttons",
+      "",
+      "- **VPN prompt**: button labels wrap cleanly.",
+      "- **Rakazo base**: quieter notice.",
+      "",
+      "## Unreleased  Pending fix",
+      "- Should not appear as a versioned release.",
+      "",
+      "## v0.28.1 / 1.30.1 (2026-12-11)  Fewer Sidebar Buttons",
+      "",
+      "- **Sidebar**: removed the bell button.",
+      "",
+      "## v0.28.0 / 1.30.0 (2026-12-11)  Streaming",
+      "",
+      "- Faster streaming.",
+    ].join("\n");
+
+    const releases = parseBondbotChangelog(markdown);
+    expect(releases).toEqual([
+      {
+        version: "0.28.2",
+        items: ["**VPN prompt**: button labels wrap cleanly.", "**Rakazo base**: quieter notice."],
+      },
+      {
+        version: "0.28.1",
+        items: ["**Sidebar**: removed the bell button."],
+      },
+      {
+        version: "0.28.0",
+        items: ["Faster streaming."],
+      },
+    ]);
+
+    expect(selectBondbotReleasesAfter(releases, "0.28.0", "0.28.2")).toEqual([
+      releases[0],
+      releases[1],
+    ]);
+    expect(selectBondbotReleasesAfter(releases, "0.28.1", "0.28.2")).toEqual([releases[0]]);
+    expect(selectBondbotReleasesAfter(releases, "0.28.2", "0.28.3")).toEqual([
+      { version: "0.28.3", items: ["Bug fixes and improvements."] },
+    ]);
+    expect(parseChangelogBullets("- First\n  continued\n- Second")).toEqual([
+      "First continued",
+      "Second",
+    ]);
   });
 });

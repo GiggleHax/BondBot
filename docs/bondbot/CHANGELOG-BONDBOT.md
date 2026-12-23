@@ -3,6 +3,13 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.43.0 / 1.45.0 (2026-12-21)  Auto-Updater Fixes, Post-Update Release Notes & Turbo Mode
+
+- **Auto-updater fixed**: servers using local source builds now detect and apply GitHub updates immediately even when a GHCR release image tag has not been published yet, release image verification falls back cleanly to `main` before a Git tag is created, and CI now publishes missing `vX.Y.Z` image tags automatically.
+- **Post-update release notes**: after BondBot (web or desktop) updates to a new version, a **BondBot updated** modal summarizes everything changed since your previous version.
+- **Clearer update alert & animation**: added a glowing update alert card in the sidebar, an update indicator dot on the **BONDBOT** mark, instant feedback on click, and a smoother animated progress bar.
+- **Turbo approval mode**: added **Turbo** mode with **Allow everything** on approval cards (with the redundant composer status bar removed).
+
 ## v0.42.0 / 1.44.0 (2026-12-20)  New Retro Computer Sounds
 
 - **Voted Retro computer sounds**: the round 12 winners replace the old set. Defaults are **Bit key** (your keys), **Data burst** (sent), **Machine murmur** (thinking), **Signal blip** (working), **Robot murmur** (typing), **Robot hello** (needs you) and **Dim arp down** (error). Sounds that were not voted keep are removed; RetroQuake is unchanged.
