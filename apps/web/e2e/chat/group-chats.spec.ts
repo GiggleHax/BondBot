@@ -187,9 +187,9 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
     .first();
   await researcherMessage.hover();
   await researcherMessage.getByRole("button", { name: "More" }).click();
-  // BondBot turns read-aloud off, so a group message does not offer it.
+  // A connected voice still offers read-aloud on a group message.
   await expect(page.getByRole("menuitem").first()).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "Read aloud" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Read aloud" })).toBeVisible();
   await page.keyboard.press("Escape");
   await captureScreenshot(page, testInfo, "group-transcript");
 

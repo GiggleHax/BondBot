@@ -405,12 +405,10 @@ export function botsRoutes(ctx: RouterContext) {
         await recordModelSwitch(deps, context.actor.spaceId, existing, input);
         if (providerSwitched) {
           // Rotate session cache affinity on cross-provider switches for clean handoff.
-          await deps.prisma.thread
-            .update({
-              where: { id: existing.thread.id },
-              data: { contextEpoch: { increment: 1 } },
-            })
-            .catch(() => undefined);
+          await deps.prisma.thread.update({
+            where: { id: existing.thread.id },
+            data: { contextEpoch: { increment: 1 } },
+          });
         }
         if (hasContextInput) {
           await deps.events.publishRosterChange?.({

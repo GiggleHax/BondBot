@@ -73,7 +73,7 @@ The patch wraps measured text at the width rounded down to the pixel grid.
 Drop on an upgrade whose shadow node takes the size the view laid out (1.3.0
 does): check a long mixed CJK reply at several text sizes keeps its last line.
 
-## `@expo__ui@58.1.2.patch`
+## `@expo__ui@58.2.0.patch`
 
 SwiftUI bottom sheets request horizontal bars on the iPhone Duo outer display.
 Drop when Expo UI exposes the vertical bar behavior on the presented sheet
