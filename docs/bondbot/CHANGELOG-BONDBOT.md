@@ -3,6 +3,10 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.43.1 / 1.45.1 (2026-12-23)  Updater Reliability
+
+- **Auto-updater:** Failed GitHub update checks are cached so repeated checks do not immediately retry a failing request.
+
 ## v0.43.0 / 1.45.0 (2026-12-21)  Auto-Updater Fixes, Post-Update Release Notes & Turbo Mode
 
 - **Auto-updater fixed**: servers using local source builds now detect and apply GitHub updates immediately even when a GHCR release image tag has not been published yet, release image verification falls back cleanly to `main` before a Git tag is created, and CI now publishes missing `vX.Y.Z` image tags automatically.
