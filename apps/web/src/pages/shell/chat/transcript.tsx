@@ -425,10 +425,14 @@ export const Transcript = memo(function Transcript({
     committedExchanges.current = exchanges.lines;
   }, [reactionView, separateAnswers, exchanges]);
   const inOwnRow = useCallback(
-    (message: ThreadMessage) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
+    (message: ThreadMessage) =>
+      !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
     [exchanges],
   );
-  const shownMessages = useMemo(() => visibleReceipts.filter(inOwnRow), [visibleReceipts, inOwnRow]);
+  const shownMessages = useMemo(
+    () => visibleReceipts.filter(inOwnRow),
+    [visibleReceipts, inOwnRow],
+  );
   const pointPanel = use(PointPanelContext);
   const separatorIds = useMemo(
     () => (pointPanel ? new Set<string>() : timeSeparatorIds(shownMessages)),
@@ -1173,24 +1177,24 @@ export const Transcript = memo(function Transcript({
                           : framedAlone
                             ? messageFrame(message, pageView.pages.has(message.id), meId)
                             : promptCard
-                            ? "relative w-full min-w-0 max-w-[min(calc(100%_-_8rem),36rem)] [@media(hover:none)]:max-w-xl"
-                            : // Product cards scroll across the transcript, wider than a bubble, but
-                              // still leave room for the actions beside them.
-                              productCards
-                              ? "relative w-full min-w-0 max-w-[calc(100%_-_8rem)] [@media(hover:none)]:max-w-none"
-                              : `relative ${
-                                  message.blocks.some(
-                                    (block) =>
-                                      block.kind === "app_connect" ||
-                                      block.kind === "page" ||
-                                      block.kind === "computer" ||
-                                      block.kind === "phone_call",
-                                  ) ||
-                                  pageView.pages.has(message.id) ||
-                                  (showToolActivity && hasWork(message.blocks))
-                                    ? "w-full"
-                                    : "w-fit"
-                                } min-w-0 ${bubbleFrameWidth(message.role)}`
+                              ? "relative w-full min-w-0 max-w-[min(calc(100%_-_8rem),36rem)] [@media(hover:none)]:max-w-xl"
+                              : // Product cards scroll across the transcript, wider than a bubble, but
+                                // still leave room for the actions beside them.
+                                productCards
+                                ? "relative w-full min-w-0 max-w-[calc(100%_-_8rem)] [@media(hover:none)]:max-w-none"
+                                : `relative ${
+                                    message.blocks.some(
+                                      (block) =>
+                                        block.kind === "app_connect" ||
+                                        block.kind === "page" ||
+                                        block.kind === "computer" ||
+                                        block.kind === "phone_call",
+                                    ) ||
+                                    pageView.pages.has(message.id) ||
+                                    (showToolActivity && hasWork(message.blocks))
+                                      ? "w-full"
+                                      : "w-fit"
+                                  } min-w-0 ${bubbleFrameWidth(message.role)}`
                       }
                     >
                       {swipe ? (
