@@ -68,6 +68,15 @@ export function useSidebarResize({
     }
   }
 
+  /** Ends the pointer preview without committing: a key press or shell change took over. */
+  function endPreview() {
+    cancelPendingFrame();
+    drag.current = null;
+    setDragWidth(null);
+    setResizing(false);
+    onPreviewWidthRef.current?.(null);
+  }
+
   useEffect(() => {
     cancelPendingFrame();
     setPreferredWidth(readBotsSidebarWidth(userId));
@@ -81,10 +90,7 @@ export function useSidebarResize({
 
   // A shell shortcut can change the mode independently of the pointer preview.
   useLayoutEffect(() => {
-    if (drag.current && collapsed !== drag.current.mini) {
-      drag.current = null;
-      setDragWidth(null);
-    }
+    if (drag.current && collapsed !== drag.current.mini) endPreview();
   }, [collapsed]);
 
   useEventListener(window, "resize", () => setMaxWidth(maximumBotsSidebarWidth(window.innerWidth)));
@@ -137,8 +143,7 @@ export function useSidebarResize({
   useEffect(() => {
     if (disabled && drag.current) {
       onPreviewCollapsedChange(drag.current.initialCollapsed);
-      drag.current = null;
-      setDragWidth(null);
+      endPreview();
     }
   }, [disabled, onPreviewCollapsedChange]);
 
@@ -227,8 +232,7 @@ export function useSidebarResize({
       } else {
         return;
       }
-      drag.current = null;
-      setDragWidth(null);
+      endPreview();
     },
   };
 

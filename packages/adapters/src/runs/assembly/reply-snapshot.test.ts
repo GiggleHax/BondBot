@@ -63,6 +63,7 @@ describe("a reply saved with a handed-back turn", () => {
       run: { trigger: "message" },
       thread: {},
       bot: {},
+      source: {},
       tools: { offered: [] },
       state: { reply, effects: {} },
     } as unknown as RunContext;

@@ -32,7 +32,6 @@ import {
   Settings,
   SlidersHorizontal,
   Trash2,
-  Users,
 } from "lucide-react";
 import type { CSSProperties } from "react";
 import { useCallback, useRef, useState } from "react";

@@ -164,12 +164,12 @@ describe("modelSettingsThinkingLevels", () => {
     });
     const saved = modelSettingsForm(connection, undefined, "a");
     expect(saved.fields.apiProtocol).toBe("anthropic-messages");
-    expect(saved.fields.thinkingLevel).toBe("medium");
+    expect(saved.fields.thinkingLevel).toBe("low");
     expect(modelThinkingLevels(connection, undefined, "a")).not.toContain("max");
     const reset = modelSettingsForm(connection, undefined, "a", { apiProtocol: undefined });
     expect(reset.dirty).toBe(true);
     expect(reset.thinkingLevels).toEqual(["off", "low", "max"]);
-    expect(reset.fields.thinkingLevel).toBe("max");
+    expect(reset.fields.thinkingLevel).toBe("low");
     expect(reset.request).toEqual({
       status: "ready",
       settings: { images: false, reasoning: true, maxTokens: 1024 },

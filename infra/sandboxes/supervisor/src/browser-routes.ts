@@ -46,7 +46,9 @@ export function registerBrowserRoutes(app: Hono): void {
       );
     const runHelper = async (target: Awaited<ReturnType<typeof screen>>) => {
       // Fast path: route through persistent in-container CDP daemon on control.py when advertised.
+      // The daemon does not know hydrate_session, which also needs the supervisor-owned profile.
       const endpoint =
+        body.command !== "hydrate_session" &&
         target.info.Config.Labels?.["rakazo.control.browserDaemon"] === "1"
           ? computerControlEndpoint(target.info)
           : undefined;

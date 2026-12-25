@@ -33,6 +33,7 @@ describe("tool step outcomes", () => {
         viaCodeMode: true,
       })),
       toolOutcomes: new Map(),
+      toolFinishedAt: new Map(),
       toolStepCalls: new Map(),
     } as unknown as ReplyState;
     expect(withReplyToolOutcomes(reply)).toEqual([

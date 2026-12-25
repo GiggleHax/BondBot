@@ -183,7 +183,6 @@ vi.mock("../../space/KnowledgeSection", () => ({
   KnowledgeSection: () => <h3>Memory and skills</h3>,
 }));
 
-import { spaceQueries } from "../../../lib/query/query";
 import { rpc } from "../../../lib/query/rpc";
 import { BotSettings } from "./bot-panel";
 import { InstructionSettings } from "./instruction-settings";
@@ -357,7 +356,9 @@ it("shows the profile and folds the settings away", async () => {
       (node) => node.firstChild?.textContent,
     ),
   ).toEqual(["Model", "Notifications", "Own computer", "Reply in short texts"]);
-  const permissionsCard = settings.children[1]!;
+  const permissionsCard = [...settings.children].find((child) =>
+    child.textContent?.includes("Permissions"),
+  )!;
   expect(permissionsCard.textContent).toContain("Permissions");
   expect(
     [...permissionsCard.querySelectorAll("label")].map((node) => node.firstChild?.textContent),

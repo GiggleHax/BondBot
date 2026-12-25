@@ -1,5 +1,5 @@
 /** Pin the model list format for both account and compatible Responses catalogs. */
-export const CODEX_CLIENT_VERSION = "0.177.1";
+export const CODEX_CLIENT_VERSION = "0.177.3";
 const MAX_CODEX_LIST_ITEMS = 32;
 const MAX_REASONING_LEVELS = 16;
 export const INVALID = Symbol("invalid-codex-catalog");

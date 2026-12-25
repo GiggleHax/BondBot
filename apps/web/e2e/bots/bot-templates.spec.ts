@@ -3,7 +3,6 @@ import type { Routine } from "@rakazo/contracts";
 import {
   captureScreenshot,
   completeOnboarding,
-  openIntegrations,
   rpc,
   signup,
 } from "../helpers/helpers";

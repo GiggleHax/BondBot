@@ -41,6 +41,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
 vi.mock("../../../components/ConnectionBars", () => ({ ConnectionBars: () => null }));
 vi.mock("./session-usage-control", () => ({
   ContextRing: () => null,
+  MobileSessionUsageRow: () => null,
   SessionUsagePopover: (props: Record<string, unknown>) => {
     sessionUsageCalls.push(props);
     return null;

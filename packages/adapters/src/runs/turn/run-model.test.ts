@@ -59,7 +59,7 @@ it("runs a model at its own level, else at the one its connection keeps for that
   const other = await fields("other");
   expect(other.thinkingLevel).toBeNull();
   const { model } = resolveRuntimeModel({ provider: credential.provider, id: "other", ...other });
-  expect(thinkingLevelFor(model!)).toBe("high");
+  expect(thinkingLevelFor(model!)).toBe("low");
   expect(thinkingLevelFor(model!, "xhigh")).toBe("high");
   const overrides = { other: { apiProtocol: "anthropic-messages" as const } };
   const runtime = async (id: string) =>

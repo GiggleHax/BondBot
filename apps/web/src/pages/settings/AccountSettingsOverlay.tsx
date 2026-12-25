@@ -154,8 +154,6 @@ export function GeneralSettingsPanels({
   const botStyleLabelId = useId();
   const showToolActivity = toolActivityPreference.use();
   const enterToSend = composerEnterToSendPreference.use();
-  const enterToSendId = useId();
-  const composerModelId = useId();
   const loadRemoteImages = remoteImagesPreference.use();
   const timezoneId = useId();
   const showPassword = Boolean(

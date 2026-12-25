@@ -281,6 +281,6 @@ it("closes the phone drawer when a result jumps within the current chat", async 
   await act(async () => vi.advanceTimersByTime(200));
   expect(drawer.mobileSidebarOpen).toBe(true);
   await act(async () => container.querySelector("button")!.click());
-  expect(navigate).toHaveBeenCalledWith({ pathname: "/app/bot-1", search: "?m=message-1" });
+  expect(navigate).toHaveBeenCalledWith("/app/bot-1?m=message-1");
   expect(drawer.mobileSidebarOpen).toBe(false);
 });
