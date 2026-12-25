@@ -146,7 +146,7 @@ export function OnboardingChecklist({
           type="button"
           onClick={toggleCollapsed}
           aria-expanded={!collapsed}
-          className="flex min-w-0 flex-1 items-center gap-1.5 text-start"
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-start pointer-coarse:min-h-10"
         >
           <span className="truncate text-body font-medium">
             {allDone ? <Trans>All set</Trans> : <Trans>Get started</Trans>}

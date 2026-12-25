@@ -28,7 +28,10 @@ export function useExternalFileDrag(onDragEnd?: () => void) {
     (dataTransfer: Pick<DataTransfer, "types" | "items"> | null) => {
       const start = pageDragStart.current;
       const inPage =
-        start && !start.defaultPrevented && start.target instanceof Node && start.target.isConnected;
+        start &&
+        !start.defaultPrevented &&
+        start.target instanceof Node &&
+        start.target.isConnected;
       return !inPage && isFileDrag(dataTransfer);
     },
     [],
