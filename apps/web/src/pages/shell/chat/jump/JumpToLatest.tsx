@@ -7,11 +7,19 @@ import type { Ref, RefObject } from "react";
 import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 
 /** Finished bot replies newer than `seenSeq`, oldest first. Live rows and the person's own do not count. */
+/**
+ * A message built from a live event has no seq until the next refresh brings the stored one, so a
+ * missing seq reads as newer than everything stored instead of poisoning a comparison with NaN.
+ */
+function seqOrNewest(message: Pick<ThreadMessage, "seq">) {
+  return typeof message.seq === "number" ? message.seq : Number.POSITIVE_INFINITY;
+}
+
 function repliesAfter(messages: readonly ThreadMessage[], seenSeq: number) {
   return messages.filter(
     (message) =>
       message.role === "bot" &&
-      message.seq > seenSeq &&
+      seqOrNewest(message) > seenSeq &&
       !message.id.startsWith("progress:") &&
       !message.id.startsWith("subagent:"),
   );
@@ -19,7 +27,8 @@ function repliesAfter(messages: readonly ThreadMessage[], seenSeq: number) {
 
 function newestSeq(messages: readonly ThreadMessage[]) {
   return messages.reduce(
-    (newest, { id, seq }) => (id.startsWith("progress:") ? newest : Math.max(newest, seq)),
+    (newest, { id, seq }) =>
+      id.startsWith("progress:") || typeof seq !== "number" ? newest : Math.max(newest, seq),
     -1,
   );
 }
@@ -52,7 +61,7 @@ export function useUnseenReplies(
     for (const { id, seq } of unseen) {
       const row = scrollRef.current?.querySelector(`[data-message-id="${CSS.escape(id)}"]`);
       if (row && row.getBoundingClientRect().top >= line) break;
-      reached = seq;
+      if (typeof seq === "number") reached = seq;
     }
     if (reached !== null) setSeen({ threadId, seq: reached });
   }, [unseen, threadId, scrollRef, buttonRef]);

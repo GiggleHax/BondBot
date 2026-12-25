@@ -33,7 +33,7 @@ export function useReplyAnnouncement(
       ids: new Set(finished.map((message) => message.id)),
       // Jumping to older history can temporarily hide the latest page.
       lastSeq: finished.reduce(
-        (last, message) => Math.max(last, message.seq),
+        (last, message) => (typeof message.seq === "number" ? Math.max(last, message.seq) : last),
         previous?.lastSeq ?? -1,
       ),
     };
@@ -41,7 +41,8 @@ export function useReplyAnnouncement(
     const reply = finished.findLast(
       (message) =>
         message.role === "bot" &&
-        message.seq > previous.lastSeq &&
+        // A live message has no seq until a refresh; the ids already shown still screen repeats.
+        (typeof message.seq !== "number" || message.seq > previous.lastSeq) &&
         !previous.ids.has(message.id) &&
         !isPeerReceiptBlocks(message.blocks),
     );
