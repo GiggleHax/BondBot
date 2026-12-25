@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { MailLabelDto, MailThreadSummaryDto } from "@rakazo/contracts";
+import { formatMailTimestamp } from "@rakazo/core";
 import {
   Badge,
   Button,
@@ -14,7 +15,6 @@ import { Archive, ArchiveRestore, Mail as MailIcon, MailOpen, Paperclip } from "
 import { IconTooltip } from "../../../components/IconTooltip";
 import { Notice } from "../../../components/Notice";
 import { errorText } from "../../../lib/query/user-error";
-import { formatMailTimestamp } from "./MailViewers";
 
 export type MailLayoutMode = "list" | "split";
 
@@ -165,7 +165,7 @@ export function MailThreadList({
                       {item.messageCount}
                     </span>
                   ) : null}
-                  <span className="w-16 shrink-0 text-end text-caption tabular-nums text-muted-foreground group-hover:invisible">
+                  <span className="w-16 shrink-0 text-end text-caption tabular-nums text-muted-foreground group-hover:invisible group-has-focus-visible:invisible">
                     {formatMailTimestamp(item.lastMessageAt)}
                   </span>
                 </>

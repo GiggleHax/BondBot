@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { canonicalPiProviderId, MCP_APP_MIME_TYPE } from "@rakazo/contracts";
+import { canonicalPiProviderId, MCP_APP_MIME_TYPE, ThinkingLevelSchema } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
@@ -126,6 +126,7 @@ export async function startBackgroundHelper(
     instructions: string;
     modelProvider: string;
     modelId: string;
+    thinkingLevel?: string;
     executionId: string;
     effectKey: string;
     /** Shared batch identifier for sibling helpers spawned in the same parent turn. */
@@ -141,6 +142,10 @@ export async function startBackgroundHelper(
   }
   if (Boolean(input.modelProvider) !== Boolean(input.modelId)) {
     return { error: "model_provider and model_id must both be set" };
+  }
+  const { thinkingLevel } = input;
+  if (thinkingLevel && !ThinkingLevelSchema.safeParse(thinkingLevel).success) {
+    return { error: `thinking_level must be one of: ${ThinkingLevelSchema.options.join(", ")}` };
   }
   // An inherited parent pin is already stored and is not checked again.
   let modelProvider = input.modelProvider || (run.modelPinned ? run.modelProvider : "");
@@ -239,6 +244,7 @@ export async function startBackgroundHelper(
         delegatedFromRunId: batchId,
         clientNonce,
         ...(modelProvider && modelId ? { modelProvider, modelId, modelPinned: true } : {}),
+        ...(thinkingLevel ? { thinkingLevel } : {}),
       },
       select: { id: true },
     });

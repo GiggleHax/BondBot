@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { isModelImageBlock, modelRoleConnectionId } from "@rakazo/contracts";
 import {
@@ -7,6 +8,7 @@ import {
   redactSecrets,
 } from "@rakazo/core";
 import {
+  codeModeRecorder,
   isDatabaseUnavailable,
   loadRunTurnCheckpoint,
   recordUsage,
@@ -18,19 +20,21 @@ import { clearReasoningBuffer } from "../../reasoning-capture.js";
 import { prepareRoutineScript } from "../../routines/routine-script.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
+import { offersChecklist } from "../../runtime/pi/tools/checklist.js";
 import { turnMediaLoader } from "../../storage/thread-artifacts.js";
 import { backgroundHelpersAllowed, HELPER_RUN_LIMITS } from "../../tasks/background-helpers.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import { promptVersion } from "../assembly/prompt-version.js";
 import { snapshotReply } from "../assembly/reply-snapshot.js";
 import type { AssembledTurn } from "../assembly/run-assembly.js";
+import { handbackSaveTarget } from "../assembly/run-computer.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent, saveTurnCheckpoint } from "../assembly/run-context.js";
 import {
   botEmailInstruction,
   currentTurnDataPrompt,
   runIdentityInstruction,
-  userTurnInstructions,
+  splitUserTurnInstructions,
 } from "../assembly/run-instructions.prompt.js";
 import {
   GROUP_UNADDRESSED_REPLY_GUIDANCE,
@@ -48,7 +52,8 @@ import {
 } from "../tools/run-tool-selection.js";
 import { applyTool } from "../tools/run-tools.js";
 import { finishCheckSettings, runChecksFinish } from "./finish-check.js";
-import { consumeRunEvents, handbackSaveTarget } from "./run-turn.js";
+import { responseTiming } from "./response-timing.js";
+import { consumeRunEvents } from "./run-turn.js";
 import { claimRunSteering } from "./run-turn-images.js";
 import { appendToolCompletionAudit, toolCompletionOutcome } from "./tool-completion-audit.js";
 import { toolResultFingerprint } from "./tool-loop.js";
@@ -59,6 +64,7 @@ export async function runModelTurn(
   services: RunExecutorServices,
   hold: RunHold,
   turn: AssembledTurn,
+  dispatch: { dispatchedAt: number; lookupDone: number; claimedAt: number },
 ) {
   const { deps, runId, workerId, fence } = hold;
   const { checkpointLoadError } = turn.saved;
@@ -67,7 +73,7 @@ export async function runModelTurn(
   const { activeModel } = turn.fallbacks;
   const { ctx } = turn;
   const { state } = turn.ctx;
-  const finish = () => {
+  const allowFinalSave = () => {
     const checkpoint = ctx.computer.checkpoint;
     if (
       deps.checkpointShutdownSignal &&
@@ -77,7 +83,26 @@ export async function runModelTurn(
     ) {
       bindRunShutdown(hold, deps.checkpointShutdownSignal);
     }
-    return completeRun(ctx);
+  };
+  // The pre-claim run snapshot can still have a null startedAt on the first attempt.
+  const source = turn.turnContext.currentTurnMessage;
+  const timing = responseTiming(hold.executionStartedAt, {
+    ...dispatch,
+    sentAt:
+      (source && source.id === hold.run.sourceMessageId
+        ? source.createdAt?.getTime()
+        : undefined) ?? hold.run.createdAt?.getTime(),
+  });
+  const identity = {
+    "run.id": runId,
+    "run.attempt_id": hold.attempt.id,
+    "run.resumed": hold.current.startedAt != null,
+    "run.dispatch_unix_ms": dispatch.dispatchedAt,
+    ...activeModel,
+  };
+  const finish = () => {
+    allowFinalSave();
+    return completeRun(ctx, timing.mark);
   };
   // Shutdown must not finalize the attempt. The finally block queues the run
   // when this worker still owns it.
@@ -91,30 +116,32 @@ export async function runModelTurn(
       await bestEffort("run.save_interrupted_workspace", saveInterruptedWorkspace(ctx));
     return true;
   };
+  let versionWrite: Promise<unknown> | undefined;
   try {
     if (checkpointLoadError) throw checkpointLoadError;
-    // Merged pre-stream run metadata write (promptVersion + unpinned resolved model).
+    // Recorded only once setup is done, so a setup failure is not charged to the prompt.
     // A label for comparing releases: failing to record it never fails the run.
-    await Promise.resolve()
+    versionWrite = Promise.resolve()
       .then(() =>
         deps.prisma.run.updateMany({
           where: { id: runId, status: "running", leaseOwner: workerId, leaseFence: fence },
-          data: {
-            promptVersion: promptVersion(),
-            ...(!hold.run.modelPinned
-              ? { modelProvider: turn.model.runModelProvider, modelId: turn.model.runModelId }
-              : {}),
-          },
+          data: { promptVersion: promptVersion() },
         }),
       )
-      .catch((error: unknown) => getLogger().warn("run.prompt_version_failed", { error }));
+      .catch((error: unknown) => getLogger().warn("run.prompt_version_failed", { error }))
+      .finally(() => timing.mark("prompt_version_ready"));
     const request = modelTurnRequest(services, hold, turn);
     request.routineScript = await prepareRoutineScript(ctx, request, turn.prompt.basePrompt);
+    request.recordCodeMode = codeModeRecorder(deps.prisma, ctx.run, workerId, fence);
+    request.onResponseStage = timing.mark;
+    timing.mark("context_ready");
     const runtimeEvents = deps.runtime.run(request, {
       ...context,
       signal: AbortSignal.any([context.signal, ctx.runtimeAbortController.signal]),
     });
-    if (await consumeRunEvents(ctx, runtimeEvents)) return;
+    const consumed = await consumeRunEvents(ctx, runtimeEvents);
+    timing.mark("runtime_done");
+    if (consumed) return;
     if (await interruptedByShutdown()) return;
     await finish();
   } catch (turnError) {
@@ -129,8 +156,10 @@ export async function runModelTurn(
       }
     }
     // The drain deadline can expire during the failed turn's save too.
-    if (!state.terminalCheckpointComplete && !deps.shutdownSignal?.aborted)
+    if (!state.terminalCheckpointComplete && !deps.shutdownSignal?.aborted) {
+      allowFinalSave();
       await ctx.computer.checkpoint.flush().catch(() => undefined);
+    }
     if (await interruptedByShutdown()) return;
     if (isDatabaseUnavailable(caughtError)) {
       await requeueRunAfterDatabaseOutage(ctx);
@@ -142,6 +171,13 @@ export async function runModelTurn(
     });
   } finally {
     clearReasoningBuffer(runId);
+    await versionWrite;
+    getLogger().info("run.response_timing", {
+      ...identity,
+      ...timing.finish((fields) =>
+        getLogger().info("run.late_checkpoint_timing", { ...identity, ...fields }),
+      ),
+    });
   }
 }
 
@@ -204,6 +240,7 @@ function modelTurnRequest(
     hasHistoricalContext,
     pluginLine,
     prompt,
+    routineNextRunAt,
     runtimeHistory,
     resumeHistoryMessageIds,
     resumeAnswerReplyContexts,
@@ -249,6 +286,7 @@ function modelTurnRequest(
     contextEpoch: thread.contextEpoch,
     runId,
     userTriggered: run.trigger === "user",
+    checklist: offersChecklist(run.trigger, tools),
     ...(run.trigger === "user" &&
     !turnCheckpoint &&
     !currentTurnImages?.length &&
@@ -293,7 +331,10 @@ function modelTurnRequest(
     contextStrategy: deps.contextStrategy,
     ...(run.trigger === BACKGROUND_HELPER_TRIGGER ? HELPER_RUN_LIMITS : {}),
     recentRoutineHistory: turn.records.historyReach === "recent",
-    instructions: userTurnInstructions({
+    ...(shouldUseLongRoutineCache(run.trigger, routineNextRunAt, hold.executionStartedAt)
+      ? { preferLongAnthropicCache: true }
+      : {}),
+    ...turnInstructions({
       botInstructions: [
         runIdentityInstruction(bot, run.trigger),
         botEmail
@@ -346,9 +387,7 @@ function modelTurnRequest(
       }),
       memoryRecallOffered: tools.some((tool) => tool.name === "recall_memory"),
       userComputer,
-    })
-      .filter((instruction): instruction is string => Boolean(instruction))
-      .join("\n\n"),
+    }),
     history: runtimeHistory,
     currentTurnImages,
     loadTurnMedia:
@@ -496,6 +535,8 @@ function modelTurnRequest(
       request: () => redactSecrets(taskPrompt, runSecrets),
     }),
     claimSteering: async (seenIds) => {
+      // A handed-off turn suppresses its reply. Leave new messages for a continuation.
+      if (state.handedOff) return [];
       const messages = await claimRunSteering(
         deps,
         {
@@ -555,4 +596,52 @@ async function saveInterruptedWorkspace(ctx: RunContext) {
     fence,
     blob ? JSON.stringify({ ...JSON.parse(blob), pendingWorkspaceSave }) : { pendingWorkspaceSave },
   );
+}
+
+const LONG_ROUTINE_CACHE_MIN_GAP_MS = 5 * 60_000;
+const LONG_ROUTINE_CACHE_MAX_GAP_MS = 55 * 60_000;
+
+/** Routines with a 6–55 minute gap miss Anthropic's 5m TTL every time and reliably hit 1h. */
+export function shouldUseLongRoutineCache(
+  trigger: string,
+  nextRunAt: Date | null | undefined,
+  now: Date,
+): boolean {
+  if (trigger !== "routine" || !nextRunAt) return false;
+  const gapMs = nextRunAt.getTime() - now.getTime();
+  return gapMs > LONG_ROUTINE_CACHE_MIN_GAP_MS && gapMs <= LONG_ROUTINE_CACHE_MAX_GAP_MS;
+}
+
+// Keep only fingerprints of the inputs to the changing parts of the system prompt.
+function turnInstructions(parts: Parameters<typeof splitUserTurnInstructions>[0]) {
+  const sections = {
+    identity: parts.botInstructions,
+    group: parts.groupContext,
+    directory: parts.botDirectory,
+    plugins: parts.pluginLine,
+    skills: [parts.agentSkillsLine, parts.taughtSkillsLine],
+    computer: [
+      parts.computerInstruction,
+      parts.workspaceInstruction,
+      parts.userComputer,
+      parts.agentEnvironmentInstruction,
+    ],
+    messaging: [parts.messagingContext, parts.replyGuidance],
+    history: [parts.hasHistoricalContext, parts.historyRetrievalEnabled, parts.historyMyChats],
+  };
+  const { shared, scoped } = splitUserTurnInstructions(parts);
+  const sharedText = shared.filter(Boolean).join("\n\n");
+  const scopedText = scoped.filter(Boolean).join("\n\n");
+  return {
+    instructions: [sharedText, scopedText].filter(Boolean).join("\n\n"),
+    ...(sharedText && scopedText ? { staticInstructionsLength: sharedText.length } : {}),
+    instructionDigests: Object.fromEntries(
+      Object.entries(sections).map(([name, value]) => [
+        name,
+        createHash("sha256")
+          .update(JSON.stringify(value ?? null))
+          .digest("hex"),
+      ]),
+    ),
+  };
 }

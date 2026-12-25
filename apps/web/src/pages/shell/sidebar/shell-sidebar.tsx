@@ -377,6 +377,9 @@ export function ShellSidebar({
                   />
                 ) : null}
                 {roster}
+                {!mini ? (
+                  <div className="mt-auto flex shrink-0 flex-col pt-2 empty:hidden">{archived}</div>
+                ) : null}
               </>
             )}
             {bulk?.marqueeRect ? (
@@ -392,16 +395,6 @@ export function ShellSidebar({
                 }}
               />
             ) : null}
-          </div>
-          {/* One height limit for every shelf, so open shelves never squeeze out the chat list. */}
-          <div
-            className={
-              mini
-                ? "hidden"
-                : "rk-scroll flex max-h-[40dvh] shrink-0 flex-col overflow-y-auto px-2.5 pb-1"
-            }
-          >
-            {archived}
           </div>
           {/* Phone: search and Multiview sit at the bottom of the chat list, within thumb reach. */}
           {mini ? null : (

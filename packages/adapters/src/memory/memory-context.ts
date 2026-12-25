@@ -117,12 +117,16 @@ async function readStoredMemory(
 ): Promise<StoredMemory> {
   const includeOwnMemory = options.includeOwnMemory ?? true;
   const includeSharedMemory = options.includeSharedMemory ?? true;
-  const [member, bot, user] = await Promise.all([
+  const [member, { bot, user }] = await Promise.all([
     includeOwnMemory && memberUserId
       ? memory.read({ scope: "member", botId, memberUserId }, context)
       : { documents: [] },
-    includeOwnMemory ? memory.read({ scope: "bot", botId }, context) : { documents: [] },
-    includeSharedMemory ? memory.read({ scope: "user" }, context) : { documents: [] },
+    includeOwnMemory && includeSharedMemory && memory.readSharedContext
+      ? memory.readSharedContext(botId, context)
+      : Promise.all([
+          includeOwnMemory ? memory.read({ scope: "bot", botId }, context) : { documents: [] },
+          includeSharedMemory ? memory.read({ scope: "user" }, context) : { documents: [] },
+        ]).then(([bot, user]) => ({ bot, user })),
   ]);
   return { member: member.documents, bot: bot.documents, user: user.documents };
 }

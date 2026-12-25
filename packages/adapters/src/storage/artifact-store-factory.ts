@@ -28,6 +28,13 @@ import { createObjectStorage } from "./create-object-storage.js";
 
 const OBJECT_ID = /^object:([0-9a-f-]{36})$/;
 
+export function artifactObjectKey(id: string, spaceId: string) {
+  const match = OBJECT_ID.exec(id);
+  if (!match || !spaceId || spaceId.includes("/") || spaceId.includes("\\"))
+    throw new Error("Invalid artifact storage key");
+  return `artifacts/${spaceId}/${match[1]}`;
+}
+
 /** Object contents are always sealed, even when plaintext database writes are enabled. */
 export class ObjectArtifactStore implements ArtifactStore {
   constructor(
@@ -43,13 +50,6 @@ export class ObjectArtifactStore implements ArtifactStore {
       adapterVersion: "0.1.0",
       capabilities: { stream: true },
     };
-  }
-
-  private key(id: string, spaceId: string) {
-    const match = OBJECT_ID.exec(id);
-    if (!match || !spaceId || spaceId.includes("/") || spaceId.includes("\\"))
-      throw new Error("Invalid artifact storage key");
-    return `artifacts/${spaceId}/${match[1]}`;
   }
 
   put(artifact: ArtifactPut, context: AdapterContext) {
@@ -68,7 +68,10 @@ export class ObjectArtifactStore implements ArtifactStore {
         yield chunk;
       }
     };
-    await this.storage.put(this.key(id, context.spaceId), sealArtifact(key, id, counted()));
+    await this.storage.put(
+      artifactObjectKey(id, context.spaceId),
+      sealArtifact(key, id, counted()),
+    );
     return { id, hash: String(size) };
   }
 
@@ -82,7 +85,7 @@ export class ObjectArtifactStore implements ArtifactStore {
         return key;
       },
       id,
-      this.storage.get(this.key(id, context.spaceId), context.signal),
+      this.storage.get(artifactObjectKey(id, context.spaceId), context.signal),
     )) {
       context.signal.throwIfAborted();
       yield part;
@@ -108,7 +111,7 @@ export class ObjectArtifactStore implements ArtifactStore {
   }
 
   async remove(id: string, context: AdapterContext) {
-    await this.storage.delete([this.key(id, context.spaceId)]);
+    await this.storage.delete([artifactObjectKey(id, context.spaceId)]);
   }
 }
 

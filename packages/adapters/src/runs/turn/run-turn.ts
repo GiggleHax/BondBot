@@ -7,13 +7,11 @@ import {
 } from "@rakazo/core";
 import { RunHistoryWriteError, recordUsage, runLeaseTopic } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { computerIdleSleepEnabled, providerKeepsHome } from "../../computers/computer-idle.js";
-import { sandboxKindCapabilities } from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import { reasoningEnabledFor, takeReasoningChunk } from "../../reasoning-capture.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { withRuntimeCleanup } from "../../runtime/runtime-stream.js";
 import { snapshotReply } from "../assembly/reply-snapshot.js";
-import { workspaceSaveTarget } from "../assembly/run-computer.js";
+import { handbackSaveTarget } from "../assembly/run-computer.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { saveTurnForHandback } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
@@ -579,20 +577,6 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
   reply.narrationStatus = undefined;
 }
 
-export async function handbackSaveTarget(ctx: RunContext) {
-  const ref = ctx.computer.lazy.ready;
-  const checkpoint = ctx.computer.checkpoint;
-  if (!checkpoint.hasLocalChanges()) return checkpoint.pendingTarget();
-  if (
-    ref &&
-    computerIdleSleepEnabled() &&
-    sandboxKindCapabilities(ref.kind).serverHomeMount === "never" &&
-    (await bestEffort("run.check_home_persistence", providerKeepsHome(ctx.deps.sandbox, ref)))
-  )
-    return workspaceSaveTarget(ctx.computer.stored.id, ref);
-  return undefined;
-}
-
 /**
  * The process is stopping and the turn finished a step: keep its narration, save the turn and
  * queue the run, so another process resumes with the next model call instead of repeating one.
@@ -623,6 +607,7 @@ async function handBackBetweenSteps(
         fence,
         retryAt ? new Date(retryAt) : undefined,
         retryAt ? { threadId: ctx.thread.id, bot: ctx.bot } : undefined,
+        ctx.computer.heldForTakeover,
       );
       if (target && ctx.state.lease.handedBack)
         getLogger().info("computer.checkpoint_handed_off", {

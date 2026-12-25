@@ -55,6 +55,7 @@ export const COMPUTER_IMAGE_CONTEXT_FILES = [
   "botvault",
   "page_secrets.py",
   "cdp_daemon.py",
+  "session_hydrate.py",
   "install-agent-browser.sh",
   "rakazo-browser.desktop",
   "mimeapps.list",

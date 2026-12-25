@@ -252,9 +252,6 @@ test("dragging a bot near the sidebar edge scrolls to an off-screen section", as
     if (index === 1) sourceBotId = bot.id;
     if (index === 8) destinationSectionId = section.id;
   }
-  for (let index = 1; index <= 2; index += 1) {
-    await rpc(page, "bots/create", { name: `Edge Filler ${index}`, computerMode: "team" });
-  }
   await page.reload();
 
   const sidebar = page.locator("aside").first();

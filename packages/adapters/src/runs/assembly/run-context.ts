@@ -55,6 +55,8 @@ import type { selectRunConnections } from "../../integrations/connection-context
 import type { RunMediaSources } from "../../media/media-sources.js";
 import type { loadBotMessageContext } from "../../messaging/bot-messages.js";
 import { routineItemNotes } from "../../routines/items/routine-items.tool-definition.js";
+import { offersChecklist } from "../../runtime/pi/tools/checklist.js";
+import { checklistTool } from "../../runtime/pi/tools/checklist.tool-definition.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import type { inferScript } from "../../runtime/scripted-runtime.js";
 import type { VaultItemUse } from "../../secrets/bot-secrets.js";
@@ -101,6 +103,9 @@ export interface RunLeaseState {
 }
 
 export interface RunComputerUseState {
+  leaseWaitMs?: number;
+  firstUseMs?: number;
+  afterProvisionMs?: number;
   reason: "none" | "tool" | "takeover" | "script";
   tool: string | undefined;
   /** Set once the computer started, so cleanup releases its screen. */
@@ -172,6 +177,7 @@ export interface ReplyState {
     startedAt?: string;
     title?: string;
     detail?: string;
+    viaCodeMode?: true;
   }[];
   /** How each finished call ended, by execution id. */
   toolOutcomes: Map<string, ToolStepOutcome>;
@@ -209,6 +215,7 @@ export interface ApprovalState {
 
 /** Which occurrence of an identical effect each tool call claims, across pauses. */
 export interface EffectState {
+  freshChat?: boolean;
   /** Next free occurrence per effect fingerprint. */
   counts: Map<string, number>;
   /** Occurrences assigned in this turn, saved with its checkpoint. */
@@ -373,6 +380,8 @@ export interface RunSource {
   userComputerOwner: string | undefined;
   /** A routine run its owner let use their computer: it may call only the tools it was offered. */
   ownerComputerRoutine: boolean;
+  /** True when this turn ran with deferred connector discovery (no direct connector tools). */
+  deferredDiscovery?: boolean;
 }
 
 export interface RunTools {
@@ -419,6 +428,8 @@ export interface RunContext {
   thread: Thread;
   /** The member this chat is private to (a background helper inherits it), or null when shared. */
   privateMemberUserId: string | null;
+  /** Whether this run may use lists; off until the owner turns the lab on. */
+  collectionsEnabled: boolean;
   task: Task;
   /** Provider context for this run's calls; aborting the run aborts its signal. */
   context: AdapterContext;
@@ -659,6 +670,7 @@ export async function saveTurnCheckpoint(
   if (reply) saved.reply = reply;
   if (ctx.tools.routineItems) saved.routineItemsEnabled = true;
   if (ctx.state.routineItemNotes) saved.routineItemNotes = ctx.state.routineItemNotes;
+  if (ctx.source?.deferredDiscovery) saved.deferredDiscovery = true;
   const blob = ctx.state.locationSecrets
     ? serializeTurnCheckpoint(saved, ctx.state.locationSecrets)
     : JSON.stringify(saved);
@@ -737,6 +749,15 @@ export function restoreTurnCheckpointEffects(
     const { listed, deferred } = partitionTools(ctx.tools.offered);
     const namedTools = namedAgentTools(listed, deferred, ctx.run.botId);
     const available = new Set(namedTools.map((tool) => tool.name));
+    if (saved.checklist) {
+      // A local call waiting behind an approval must never resume as a connector call.
+      if (
+        available.has(checklistTool.name) ||
+        deferred.some((tool) => tool.name === checklistTool.name)
+      )
+        return undefined;
+      if (offersChecklist(ctx.run.trigger, ctx.tools.offered)) available.add(checklistTool.name);
+    }
     if (computerMode) {
       // Only the authenticated saved role authorizes a runtime transition. Do not
       // add it to the executor's tool table or mask a connector wire-name collision.

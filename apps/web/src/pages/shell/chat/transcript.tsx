@@ -2,7 +2,7 @@ import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type {
-  BotAvatarSet,
+  CardAnswer,
   ComputerReleaseReason,
   LoginFieldInput,
   MessageReaction,
@@ -14,9 +14,9 @@ import {
   expandPeerReplies,
   groupVoiceChats,
   isComposingProgress,
+  isOwnMessage,
   isPeerReceiptBlocks,
   liveActivityLine,
-  otherAuthor,
   peerExchangeLines,
   previousMessageTimes,
   projectBotMentions,
@@ -80,6 +80,7 @@ import { helperRowKey } from "./helper-details";
 import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { JumpToLatest, useUnseenReplies } from "./jump/JumpToLatest";
+import { isHandoff, messageFrame } from "./message-frame";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { OwnSenderLabel } from "./own-sender-label";
@@ -105,6 +106,7 @@ const PAGE_PREVIEW_SCROLL = "[data-page-preview-scroll]";
 
 export const Transcript = memo(function Transcript({
   scrollRef,
+  floatingHeader = false,
   scrollRequest,
   onScrollRequestHandled,
   followRequest,
@@ -138,6 +140,7 @@ export const Transcript = memo(function Transcript({
   sideChats,
   onOpenPeerMessages,
   memberName,
+  mentionTargets,
   peerBot,
   onRefresh,
   onBotChanged,
@@ -164,6 +167,7 @@ export const Transcript = memo(function Transcript({
   deletingMessages = false,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
+  floatingHeader?: boolean;
   scrollRequest: { messageId: string; nonce: number } | null;
   onScrollRequestHandled: () => void;
   /** Changes when you send: the view moves to the end and follows the reply. */
@@ -193,7 +197,7 @@ export const Transcript = memo(function Transcript({
   onOpenBot: (botId: string) => void;
   onAnswer: (
     message: ThreadMessage,
-    text: string,
+    text: CardAnswer["answer"],
     fields?: LoginFieldInput[],
     dismiss?: boolean,
     remember?: false,
@@ -207,10 +211,9 @@ export const Transcript = memo(function Transcript({
   onJumpToMessage: (messageId: string) => void;
   sideChats?: ReadonlyMap<string, React.ReactNode[]>;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
-  memberName?: (botId: string | undefined) => string | undefined;
-  peerBot: (
-    botId: string,
-  ) => { name?: string; color: string; status?: string; avatarSet?: BotAvatarSet } | undefined;
+  mentionTargets?: React.ComponentProps<typeof MessageView>["mentionTargets"];
+  memberName?: React.ComponentProps<typeof MessageView>["memberName"];
+  peerBot: React.ComponentProps<typeof MessageView>["peerBot"];
   onRefresh: () => Promise<void>;
   onBotChanged: () => Promise<void>;
   onAddRoutine: (name: string, prompt: string) => void;
@@ -421,13 +424,11 @@ export const Transcript = memo(function Transcript({
     committedSeparateAnswers.current = separateAnswers;
     committedExchanges.current = exchanges.lines;
   }, [reactionView, separateAnswers, exchanges]);
-  const shownMessages = useMemo(
-    () =>
-      visibleReceipts.filter(
-        (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
-      ),
-    [visibleReceipts, exchanges],
+  const inOwnRow = useCallback(
+    (message: ThreadMessage) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
+    [exchanges],
   );
+  const shownMessages = useMemo(() => visibleReceipts.filter(inOwnRow), [visibleReceipts, inOwnRow]);
   const pointPanel = use(PointPanelContext);
   const separatorIds = useMemo(
     () => (pointPanel ? new Set<string>() : timeSeparatorIds(shownMessages)),
@@ -480,8 +481,8 @@ export const Transcript = memo(function Transcript({
               pointPanel.inExchange(message, pointPanel.since),
             ),
           )
-        : items,
-    [items, pointPanel],
+        : items.filter((item) => item.kind === "voiceChat" || inOwnRow(item.message)),
+    [items, pointPanel, inOwnRow],
   );
   // Expand the DOM window when jumping to an earlier message.
   if (scrollRequest && windowRows < exchangeItems.length) setWindowRows(exchangeItems.length);
@@ -506,7 +507,13 @@ export const Transcript = memo(function Transcript({
     [selectMode, shownItems],
   );
   const continuedSenderIds = useMemo(
-    () => continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId),
+    () =>
+      continuedSenderMessageIds(
+        shownItems,
+        separatorIds,
+        unreadDividerId,
+        (message) => !isHandoff(message),
+      ),
     [shownItems, separatorIds, unreadDividerId],
   );
   // My own messages carry no author in a solo chat, so group the consecutive ones here:
@@ -519,7 +526,7 @@ export const Transcript = memo(function Transcript({
         previousOwn = false;
         continue;
       }
-      const own = item.message.role === "user" && !otherAuthor(item.message.author, meId);
+      const own = isOwnMessage(item.message, meId);
       if (
         own &&
         previousOwn &&
@@ -567,7 +574,7 @@ export const Transcript = memo(function Transcript({
       !quoteDraft ||
       !selection ||
       selection.isCollapsed ||
-      !selection.rangeCount ||
+      selection.rangeCount !== 1 ||
       isDetachedRange(quoteDraft.range) ||
       quoteDraft.range.toString() !== quoteDraft.rangeText
     ) {
@@ -606,7 +613,7 @@ export const Transcript = memo(function Transcript({
 
   const evaluateSelection = useCallback(() => {
     const selection = window.getSelection();
-    if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+    if (!selection || selection.isCollapsed || selection.rangeCount !== 1) {
       setQuoteDraft(null);
       return;
     }
@@ -1082,6 +1089,10 @@ export const Transcript = memo(function Transcript({
             );
             const productCards = message.blocks.some((block) => block.kind === "products");
             const swipe = peerReceipt || selectMode ? undefined : replySwipe(message);
+            // A handoff and a routine event sit in upstream's own frames.
+            const framedAlone = message.blocks.some(
+              (block) => block.kind === "handoff" || block.kind === "routine_event",
+            );
             const messageReactions = reactionView.reactions.get(message.id);
             return (
               <Fragment key={rowKey(helperRowKey(message))}>
@@ -1159,7 +1170,9 @@ export const Transcript = memo(function Transcript({
                       className={
                         peerReceipt
                           ? undefined
-                          : promptCard
+                          : framedAlone
+                            ? messageFrame(message, pageView.pages.has(message.id), meId)
+                            : promptCard
                             ? "relative w-full min-w-0 max-w-[min(calc(100%_-_8rem),36rem)] [@media(hover:none)]:max-w-xl"
                             : // Product cards scroll across the transcript, wider than a bubble, but
                               // still leave room for the actions beside them.
@@ -1171,8 +1184,7 @@ export const Transcript = memo(function Transcript({
                                       block.kind === "app_connect" ||
                                       block.kind === "page" ||
                                       block.kind === "computer" ||
-                                      block.kind === "phone_call" ||
-                                      block.kind === "routine_event",
+                                      block.kind === "phone_call",
                                   ) ||
                                   pageView.pages.has(message.id) ||
                                   (showToolActivity && hasWork(message.blocks))
@@ -1204,7 +1216,9 @@ export const Transcript = memo(function Transcript({
                         onOpenPeerMessages={onOpenPeerMessages}
                         peerExchange={exchanges.lines.get(message.id)}
                         hideSenderLabel={
-                          continuedSenderIds.has(message.id) || ownContinuedIds.has(message.id)
+                          isHandoff(message) ||
+                          continuedSenderIds.has(message.id) ||
+                          ownContinuedIds.has(message.id)
                         }
                         onAnswer={onAnswer}
                         speakerName={
@@ -1216,6 +1230,7 @@ export const Transcript = memo(function Transcript({
                               : undefined
                         }
                         memberName={memberName}
+                        mentionTargets={mentionTargets}
                         peerBot={peerBot}
                         replyParent={
                           message.replyToMessageId
@@ -1285,7 +1300,14 @@ export const Transcript = memo(function Transcript({
       <span role="status" data-testid="reply-announcement" className="sr-only">
         {announcement}
       </span>
-      {quoteDraft ? <QuoteSelectionButton range={quoteDraft.range} onQuote={applyQuote} /> : null}
+      {quoteDraft ? (
+        <QuoteSelectionButton
+          floatingHeader={floatingHeader}
+          range={quoteDraft.range}
+          scrollRef={scrollRef}
+          onQuote={applyQuote}
+        />
+      ) : null}
       {selectMode && onExitSelectMode && onDeleteSelectedMessages ? (
         <div
           data-testid="message-select-bar"
@@ -1319,9 +1341,3 @@ export const Transcript = memo(function Transcript({
 function isHeld(element: HTMLElement, heldAt: number | null): boolean {
   return heldAt !== null && Math.abs(element.scrollTop - heldAt) < 1;
 }
-
-/**
- * Floating Quote action anchored to the selection's bounding rect. Measures
- * itself after mount so it can flip below the selection when there is no room
- * above and stay clamped inside the viewport; re-anchors on scroll/resize.
- */

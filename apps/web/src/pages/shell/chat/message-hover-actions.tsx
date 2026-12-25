@@ -7,6 +7,7 @@ import {
   canPinMessage,
   copyableMessageText,
   formatTimeSeparator,
+  isPendingSendMessage,
   replyPageBlocks,
   skippableMessageImages,
 } from "@rakazo/core";
@@ -28,6 +29,7 @@ import {
 } from "@rakazo/ui-web";
 import {
   Check,
+  Code,
   Copy,
   FilePlus2,
   Hash,
@@ -48,7 +50,6 @@ import { useState } from "react";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { MessageHoverMetadata } from "../../../components/messages/MessageHoverMetadata";
 import { StampTime } from "../../../components/messages/StampTime";
-import { isPendingSendMessage } from "../../../lib/composer/pending-send";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useOpenPage } from "../../../lib/pages/pages";
 import { useSave } from "../../../lib/query/query";
@@ -63,6 +64,7 @@ const SHOW_REACTION_BUTTON = false;
 const CARD_RAIL_ACTIONS_WITH_CLOCK_BELOW_MD = 2;
 
 type MessageHoverActionsProps = {
+  markdown?: { original: boolean; toggle: () => void };
   message: ThreadMessage;
   /** Which side of the chat the message sits on; menus open toward the middle. */
   side?: "start" | "end";
@@ -153,6 +155,7 @@ function ReplyPageDialog({
 }
 
 function MessageActions({
+  markdown,
   pageTarget,
   message,
   side = "end",
@@ -339,6 +342,12 @@ function MessageActions({
                   <DropdownMenuItem onClick={() => setSharing(true)}>
                     <FilePlus2 size={14} strokeWidth={1.7} />
                     <Trans>Share as page</Trans>
+                  </DropdownMenuItem>
+                ) : null}
+                {markdown ? (
+                  <DropdownMenuItem onClick={markdown.toggle}>
+                    <Code size={14} strokeWidth={1.7} />
+                    {markdown.original ? t`Show formatted` : t`Show original`}
                   </DropdownMenuItem>
                 ) : null}
                 {canMarkMessageUnread(message) ? (

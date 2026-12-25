@@ -33,9 +33,14 @@ unit_site=false
 while IFS= read -r file; do
   # Include the database suite itself before the unit-test shortcut below.
   case "$file" in
-    packages/adapters/src/computers/computer-* | packages/adapters/src/providers/computer/boat/* | \
+    apps/api/src/app.ts | apps/api/src/index.ts | apps/api/src/http/run-drain.postgres.test.ts | apps/worker/src/index.ts | \
+      packages/adapters/src/runs/wakeups/run-wakeup.ts | packages/adapters/src/runs/turn/run-model-turn.ts | \
+      packages/adapters/src/runs/lifecycle/run-drain.postgres.test.ts | packages/adapters/src/runs/lifecycle/run-attempt.ts | \
+      packages/adapters/src/runs/lifecycle/run-lifecycle.ts | packages/adapters/src/runs/assembly/run-assembly-capabilities.ts | \
+      packages/adapters/src/computers/computer-* | packages/adapters/src/providers/computer/boat/* | \
       packages/adapters/src/storage/home* | packages/adapters/src/storage/workspace-save-policy* | \
-      packages/db/src/computers/* | packages/db/prisma/schema.prisma | packages/db/prisma/migrations/* | apps/api/src/computers/*)
+      packages/db/src/computers/* | packages/db/prisma/schema.prisma | packages/db/prisma/migrations/* | \
+      apps/api/src/computers/* | apps/api/src/routes/computer.ts | packages/testkit/src/computers/computer-*.postgres.test.ts)
       computer_lifecycle=true ;;
   esac
   case "$file" in
@@ -55,6 +60,10 @@ while IFS= read -r file; do
     examples/*) all_packages=true ;;
     # Markdown outside docs/, apps/www/, examples/, and apps/cli/README.md affects no code.
     *.md) continue ;;
+    # E2E specs and helpers are checked by Web E2E and e2e/tsconfig.json, not unit tests;
+    # keep fixtures in unit_packages because testkit reads apps/web/e2e/fixtures/app-marks.
+    apps/web/e2e/fixtures/*) unit_packages=true ;;
+    apps/web/e2e/*) ;;
     apps/*/* | packages/*/* | infra/sandboxes/supervisor/* | infra/updater/*) unit_packages=true ;;
     .agents/skills/pr-watch/* | .agents/skills/translate/*) all_packages=true ;;
     .agents/* | .claude/*) ;;
@@ -125,6 +134,10 @@ while IFS= read -r file; do
     .github/workflows/ci.yml | .github/workflows/test-suites.yml | .github/workflows/playwright.yml) ;;
     .github/workflows/*) continue ;;
     apps/www/* | docs/*) continue ;;
+    apps/web/e2e/*)
+      e2e=true
+      continue
+      ;;
     apps/web/* | packages/ui-web/* | packages/chat-ui/* | packages/i18n/locales/en/*)
       web=true
       e2e=true

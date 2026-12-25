@@ -209,9 +209,11 @@ test("sets a server tool's approval before any bot uses it", async ({ page }, te
   await openIntegrations(page);
   await openIntegrationsAdd(page, "Manage MCP servers");
   const row = page.getByTestId("mcp-server");
-  const toolEntry = row.getByRole("button", { name: "Tool permissions", exact: true });
+  // An organization server keeps this in its menu.
+  const actions = row.getByRole("button", { name: "Actions for Search Console", exact: true });
   await expect(page.getByTestId("connection-tools")).toBeHidden();
-  await toolEntry.click();
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Tool permissions", exact: true }).click();
   const toolView = page.getByRole("dialog", { name: "Tool permissions", exact: true });
   const permission = toolView.getByRole("combobox", { name: "Submit sitemap", exact: true });
   await expect(permission).toHaveText("Default");
@@ -236,5 +238,5 @@ test("sets a server tool's approval before any bot uses it", async ({ page }, te
   await toolView.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(permission).toHaveText("Block");
   await toolView.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(toolEntry).toBeFocused();
+  await expect(actions).toBeFocused();
 });

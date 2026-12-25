@@ -73,6 +73,7 @@ describe("listSpaceGroupsForSpaces", () => {
         unread: true,
         unreadCount: 1,
         snoozedUntil: "2026-08-21T09:00:00.000Z",
+        muted: false,
         updatedAt: "2026-08-20T00:00:00.000Z",
       },
     ]);

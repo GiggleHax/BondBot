@@ -17,6 +17,10 @@ inputs:
     description: Optional pnpm --filter argument (for example @rakazo/desktop...).
     required: false
     default: ""
+outputs:
+  playwright-cache-hit:
+    description: '"true" when the Playwright browser cache matched the exact lockfile hash.'
+    value: ${{ steps.playwright-cache.outputs.cache-hit }}
 runs:
   using: composite
   steps:
@@ -92,6 +96,7 @@ runs:
         key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
 
     - name: Cache Playwright browsers
+      id: playwright-cache
       if: inputs.playwright == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

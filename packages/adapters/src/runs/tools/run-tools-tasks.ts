@@ -48,10 +48,9 @@ import {
 } from "../../tools/schedule-tools.js";
 import { routineApprovalChanges, routineApprovalLines } from "../../tools/schedule-update-view.js";
 import {
-  skillCreateFromTool,
   skillDeleteFromTool,
+  skillManageFromTool,
   skillReadFromTool,
-  skillUpdateFromTool,
 } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { notifyMemorySuggestion } from "../lifecycle/run-notifications.js";
@@ -349,18 +348,19 @@ export const taskTools: ToolHandlers = {
       },
     };
   },
-  async skill_create(ctx, call) {
+  async skill_manage(ctx, call) {
     const { deps, run, bot, thread, runId } = ctx;
     const { args } = call;
     const policy = resolveBotContextPolicy(bot);
     if (!policy.allowOwnSkills || policy.autoSkillMode === "off") {
-      return call.finish({ error: "Automatic skill creation is disabled for this bot." });
+      return call.finish({ error: "Automatic skill management is disabled for this bot." });
     }
+    const action = args.action ? String(args.action) : undefined;
     const nameArg = args.name ? String(args.name).trim() : undefined;
     const descArg = args.description ? String(args.description).trim() : undefined;
     const bodyArg = args.body ? String(args.body) : undefined;
     const contentArg = args.content ? String(args.content) : undefined;
-    if (policy.autoSkillMode === "ask") {
+    if (action === "create" && policy.autoSkillMode === "ask") {
       const parsed = contentArg?.trim() ? parseSkillMd(contentArg) : null;
       if (parsed && "error" in parsed) return call.finish({ error: parsed.error });
       const title = parsed ? parsed.name : (nameArg ?? "Untitled skill");
@@ -398,7 +398,7 @@ export const taskTools: ToolHandlers = {
       });
     }
     return call.finish(
-      await skillCreateFromTool(
+      await skillManageFromTool(
         deps.prisma,
         {
           spaceId: run.spaceId,
@@ -408,39 +408,18 @@ export const taskTools: ToolHandlers = {
           includeSharedSkills: policy.allowSharedSkills,
         },
         {
-          name: nameArg,
-          description: descArg,
-          body: bodyArg,
-          content: contentArg,
-          botId: bot.id,
-        },
-      ),
-    );
-  },
-  async skill_update(ctx, call) {
-    const { deps, run, bot } = ctx;
-    const { args } = call;
-    const policy = resolveBotContextPolicy(bot);
-    if (!policy.allowOwnSkills || policy.autoSkillMode === "off") {
-      return call.finish({ error: "Automatic skill editing is disabled for this bot." });
-    }
-    return call.finish(
-      await skillUpdateFromTool(
-        deps.prisma,
-        {
-          spaceId: run.spaceId,
-          userId: run.userId,
-          botId: bot.id,
-          includeOwnSkills: policy.allowOwnSkills,
-          includeSharedSkills: policy.allowSharedSkills,
-        },
-        {
+          action,
           name: args.name ? String(args.name) : undefined,
           skillId: args.skillId ? String(args.skillId) : undefined,
           newName: args.newName ? String(args.newName) : undefined,
           description: args.description !== undefined ? String(args.description) : undefined,
           body: args.body !== undefined ? String(args.body) : undefined,
           content: args.content ? String(args.content) : undefined,
+          old_string: args.old_string !== undefined ? String(args.old_string) : undefined,
+          new_string: args.new_string !== undefined ? String(args.new_string) : undefined,
+          replace_all: args.replace_all === true,
+          file: args.file ? String(args.file) : undefined,
+          file_content: args.file_content !== undefined ? String(args.file_content) : undefined,
         },
         deps.events,
       ),

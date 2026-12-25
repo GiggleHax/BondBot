@@ -321,6 +321,7 @@ function MeetingsDialogHost({
       <MeetingsDialog
         bot={bot}
         showCalendar={view === "calendar"}
+        onToggleCalendar={() => setView(view === "calendar" ? "meetings" : "calendar")}
         onClose={() => setView("closed")}
       />
     </Suspense>

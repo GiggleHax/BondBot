@@ -573,6 +573,7 @@ export function withToolStepOutcomes(
     outcome: ToolStepOutcome | undefined;
     /** The tool the call ran, and what it kept, when the call shows as its own step. */
     tool?: string;
+    viaCodeMode?: true;
     call?: ToolStepCall;
     /** When the call started and ended (ISO), when recorded. */
     startedAt?: string;
@@ -620,6 +621,9 @@ export function withToolStepOutcomes(
         own.every((call) => call.tool === tool);
       steps.push({
         ...rest,
+        ...(own.some((call) => call.viaCodeMode || call.call?.viaCodeMode)
+          ? { viaCodeMode: true as const }
+          : {}),
         ...(replayable ? { tool, calls: kept } : {}),
         ...(Object.keys(outcomes).length > 0 ? { outcomes } : {}),
         ...(callTimes.some((times) => Object.keys(times).length > 0) ? { callTimes } : {}),

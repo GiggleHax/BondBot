@@ -238,17 +238,18 @@ export function createThreadRunClassifier(prisma: MessageDb) {
         const oldest = cache.keys().next().value;
         if (oldest !== undefined) cache.delete(oldest);
       }
-      kind = prisma.run
+      const lookup: Promise<ThreadRunKind> = prisma.run
         .findUnique({ where: { id: runId }, select: { trigger: true } })
         .then((run) => {
           if (run?.trigger === "bot_message") return "peer";
           return isBackgroundRunTrigger(run?.trigger) ? "background" : "ordinary";
         })
         .catch((error) => {
-          cache.delete(runId);
+          if (cache.get(runId) === lookup) cache.delete(runId);
           throw error;
         });
-      cache.set(runId, kind);
+      kind = lookup;
+      cache.set(runId, lookup);
     }
     return kind;
   };

@@ -51,7 +51,7 @@ import { NativeActionButton } from "../components/native/native-action-button";
 import { currentApiBase, rpc } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
 import { stacksAtTextScale } from "../lib/appearance/text-scale";
-import { allowsWebCheckout } from "../lib/billing/store-billing";
+import { useWebCheckout } from "../lib/billing/store-billing";
 import {
   COMPUTER_LIFECYCLE_TIMEOUT_MS,
   controlLabel,
@@ -89,7 +89,7 @@ export default function Computer() {
   const dateLocale = useDateLocale();
   const tokens = useMobileTokens();
   const router = useRouter();
-  const webCheckout = allowsWebCheckout();
+  const webCheckout = useWebCheckout();
   const windowSize = useWindowDimensions();
   const stacked = stacksAtTextScale(windowSize.fontScale);
   const folds = useFoldRegions();
@@ -682,11 +682,13 @@ export default function Computer() {
         )}
       </View>
       {backup ? (
-        <View style={{ marginTop: 16, gap: 4 }}>
-          <Text style={{ color: tokens.warning }}>{backup.reason}</Text>
-          {backup.detail ? (
-            <Text style={{ color: tokens.mutedForeground }}>{backup.detail}</Text>
-          ) : null}
+        <View style={{ marginTop: 16, alignItems: "flex-start" }}>
+          <Text style={{ color: tokens.warning }}>{backup.summary}</Text>
+          <NativeActionButton
+            label={t`How to fix`}
+            prominence="plain"
+            onPress={() => Alert.alert(backup.summary, backup.start)}
+          />
         </View>
       ) : null}
       {computer?.lastRestartReason || computer?.lastRestartAt ? (

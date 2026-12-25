@@ -13,7 +13,7 @@ import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messag
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import type { ModelApiProtocol } from "@rakazo/contracts";
+import type { ModelApiProtocol, ThinkingLevel } from "@rakazo/contracts";
 import {
   ConnectionSetupError,
   DEFAULT_MODEL_CONTEXT_WINDOW,
@@ -25,11 +25,14 @@ import {
   MODEL_KEY_REJECTED_ERROR,
   modelOutputLeavesInputRoom,
   parseModelHeaders,
+  ThinkingLevelSchema,
+  withModelDefaults,
 } from "@rakazo/contracts";
 import { isAbortError, modelNameContainsSecret } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { Agent } from "undici";
+import { CODEX_CLIENT_VERSION } from "../../../models/endpoints/codex-model-fields.js";
 import { cacheCompatibleModelsPayload } from "../../../models/endpoints/compatible-model-pricing.js";
 import type { ListedModelDetails } from "../../../models/endpoints/listed-model-details.js";
 import { listedModelDetails } from "../../../models/endpoints/listed-model-details.js";
@@ -110,6 +113,7 @@ export function openAiCompatibleModel(
   maxTokens = reasoning ? REASONING_MODEL_MAX_TOKENS : DEFAULT_MODEL_MAX_TOKENS,
   contextWindow = DEFAULT_MODEL_CONTEXT_WINDOW,
   apiProtocol: ModelApiProtocol = "chat-completions",
+  thinkingLevels?: ThinkingLevel[],
   cost: { input: number; output: number; cacheRead: number; cacheWrite: number } = {
     input: 0,
     output: 0,
@@ -144,7 +148,16 @@ export function openAiCompatibleModel(
             supportsReasoningEffort: reasoning,
             thinkingFormat: "openai",
           },
-          thinkingLevelMap: reasoning ? { ...REASONING_THINKING_LEVELS } : { off: "none" },
+          thinkingLevelMap: !reasoning
+            ? { off: "none" }
+            : thinkingLevels?.length
+              ? Object.fromEntries(
+                  ThinkingLevelSchema.options.map((level) => [
+                    level,
+                    thinkingLevels.includes(level) ? (level === "off" ? "none" : level) : null,
+                  ]),
+                )
+              : { ...REASONING_THINKING_LEVELS },
         }),
     input: inputModalities(acceptsImages),
     cost,
@@ -155,6 +168,14 @@ export function openAiCompatibleModel(
 
 let anthropicCatalog: ReturnType<typeof builtinModels> | undefined;
 
+export function compatibleMessagesModel(id: string) {
+  anthropicCatalog ??= builtinModels();
+  const model = anthropicCatalog.getModel("anthropic", id) as
+    | Model<"anthropic-messages">
+    | undefined;
+  return model?.api === "anthropic-messages" ? model : undefined;
+}
+
 /**
  * The built-in Anthropic catalog's thinking settings for the same model id, if any. Only the
  * thinking shape is copied: the catalog's other flags (mid-conversation effort and system
@@ -163,11 +184,8 @@ let anthropicCatalog: ReturnType<typeof builtinModels> | undefined;
 function anthropicCatalogThinking(
   id: string,
 ): Pick<Model<"anthropic-messages">, "compat" | "thinkingLevelMap"> {
-  anthropicCatalog ??= builtinModels();
-  const known = anthropicCatalog.getModel("anthropic", id) as
-    | Model<"anthropic-messages">
-    | undefined;
-  if (known?.api !== "anthropic-messages") return {};
+  const known = compatibleMessagesModel(id);
+  if (!known) return {};
   return {
     ...(known.compat?.forceAdaptiveThinking ? { compat: { forceAdaptiveThinking: true } } : {}),
     ...(known.thinkingLevelMap ? { thinkingLevelMap: known.thinkingLevelMap } : {}),
@@ -459,6 +477,7 @@ export function registerOpenAiCompatibleRuntime(
     apiProtocol?: ModelApiProtocol;
     headers?: Record<string, string>;
     reasoning?: boolean;
+    thinkingLevels?: ThinkingLevel[];
     acceptsImages?: boolean;
     maxTokens?: number;
     contextWindow?: number;
@@ -481,6 +500,7 @@ export function registerOpenAiCompatibleRuntime(
           opts.maxTokens,
           opts.contextWindow,
           opts.apiProtocol,
+          opts.thinkingLevels,
           opts.cost,
         ),
       ],
@@ -524,7 +544,7 @@ export function prepareOpenAiCompatibleConnect(
 export type OpenAiCompatibleModelsResponse = {
   object?: string;
   data?: Array<{ id?: string; metadata?: { tags?: unknown } }>;
-  models?: Array<{ id?: string }>;
+  models?: Array<{ id?: string; slug?: string; visibility?: string; supported_in_api?: boolean }>;
   has_more?: boolean;
   last_id?: string | null;
 };
@@ -532,7 +552,6 @@ export type OpenAiCompatibleModelsResponse = {
 /** Shared suffix: /models probe is optional when the user already knows a model id. */
 const OPENAI_COMPAT_PROBE_HAND_FILL_HINT = "You can still Connect with an explicit model id.";
 
-/** Extracts model ids; valid JSON can still be null or lack a list, which gets the actionable missing-list error. */
 /** DeepInfra lists every model it hosts (image, speech, embedding, ...) and tags chat models. */
 function isTaggedNonChatModel(entry: { id?: string; metadata?: { tags?: unknown } }): boolean {
   const tags = entry?.metadata?.tags;
@@ -697,6 +716,7 @@ type OpenAiCompatibleListInput = {
   apiKey?: string;
   headers?: Record<string, string>;
   apiProtocol?: ModelApiProtocol;
+  listedModels?: Record<string, ListedModelDetails>;
 };
 type OpenAiCompatibleListOptions = OpenAiCompatibleUrlPolicy & {
   catalogProbe?: boolean;
@@ -727,6 +747,9 @@ export async function probeOpenAiCompatibleModelDetails(
   // A later row or page can increase the context window for the same model.
   for (const model of Object.values(details)) {
     if (!modelOutputLeavesInputRoom(model.maxTokens, model.contextWindow)) delete model.maxTokens;
+    // A model can reason internally without accepting any named effort.
+    if (model.thinkingLevels?.length === 0) model.reasoning = false;
+    else if (!model.reasoning) delete model.thinkingLevels;
   }
   return details;
 }
@@ -772,7 +795,7 @@ async function listOpenAiCompatibleModels(
     const catalog: unknown[] = [];
     const cursors = new Set<string>();
     const { maxModelIds } = modelsProbeLimits(opts?.catalogProbe);
-    while (true) {
+    const readPage = async () => {
       merged.throwIfAborted();
       const response = await overTransport(
         safeFetch(modelsUrl.href, { headers, redirect: "error", signal: merged }),
@@ -789,7 +812,10 @@ async function listOpenAiCompatibleModels(
           `Model server returned ${response.status}. ${OPENAI_COMPAT_PROBE_HAND_FILL_HINT}`,
         );
       }
-      const body = await overTransport(readBoundedJson(response, opts));
+      return overTransport(readBoundedJson(response, opts));
+    };
+    while (true) {
+      const body = await readPage();
       const pageIds = probeModelIds(
         body,
         { ...opts, containsSecret, chatOnly: baseUrl.hostname === "api.deepinfra.com" },
@@ -801,6 +827,38 @@ async function listOpenAiCompatibleModels(
       ids.push(...pageIds);
       for (const entry of Array.isArray(body.data) ? body.data : (body.models ?? []))
         catalog.push(entry);
+      // Some Responses servers expose capabilities only on a versioned list. Never probe it while typing.
+      if (
+        details &&
+        input.apiProtocol === "responses" &&
+        !opts?.catalogProbe &&
+        Array.isArray(body.data) &&
+        Object.values(details).some(
+          (model) =>
+            !model.contextWindow ||
+            model.images === undefined ||
+            (model.reasoning !== false && !model.thinkingLevels?.length),
+        )
+      ) {
+        modelsUrl.searchParams.set("client_version", CODEX_CLIENT_VERSION);
+        const extra = await bestEffort("read versioned model capabilities", readPage(), merged);
+        signal?.throwIfAborted();
+        if (Array.isArray(extra?.models) && extra.models.length <= maxModelIds) {
+          for (const entry of extra.models) {
+            if (entry?.visibility !== "list" || entry.supported_in_api !== true) continue;
+            const slug = entry.slug;
+            if (typeof slug !== "string" || !Object.hasOwn(details, slug)) continue;
+            details[slug] = withModelDefaults(
+              listedModelDetails(entry, containsSecret),
+              details[slug]!,
+            );
+          }
+        } else if (extra === undefined && input.listedModels) {
+          for (const [id, model] of Object.entries(details)) {
+            details[id] = withModelDefaults(input.listedModels[id], model);
+          }
+        }
+      }
       if (input.apiProtocol !== "anthropic-messages" || body.has_more !== true) {
         cacheCompatibleModelsPayload(input, { data: catalog });
         return ids;

@@ -456,6 +456,7 @@ export function CreateBotDialog({
               </FieldLabel>
               <OptionSelect
                 id={spaceSelectId}
+                disabled={submitting}
                 value={spaceId}
                 onValueChange={setSpaceId}
                 options={spaces.map((space) => ({ value: space.id, label: space.name }))}

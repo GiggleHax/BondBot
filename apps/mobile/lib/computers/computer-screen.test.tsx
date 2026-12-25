@@ -38,6 +38,7 @@ const picker = vi.hoisted(() => ({
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 // useSave only reads the session generation; the real session module needs a native runtime.
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 0 }));
+vi.mock("../billing/store-billing", () => ({ useWebCheckout: () => true }));
 vi.mock("react-native", () => {
   function MockView(props: {
     children?: ReactNode;

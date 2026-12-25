@@ -42,6 +42,7 @@ const onSetup = queuedSignal("desktop.pointAskSettings.open");
 contextBridge.exposeInMainWorld("rakazoDesktop", {
   platform: process.platform,
   nativeWindowFrame: process.platform !== "darwin",
+  openCheckout: (url) => ipcRenderer.invoke("desktop.checkout.open", url),
   auth: {
     getSavedLogin: () => ipcRenderer.invoke("desktop.auth.getSavedLogin"),
     saveLogin: (input) => ipcRenderer.invoke("desktop.auth.saveLogin", input),

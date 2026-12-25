@@ -55,6 +55,7 @@ import {
   DEFAULT_LOCAL_WEB_URL,
   HAS_CONFIGURED_CLOUD_URL,
   managedLocalOpenUrl,
+  openCheckout,
   probeFailureMessage,
   serverHeadersFor,
 } from "./setup/setup-config.js";
@@ -74,7 +75,7 @@ import {
 } from "./setup/setup-window.js";
 import { createClipboardHandler } from "./system/clipboard.js";
 import "./system/desktop-push-install.js";
-import { liveWindowFrames } from "./point-ask/point-backend.js";
+import { liveWindowFrames, macControlHelper } from "./point-ask/point-backend.js";
 import { liveWindowTarget } from "./point-ask/point-controller.js";
 import {
   configureDesktopMonitoring,
@@ -828,6 +829,7 @@ app.whenReady().then(async () => {
   const createScreen = desktopScreenFactory({
     liveTarget: liveWindowTarget,
     watch: liveWindowFrames,
+    control: macControlHelper,
     platform: process.platform,
     dir: path.join(userDataDir, "screen-driver", "bin"),
     fetch: (url) => net.fetch(url),
@@ -1050,6 +1052,7 @@ app.whenReady().then(async () => {
     handleIpc("desktop.speech.abort", (event, session) => speech.abort(event, session));
     registerMacApps();
   }
+  handleIpc("desktop.checkout.open", (_event, url) => openCheckout(url, shell.openExternal));
   handleIpc(
     "desktop.clipboard.write",
     createClipboardHandler(permissionTarget, (text) => clipboard.writeText(text)),

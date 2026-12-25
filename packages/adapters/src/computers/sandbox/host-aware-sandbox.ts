@@ -14,6 +14,7 @@ import type {
   ProcessEvent,
   SandboxDestroyOptions,
   SandboxProvider,
+  SandboxStopOptions,
   ScreenRequest,
   SecretStore,
   TerminalRequest,
@@ -382,7 +383,7 @@ export class HostAwareSandbox implements SandboxProvider {
     );
   }
 
-  stop(computer: ComputerRef, context: AdapterContext, options?: { discardUnsaved?: boolean }) {
+  stop(computer: ComputerRef, context: AdapterContext, options?: SandboxStopOptions) {
     return this.route(computer).stop(computer, context, options);
   }
 

@@ -1,5 +1,5 @@
 import type { HTMLAttributes, PointerEvent } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   BOTS_SIDEBAR_MIN_WIDTH,
   BOTS_SIDEBAR_MINI_WIDTH,
@@ -16,12 +16,14 @@ function direction() {
 }
 
 export function useSidebarResize({
+  disabled = false,
   userId,
   collapsed,
   onCollapsedChange,
   onPreviewCollapsedChange,
   onPreviewWidth,
 }: {
+  disabled?: boolean;
   userId: string | null | undefined;
   collapsed: boolean;
   onCollapsedChange: (collapsed: boolean) => void;
@@ -77,6 +79,14 @@ export function useSidebarResize({
 
   useEffect(() => () => cancelPendingFrame(), []);
 
+  // A shell shortcut can change the mode independently of the pointer preview.
+  useLayoutEffect(() => {
+    if (drag.current && collapsed !== drag.current.mini) {
+      drag.current = null;
+      setDragWidth(null);
+    }
+  }, [collapsed]);
+
   useEventListener(window, "resize", () => setMaxWidth(maximumBotsSidebarWidth(window.innerWidth)));
 
   function commit(next: number) {
@@ -123,6 +133,14 @@ export function useSidebarResize({
     setResizing(false);
     onPreviewWidthRef.current?.(null);
   }
+
+  useEffect(() => {
+    if (disabled && drag.current) {
+      onPreviewCollapsedChange(drag.current.initialCollapsed);
+      drag.current = null;
+      setDragWidth(null);
+    }
+  }, [disabled, onPreviewCollapsedChange]);
 
   const handleProps: HTMLAttributes<HTMLElement> = {
     role: "separator",
@@ -206,7 +224,11 @@ export function useSidebarResize({
       } else if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         onCollapsedChange(!collapsed);
+      } else {
+        return;
       }
+      drag.current = null;
+      setDragWidth(null);
     },
   };
 

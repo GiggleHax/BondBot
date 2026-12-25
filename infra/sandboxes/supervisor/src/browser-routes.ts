@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
-import { z } from "zod";
 import { computerControlEndpoint, controlBrowser } from "./computer-control.js";
 import { runContainerCommand } from "./exec.js";
+import { pageBrowserRequestSchema } from "./page-browser-schema.js";
 import { logRequestFailure } from "./request-failures.js";
 import { managedScreen } from "./screens.js";
 import { pageBrowserNotReady, refusedCommand } from "./supervisor-logic.js";
@@ -15,110 +15,13 @@ function identityHeaders(c: Context) {
   };
 }
 
-// The bot's folder in the computer's home that files its page downloads, and PDFs its tabs show, are saved to.
-const downloadFolder = z.string().min(1).max(1024).optional();
-
-const browserRequestSchema = z.discriminatedUnion("command", [
-  z.object({
-    command: z.literal("navigate"),
-    url: z
-      .string()
-      .url()
-      .max(8192)
-      .refine((value) => {
-        if (!URL.canParse(value)) return false;
-        const url = new URL(value);
-        return /^https?:$/.test(url.protocol) && !url.username && !url.password;
-      }),
-    downloads: downloadFolder,
-  }),
-  z.object({
-    command: z.literal("snapshot"),
-    query: z.string().max(200).optional(),
-    downloads: downloadFolder,
-  }),
-  z.object({
-    command: z.literal("purchase_check"),
-    // Only clicks are looked at; `desktop` asks about a click or key on the screen instead.
-    actions: z
-      .array(z.object({ kind: z.string().max(40), ref: z.string().max(200).optional() }))
-      .max(24)
-      .optional(),
-    desktop: z.boolean().optional(),
-    enter: z.boolean().optional(),
-    unplaced: z.boolean().optional(),
-    points: z
-      .array(z.object({ x: z.number().finite(), y: z.number().finite() }))
-      .max(24)
-      .optional(),
-  }),
-  z.object({
-    command: z.literal("act"),
-    downloads: downloadFolder,
-    actions: z
-      .array(
-        z.discriminatedUnion("kind", [
-          z.object({
-            kind: z.literal("click"),
-            ref: z.string().min(1).max(200),
-            // The user approved a purchase click on this site (see rakazo-page-browser).
-            approved: z.boolean().optional(),
-            // Empty for a page without a host (about:blank, data:, file:).
-            site: z.string().max(253).optional(),
-            label: z.string().max(200).optional(),
-            amount: z.string().max(100).optional(),
-          }),
-          z.object({
-            kind: z.literal("upload"),
-            ref: z.string().min(1).max(200),
-            paths: z.array(z.string().min(1).max(1024)).min(1).max(10),
-            roots: z.array(z.string().min(1).max(1024)).max(2).optional(),
-          }),
-          z.object({
-            kind: z.literal("pay_token"),
-            text: z.string().min(1).max(4096),
-            origin: z.string().url().max(2048),
-            merchantAccountId: z.string().min(1).max(128),
-          }),
-          z
-            .object({
-              kind: z.enum(["fill", "type"]),
-              ref: z.string().min(1).max(200).optional(),
-              text: z.string().max(32_000),
-              origin: z.string().url().max(2048).optional(),
-              field: z.enum(["username", "password", "card", "code"]).optional(),
-              cardField: z.enum(["number", "expiry", "cvc", "postal_code"]).optional(),
-            })
-            // The field decides which input types the helper accepts for a saved login or card.
-            .refine((step) => !step.origin || step.field, "A saved login fill needs its field")
-            // A card detail is hidden and checked only when bound to the merchant's origin.
-            .refine((step) => step.field !== "card" || step.origin, "A card fill needs its origin")
-            // A one-time code goes into one field of the site that asked for it.
-            .refine(
-              (step) => step.field !== "code" || (step.kind === "fill" && step.ref && step.origin),
-              "A code fill needs its ref and origin",
-            )
-            .refine(
-              (step) =>
-                step.cardField
-                  ? step.kind === "fill" && step.field === "card" && !step.ref
-                  : Boolean(step.ref),
-              "A fill needs either its ref or, for a card, its card field",
-            ),
-        ]),
-      )
-      .min(1)
-      .max(24),
-  }),
-]);
-
 export function registerBrowserRoutes(app: Hono): void {
   app.post("/computers/:id/browser", async (c) => {
     const headers = identityHeaders(c);
     // Read eagerly so the Node HTTP adapter observes disconnects during screen setup too.
     const signal = c.req.raw.signal;
     signal.throwIfAborted();
-    const parsed = browserRequestSchema.safeParse(await c.req.json());
+    const parsed = pageBrowserRequestSchema.safeParse(await c.req.json());
     // Refused here, before anything reaches the computer: the caller learns by this code alone that
     // nothing ran, and may keep a one-time code for another try.
     if (!parsed.success) {
@@ -129,7 +32,8 @@ export function registerBrowserRoutes(app: Hono): void {
     }
     const body = parsed.data;
     const carriesSavedLogin =
-      body.command === "act" && body.actions.some((step) => "origin" in step && step.origin);
+      body.command === "hydrate_session" ||
+      (body.command === "act" && body.actions.some((step) => "origin" in step && step.origin));
     const screen = (reuseRecent: boolean) =>
       managedScreen(
         c.req.param("id"),
@@ -178,6 +82,9 @@ export function registerBrowserRoutes(app: Hono): void {
           env: [
             `DISPLAY=${target.layout.display}`,
             `RAKAZO_CDP_PORT=${target.layout.debugPort}`,
+            ...(body.command === "hydrate_session" && target.browserProfile
+              ? [`RAKAZO_BROWSER_PROFILE=${target.browserProfile}`]
+              : []),
             "HOME=/home/rakazo",
             "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "RAKAZO_BROWSER_WATCH_STDIN=1",

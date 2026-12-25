@@ -44,18 +44,18 @@ import {
   createRunRuntime,
   createRunSandbox,
   createTicketChangeNotifier,
-  drainRuns,
+  drainRunAttempts,
   fetchGitHubRepo,
   GraphileJobPublisher,
   InMemoryJobQueue,
   InMemoryRealtimeFanout,
   machineCleanupRecords,
+  notifyExpiringModelSignIns,
   PiAgentRuntime,
   PiOAuthLogins,
   PostgresRealtimeFanout,
   piSessionsRoot,
   RemoteDiskAgentHomeStore,
-  RUN_DRAIN_MS,
   RunJobPublisher,
   RunStarter,
   resolveDeploymentModel,
@@ -127,6 +127,7 @@ import { organizationLoginBrowser } from "./spaces/organization-login-browser.js
 import type { SpaceDeletionDeps } from "./spaces/space-deletion.js";
 import { desktopSsoRoutes } from "./telemetry/desktop-sso.js";
 import { startComputerVpnRuntime } from "./vpn/vpn-monitor.js";
+import { createAppTriggerService } from "./webhooks/webhook.js";
 
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
 const REQUEST_DRAIN_MS = 20_000;
@@ -211,7 +212,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const runtimeEnv: RunRuntimeEnv = { ...env, inboundEmailDomain: env.inboundEmail?.domain };
   const logger = loggerOverride ?? createServiceLogger({ service: SERVICE_NAMES.api });
   installLogger(logger);
-  const { store, billingProvider } = billingProviders(env, billingOverride);
+  const { stores, billingProvider } = billingProviders(env, billingOverride);
   // Graphile holds one LISTEN connection for the lifetime of the billing worker.
   const seatUrl = env.realtimeDatabaseUrl === env.databaseUrl ? undefined : env.realtimeDatabaseUrl;
   const seatListener = billingProvider && !seatUrl ? 1 : 0;
@@ -265,7 +266,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     throw new Error("Graphile job publisher requires a PostgreSQL pool");
   const seatPool = jobPool ?? (billingProvider && (await migratedSeatPool(created.pool)));
   const shutdown = new AbortController();
-  const runDrain = drainRuns(shutdown.signal, RUN_DRAIN_MS);
+  const runDrain = drainRunAttempts(shutdown.signal);
   // Chat starts in the process that receives it; the worker only takes what this one can't.
   const runs = inMemoryJobs ? undefined : new RunStarter(realtime, { signal: shutdown.signal });
   const jobs =
@@ -322,8 +323,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     ? createBillingService({
         prisma,
         provider: billingProvider,
-        experiments,
-        ...(store && { store }),
+        stores,
         seatBackups: Boolean(seatPool),
         sandbox,
         mediaGeneration,
@@ -331,6 +331,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         webOrigin: env.webOrigin,
         managedModelsAvailable: resolveDeploymentModel().configured,
         analytics,
+        experiments,
         partnerProgram,
         scheduleLifecycleEmail:
           lifecycleEmailKinds.length > 0
@@ -384,8 +385,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     meetings,
     calendar: meetingCalendar,
   } = await createMeetingServices({ prisma, jobs, events, env });
-  // Every Space deletion, from account deletion, the organization sweep or an import rollback,
-  // tears down the same bots, computers, meetings and secrets.
+  const appTriggers = createAppTriggerService(prisma, env);
   const spaceDeletionDeps: SpaceDeletionDeps = {
     prisma,
     sandbox,
@@ -399,6 +399,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     meetings,
     meetingCalendar,
     env,
+    appTriggers,
   };
   const { userDeviceSecret, userDeviceHub, userDevices, deviceUpgrade } = await appUserDevices(
     prisma,
@@ -500,6 +501,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       billingEnabled: modelCreditsEnabled,
       phoneCalls: phoneCalls.service,
       analytics,
+      appTriggers,
       experiments,
       mediaGeneration,
       meetingWork: meetingProvider && meetings.work.bind(meetings),
@@ -542,8 +544,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       realtime,
       web,
       browser,
-      stoppingSignal: shutdown.signal,
-      shutdownSignal: runDrain.signal,
+      ...runDrain.signals,
       now,
     });
 
@@ -609,6 +610,10 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     }),
     (error) => getLogger().error("stalled organization deletion failed", error),
   );
+  const stopExpiringSignInNotices = startPeriodicSweep(
+    notifyExpiringModelSignIns({ prisma, secretStore: secrets, events, notifications }),
+    (error) => getLogger().error("expiring model sign-in notice sweep failed", error),
+  );
 
   startComputerVpnRuntime({ prisma, env, events, signal: shutdown.signal });
   const meetingRuntime = new PiAgentRuntime();
@@ -626,8 +631,12 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       providerId: meetingProvider.describe().id,
       enabled: (spaceId) => meetings.enabled(spaceId),
     });
-  const pluginMarketplace = createPluginMarketplace(pluginMarketplaceRead);
+  const pluginMarketplace = createPluginMarketplace(
+    pluginMarketplaceRead,
+    env.pluginRegistriesEnabled === false ? [] : undefined,
+  );
   const routerDeps: RouterDeps = {
+    realtime,
     phoneCalls: phoneCalls.service,
     organizationLoginBrowser: await organizationLoginBrowser(env.encryptionKey),
     // The server's own screen is independent of a routine's paired-computer approval.
@@ -637,6 +646,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     pageRevisions,
     meetings,
     meetingCalendar,
+    appTriggers,
     meetingAnswers: createMeetingAnswers({
       prisma,
       runtime: meetingRuntime,
@@ -724,7 +734,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       onEmailError,
       billing,
       billingProvider,
-      store,
+      stores,
       directory,
       pushTokens,
       deviceSessions,
@@ -732,6 +742,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       meetingProvider,
       meetingMedia,
       meetingCalendar,
+      appTriggers,
       userDeviceHub,
       userDevices,
       userDeviceSecret,
@@ -793,7 +804,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await oauthLogins.abortAll();
         await stopReferralEmails?.();
         const cacheCleanup = await stoppingHomeCleanup;
-        await stopOrganizationDeletions();
+        await Promise.all([stopOrganizationDeletions(), stopExpiringSignInNotices()]);
         await stopLargeUploadSweep?.();
         await reconciler?.stop();
         await oauthTokenUpgrade;

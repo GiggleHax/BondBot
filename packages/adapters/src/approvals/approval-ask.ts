@@ -12,6 +12,7 @@ import {
   CARD_TITLE_ESCAPED_CHARACTERS,
   connectionToolActionLabel,
   instructionUpdateDiff,
+  markHiddenCharacters,
   messagingProviderName,
   redactSecrets,
   SITE_SENDING_TOOLS,
@@ -67,6 +68,7 @@ function redactReceipt(receipt: AskReceipt, secrets: string[]): AskReceipt {
 }
 
 export type ApprovalCardOptions = {
+  emailPreview?: { blocked: string[]; to: string[]; cc: string[]; subject: string; text: string };
   reviewReason?: string;
   summary?: FleetCardSummary;
   batch?: ToolBatch;
@@ -78,20 +80,21 @@ export type ApprovalCardOptions = {
   allowEverything?: boolean;
 };
 
-export function buildApprovalAskBlock(
-  effectId: string,
-  toolName: string,
-  args: Record<string, unknown>,
-  secrets: string[],
-  options?: ApprovalCardOptions,
-): MessageBlock {
-  const block = approvalAskBlock(effectId, toolName, args, secrets, options);
-  // A flag rather than an action, so apps that predate it keep showing the usual card.
-  return options?.allowEverything &&
-    block.kind === "ask" &&
-    block.actions?.some((action) => action.id === "always")
-    ? { ...block, allowEverything: true }
-    : block;
+// A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
+const markCardText = (text: string) => markHiddenCharacters(text.replace(/\\(?=u\{)/g, "\\u{5c}"));
+
+/** The card a person reads. Only its title and detail are marked, never the arguments that run. */
+export function buildApprovalAskBlock(...input: Parameters<typeof approvalAskBlock>): MessageBlock {
+  const block = approvalAskBlock(...input);
+  return {
+    ...block,
+    text: markCardText(block.text),
+    detail: block.detail && markCardText(block.detail),
+    // A flag rather than an action, so apps that predate it keep showing the usual card.
+    ...(input[4]?.allowEverything && block.actions?.some((action) => action.id === "always")
+      ? { allowEverything: true }
+      : {}),
+  };
 }
 
 function approvalAskBlock(
@@ -100,8 +103,29 @@ function approvalAskBlock(
   args: Record<string, unknown>,
   secrets: string[],
   options?: ApprovalCardOptions,
-): MessageBlock {
+): Extract<MessageBlock, { kind: "ask" }> {
   const onceOnly = !toolAllowsStandingApproval(toolName) || Boolean(options?.onceOnly);
+  if (toolName === "send_email" && options?.emailPreview) {
+    const { blocked, to, cc, subject, text } = options.emailPreview;
+    return {
+      kind: "ask",
+      approvalEffectId: effectId,
+      status: "pending",
+      emailRecipients: blocked,
+      emailEnvelope: { to, cc },
+      text: `Send email to ${to.join(", ")}${cc.length ? ` (Cc: ${cc.join(", ")})` : ""}?`.replace(
+        new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"),
+        "\\$&",
+      ),
+      detailFormat: "text",
+      detail: `${subject}\n\n${text}`,
+      actions: [
+        { id: "allow", label: "Allow once" },
+        ...(onceOnly ? [] : [{ id: "always", label: "Allow recipients for this bot" }]),
+        { id: "deny", label: "Deny" },
+      ],
+    };
+  }
   const draft = options?.allowOutgoingDraft
     ? outgoingDraftForApproval(options, args, secrets)
     : undefined;
@@ -240,7 +264,7 @@ function approvalAskBlock(
         : {}),
       status: "pending",
       actions: [
-        { id: "allow", label: "Allow in this space" },
+        { id: "allow", label: onceOnly ? "Allow once" : "Allow in this space" },
         { id: "deny", label: "Deny" },
       ],
     };
@@ -258,7 +282,7 @@ function approvalAskBlock(
       detailFormat: "code",
       status: "pending",
       actions: [
-        { id: "allow", label: "Allow in this space" },
+        { id: "allow", label: onceOnly ? "Allow once" : "Allow in this space" },
         { id: "deny", label: "Deny" },
       ],
     };

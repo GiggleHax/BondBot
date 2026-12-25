@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import type { BillingStatus, Bot } from "@rakazo/contracts";
 import { BOT_COLORS, MEETING_CALENDAR_RETURN_PARAM } from "@rakazo/contracts";
 import type * as UiWeb from "@rakazo/ui-web";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const billing = vi.hoisted(() => ({ status: null as Partial<BillingStatus> | null }));
@@ -29,6 +31,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     }: ComponentProps<"button"> & Record<string, unknown>) => <button type="button" {...props} />,
     Dialog: ({ open, children }: { open: boolean; children?: ReactNode }) =>
       open ? <div role="dialog">{children}</div> : null,
+    DialogClose: Plain,
     DialogContent: Plain,
     DialogHeader: Plain,
     DialogTitle: Plain,
@@ -209,3 +212,54 @@ it("auto-opens MeetingsDialog on calendar OAuth return even while the desktop Me
   expect(dialog).not.toBeNull();
   expect(dialog?.getAttribute("data-show-calendar")).toBe("true");
 });
+
+it.each([false, true])(
+  "opens the calendar on Back with Meetings already open: %s",
+  async (alreadyOpen) => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+    let navigate!: ReturnType<typeof useNavigate>;
+    function Chat() {
+      navigate = useNavigate();
+      return (
+        <ChatHeader
+          inGroup={false}
+          active={{ id: "bot-1", name: "Helper", color: BOT_COLORS[0] } as Bot}
+          activeGroup={undefined}
+          activeSnapshot={null}
+          panelOpen={false}
+          onOpenNavigation={() => undefined}
+          onTogglePanel={() => undefined}
+        />
+      );
+    }
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={["/app/bot-1?meeting-calendar=1", "/app/bot-1"]}>
+            <Routes>
+              <Route path="/app/:botId" element={<Chat />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      ),
+    );
+    const dialog = () => container.querySelector('[data-testid="meetings-dialog"]');
+    expect(dialog()).toBeNull();
+    if (alreadyOpen) {
+      // The desktop header has no Meetings button; the More menu opens them.
+      act(() => container.querySelector<HTMLButtonElement>('[aria-label="More"]')!.click());
+      const panel = document.querySelector('[data-testid="header-more-panel"]')!;
+      const meetings = [...panel.querySelectorAll("button")].find(
+        (button) => button.textContent === "Meetings",
+      )!;
+      await act(async () => meetings.click());
+      await act(() => vi.dynamicImportSettled());
+      expect(dialog()?.getAttribute("data-show-calendar")).toBe("false");
+    }
+    await act(async () => navigate(-1));
+    await act(() => vi.dynamicImportSettled());
+    expect(dialog()?.getAttribute("data-show-calendar")).toBe("true");
+  },
+);

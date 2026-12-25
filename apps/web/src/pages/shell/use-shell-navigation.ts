@@ -20,14 +20,18 @@ export function useShellNavigation() {
   const routerNavigate = useNavigate();
   const navigateRef = useRef(routerNavigate);
   navigateRef.current = routerNavigate;
+  const navigationRevision = useRef(0);
   const alive = useRef(true);
+  useEventListener(window, "popstate", () => {
+    navigationRevision.current += 1;
+  });
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
+      navigationRevision.current += 1;
     };
   }, []);
-  const navigationRevision = useRef(0);
   const overlayRevision = useRef(0);
   const guardedNavigate = useMemo(
     () =>
@@ -78,7 +82,7 @@ export function useShellNavigation() {
   const redirectKeepingOverlay = useCallback(
     (pathname: string) =>
       guardedNavigate(
-        { pathname, search: shellOverlaySearch(searchParamsRef.current) },
+        { pathname, search: shellOverlaySearch(new URLSearchParams(window.location.search)) },
         { replace: true },
       ),
     [guardedNavigate],

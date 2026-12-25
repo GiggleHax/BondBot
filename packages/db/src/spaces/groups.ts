@@ -19,7 +19,9 @@ import {
   previewFromBlocks,
   primaryActiveRun,
 } from "../threads/thread-listing.js";
+import type { ThreadReadState } from "../threads/thread-reads.js";
 import {
+  mutedFor,
   readStateFor,
   snoozedUntilFor,
   unreadCountsFor,
@@ -39,7 +41,7 @@ type GroupRecord = {
   updatedAt: Date;
   thread: {
     id: string;
-    reads: Array<{ unread: boolean; snoozedUntil: Date | null }>;
+    reads: ThreadReadState[];
     messages: Array<{ blocks: unknown }>;
   } | null;
   members: Array<{
@@ -58,7 +60,7 @@ type SpaceGroupRecord = Pick<
   "id" | "spaceId" | "name" | "pinned" | "sectionId" | "updatedAt" | "members"
 > & {
   thread: {
-    reads: Array<{ unread: boolean; snoozedUntil: Date | null }>;
+    reads: ThreadReadState[];
     messages: Array<{ blocks: unknown }>;
   } | null;
 };
@@ -93,6 +95,7 @@ function mapGroup(group: GroupRecord): Group {
     preview,
     unread: unreadFor(group.thread),
     snoozedUntil: snoozedUntilFor(group.thread),
+    muted: mutedFor(group.thread),
     updatedAt: group.updatedAt.toISOString(),
     createdAt: group.createdAt.toISOString(),
   };
@@ -110,6 +113,7 @@ function mapSpaceGroup(group: SpaceGroupRecord): SpaceGroup {
     preview: previewFromBlocks(group.thread.messages[0]?.blocks),
     unread: unreadFor(group.thread),
     snoozedUntil: snoozedUntilFor(group.thread),
+    muted: mutedFor(group.thread),
     updatedAt: group.updatedAt.toISOString(),
   };
 }
@@ -444,6 +448,14 @@ export function createGroupRepos(prisma: PrismaClient) {
     },
 
     listSpaceGroupsForSpaces,
+
+    async groupExists(actor: Actor, groupId: string) {
+      const group = await prisma.chatGroup.findFirst({
+        where: { id: groupId, spaceId: actor.spaceId },
+        select: { id: true },
+      });
+      return group !== null;
+    },
 
     async getGroup(actor: Actor, groupId: string, options: { includeArchived?: boolean } = {}) {
       const group = await prisma.chatGroup.findFirst({
