@@ -125,6 +125,7 @@ export function loadComputer(prisma: Pick<PrismaClient, "computer">, computerId:
       homeRevision: true,
       homeStorageRevision: true,
       homeDiskId: true,
+      diskLimitBytes: true,
       restorePending: true,
       updatedAt: true,
     },

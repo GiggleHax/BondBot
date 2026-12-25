@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type {
   Bot,
+  CardAnswer,
   ComputerReleaseReason,
   LoginFieldInput,
   MessageReaction,
@@ -128,7 +129,7 @@ export const MultiviewMiniChat = memo(function MultiviewMiniChat({
   onLoadOlder: () => Promise<void>;
   onAnswer: (
     message: ThreadMessage,
-    text: string,
+    text: CardAnswer["answer"],
     fields?: LoginFieldInput[],
     dismiss?: boolean,
     remember?: false,

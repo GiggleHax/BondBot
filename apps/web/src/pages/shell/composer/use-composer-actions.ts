@@ -108,7 +108,7 @@ export interface ComposerActionsResult {
   transcriptProps: {
     onAnswer: (
       message: ThreadMessage,
-      text: string,
+      text: CardAnswer["answer"],
       fields?: LoginFieldInput[],
       dismiss?: boolean,
       remember?: false,
@@ -128,7 +128,7 @@ export interface ComposerActionsResult {
   stopRun: () => Promise<void>;
   answerMessage: (
     message: ThreadMessage,
-    text: string,
+    text: CardAnswer["answer"],
     fields?: LoginFieldInput[],
     dismiss?: boolean,
     remember?: false,
@@ -1163,17 +1163,15 @@ export function useComposerActions({
           const sent = crossSpace
             ? await rpc.threads.send(payload, { context: { spaceId: target.spaceId } })
             : await rpc.threads.send(payload);
-          if (sent && target.kind === "bot" && activeBotId.current === target.id) {
+          if (
+            sent?.runId &&
+            sent.taskId &&
+            target.kind === "bot" &&
+            activeBotId.current === target.id
+          ) {
+            const receipt = { botId: target.id, runId: sent.runId, taskId: sent.taskId };
             updateSnapshot((current) =>
-              applyThreadSendReceipt(
-                current,
-                {
-                  botId: target.id,
-                  runId: sent.runId,
-                  taskId: sent.taskId,
-                },
-                terminalRunReceipts.current,
-              ),
+              applyThreadSendReceipt(current, receipt, terminalRunReceipts.current),
             );
           }
           void bestEffort("refresh bots after dropping files", refreshBots());

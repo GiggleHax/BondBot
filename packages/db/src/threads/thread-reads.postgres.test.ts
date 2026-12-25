@@ -391,7 +391,7 @@ describePostgres("each member's own read state (PostgreSQL)", () => {
   });
 
   it("counts what waits for a member, starting over once the chat is read", async () => {
-    await as(ada, () => prisma.$transaction((tx) => clearThreadReads(tx, threadId)));
+    await as(ada, () => prisma.$transaction((tx) => clearThreadReads(tx, threadId, 1)));
     const say = (role: "bot" | "user", authorUserId?: string) =>
       as(ada, () =>
         createThreadMessage(prisma, {

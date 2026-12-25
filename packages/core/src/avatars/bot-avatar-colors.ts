@@ -56,6 +56,8 @@ export function resolvePersonaColorDef(
 const BUBBLE_LIGHTNESS = 0.33;
 const BUBBLE_MAX_CHROMA = 0.045;
 const LIGHT_TEXT = "#FFFFFF";
+/** Enough for white text while keeping a person's avatar close to their color. */
+const BUBBLE_TEXT_CONTRAST = 3;
 
 /**
  * Your messages in a bot's chat sit on a dark bubble tinted with that bot's hue under white

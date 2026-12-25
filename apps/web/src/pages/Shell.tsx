@@ -1240,7 +1240,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
           isMobileSidebar={isMobileSidebar}
           mobileSidebarOpen={mobileSidebarOpen}
           setMobileSidebarOpen={setMobileSidebarOpen}
-          panelCoversChat={panelCoversChat}
+          panelCoversChat={rightPanel.panelCoversChat}
           chatPanelOpen={chatPanelOpen}
           toggleChatPanel={toggleChatPanel}
           findOpen={findOpen}

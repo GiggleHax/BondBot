@@ -8,7 +8,7 @@ export const LAUNCH_CHECK_DELAY_MS = 8_000;
 /** A connected server drives the renderer, so a manual check cannot become a request loop. */
 export const MIN_CHECK_INTERVAL_MS = 60_000;
 
-interface UpdaterEnvironment {
+export interface UpdaterEnvironment {
   packaged: boolean;
   version: string;
   disabled?: boolean;

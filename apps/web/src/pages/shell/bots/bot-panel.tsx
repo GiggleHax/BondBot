@@ -65,7 +65,7 @@ import { BotSoundsGroup } from "./bot-sounds-group";
 import { BotStatTiles } from "./bot-stat-tiles";
 import { BrowserRoutingSetting } from "./browser-routing-setting";
 import { ContextIsolationSettings } from "./context-isolation-settings";
-import { InlineProfileField } from "./InlineProfileField";
+import { InlineProfileField } from "./inline-profile-field";
 import { InstructionSettings } from "./instruction-settings";
 import { MeetingSpeechSettings } from "./meeting-speech-settings";
 import { MemorySuggestionsSection } from "./memory-suggestions-section";
