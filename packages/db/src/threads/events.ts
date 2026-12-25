@@ -6,11 +6,7 @@ import type {
   SpaceChangeKind,
   ToolUsageHistory,
 } from "@rakazo/contracts";
-import {
-  hasThinkingActivityMarker,
-  STEP_SCREENSHOT_MIME_TYPES,
-  ThreadActivityPayloadSchema,
-} from "@rakazo/contracts";
+import { STEP_SCREENSHOT_MIME_TYPES } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   callIdFromClientNonce,
@@ -69,7 +65,12 @@ import { followSpaceChanges, publishSpaceChange } from "../spaces/space-changes.
 import { SpaceDeletionInProgressError, spaceTakesWork } from "../spaces/spaces.js";
 import type { ChatAlerts } from "./chat-alerts.js";
 import { createChatAlerts } from "./chat-alerts.js";
-import { completedRunBlocks, pinRoutineReply } from "./completed-reply.js";
+import { pinRoutineReply } from "./completed-reply.js";
+import { completedRunBlocks } from "./completed-run-blocks.js";
+import { isActivityEvent } from "./event-activity.js";
+
+export { completedRunBlocks } from "./completed-run-blocks.js";
+
 import {
   followIncomingCallSignals,
   followThreadEvents,
@@ -1108,7 +1109,6 @@ export async function finalizeRun(
     ...(committed.messageId ? { messageId: committed.messageId } : {}),
   };
 }
-
 // The thread lock is shared with snapshot reads that may hold it for up to 15s. Prisma's 5s
 // default counts that wait, and expiring would fail a run whose work already finished.
 const FINALIZE_TRANSACTION_OPTIONS = { maxWait: 5_000, timeout: 20_000 };
@@ -1341,12 +1341,4 @@ export async function appendEventInTransaction(
       ).count === 1,
   );
   return { ...event, firstResponse };
-}
-
-/** Thinking markers come only from the run's current lease holder. */
-function isActivityEvent(input: AppendEventInput): boolean {
-  if (input.type !== "thread.meta" || !hasThinkingActivityMarker(input.payload)) return false;
-  ThreadActivityPayloadSchema.parse(input.payload);
-  if (!input.runId || !input.lease) throw new RunHistoryWriteError();
-  return true;
 }

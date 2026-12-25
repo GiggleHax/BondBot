@@ -134,7 +134,7 @@ test("MCP deletion stays pending until the server is removed", async ({ page }, 
   await page
     .context()
     .route("**/rpc/mcp/servers/list", (route) => route.fulfill({ json: { json: servers } }));
-  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await openIntegrations(page);
   await openIntegrationsAdd(page, "Manage MCP servers");
 
   const removal = deferred<void>();

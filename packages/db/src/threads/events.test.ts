@@ -17,7 +17,7 @@ import { commitBotUpdate } from "../bots/bot-update.js";
 import type { PrismaClient } from "../database/client.js";
 import { endTakeoverWaits } from "../runs/expire-stuck-run.js";
 import { CrossSpaceCommunicationBlockedError } from "../spaces/cross-space-communication.js";
-import { completedRunBlocks } from "./completed-reply.js";
+import { completedRunBlocks } from "./completed-run-blocks.js";
 import { followThreadEvents } from "./event-stream.js";
 import { appendEvent, clearThread, finalizeRun, sendUserMessage } from "./events.js";
 import { partialReplyClientNonce, RunHistoryWriteError } from "./messages.js";
