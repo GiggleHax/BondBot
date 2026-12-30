@@ -116,7 +116,7 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     });
   }
 
-  it("admits a fresh chat with only the run, source timestamp and membership reads", async () => {
+  it("admits a fresh chat with only the run, source timestamp, membership and pause reads", async () => {
     const queued = await createRun({ trigger: "user", status: "queued" });
     const source = await createThreadMessage(system, {
       threadId: identity.threadId,
@@ -132,7 +132,7 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
         sourceMessage: { createdAt: source.createdAt },
         routine: null,
       });
-      expect(finishQueryTiming()?.["run.setup_driver_calls"]).toBeLessThanOrEqual(3);
+      expect(finishQueryTiming()?.["run.setup_driver_calls"]).toBeLessThanOrEqual(4);
     });
   });
 
