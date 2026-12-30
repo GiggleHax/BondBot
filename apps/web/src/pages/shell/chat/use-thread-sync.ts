@@ -269,11 +269,15 @@ export function useThreadSync({
       // Runs after routine changes and revisits too, so an older read in flight is not reused.
       bestEffort(
         "load bot routines",
-        fetchFresh(queryClient, queries.routines.list.queryOptions({ input: { botId: id } })),
+        fetchFresh(queryClient, queries.routines.list.queryOptions({ input: { botId: id } }), {
+          resend: true,
+        }),
       ),
       bestEffort(
         "load bot skills",
-        fetchFresh(queryClient, queries.skills.list.queryOptions({ input: { botId: id } })),
+        fetchFresh(queryClient, queries.skills.list.queryOptions({ input: { botId: id } }), {
+          resend: true,
+        }),
       ),
       readScreen ? bestEffort("refresh computer screen", refreshComputerScreen(id)) : undefined,
     ]).then(([routines, skills]) => {

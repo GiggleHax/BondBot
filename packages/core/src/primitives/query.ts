@@ -1,6 +1,6 @@
 import type { NotificationResumeReason } from "@rakazo/contracts";
 import type { DataTag, QueryClient, QueryFunction, QueryKey } from "@tanstack/query-core";
-import { hashKey, isCancelledError, QueryObserver } from "@tanstack/query-core";
+import { hashKey, isCancelledError } from "@tanstack/query-core";
 
 type NotificationResumeState = {
   cursor: string;
@@ -93,11 +93,15 @@ const freshAnswersByClient = new WeakMap<QueryClient, Map<string, Promise<unknow
  * Reads data again. After a change, a read already in flight started before it, so that read is
  * cancelled rather than reused and the answer comes from a request sent afterwards. `reuse` is
  * for a screen opening, where sharing an in-flight read is fine.
+ *
+ * A read cancelled by a live update, or by its last screen closing, answers with the value from
+ * before the change. `resend` is for a caller that keeps the answer instead of watching the
+ * cache: it sends such a read again. Leave it off where a save cancels reads to protect its value.
  */
 export async function fetchFresh<T, E>(
   client: QueryClient,
   options: { queryKey: DataTag<QueryKey, T, E>; queryFn: QueryFunction<T> },
-  { reuse = false } = {},
+  { reuse = false, resend = false } = {},
 ): Promise<T> {
   if (reuse) return client.fetchQuery({ ...options, staleTime: 0 });
   const freshAnswers = freshAnswersByClient.get(client) ?? new Map<string, Promise<unknown>>();
@@ -110,23 +114,25 @@ export async function fetchFresh<T, E>(
   });
   answer.catch(() => undefined);
   freshAnswers.set(key, answer);
+  const newerAnswer = () => {
+    const newer = freshAnswers.get(key);
+    return newer && newer !== answer ? (newer as Promise<T>) : undefined;
+  };
+  const updates = () => client.getQueryState(options.queryKey)?.dataUpdateCount;
   const run = (async () => {
     try {
       await client.cancelQueries({ queryKey: options.queryKey, exact: true });
-      // A read stops with its last observer, so closing the screen that shows this data would
-      // otherwise end the refresh with the value from before the change.
-      const release = new QueryObserver<T, E>(client, { ...options, enabled: false }).subscribe(
-        () => undefined,
-      );
-      try {
-        return await client.fetchQuery({ ...options, staleTime: 0 });
-      } finally {
-        release();
+      for (;;) {
+        const before = updates();
+        const data = await client.fetchQuery({ ...options, staleTime: 0 });
+        if (!resend || updates() !== before) return data;
+        const newer = newerAnswer();
+        if (newer) return await newer;
       }
     } catch (error) {
-      const newer = freshAnswers.get(key);
       // A newer refresh of the same data cancelled this one; its answer is newer still.
-      if (isCancelledError(error) && newer && newer !== answer) return newer as Promise<T>;
+      const newer = isCancelledError(error) ? newerAnswer() : undefined;
+      if (newer) return newer;
       throw error;
     }
   })();

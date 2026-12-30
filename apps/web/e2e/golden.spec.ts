@@ -531,7 +531,9 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   await page.setViewportSize({ width: 1280, height: 720 });
   expect(browserErrors).toEqual([]);
   expect(failedRequests).toEqual([]);
-  expect([...abortedLookups], "The shell did not recover cancelled lookups").toEqual([]);
+  await expect
+    .poll(() => [...abortedLookups], { message: "The shell did not recover cancelled lookups" })
+    .toEqual([]);
   let releaseStopRequest: () => void = () => undefined;
   let markStopRequestStarted: () => void = () => undefined;
   const stopRequestStarted = new Promise<void>((resolve) => {
