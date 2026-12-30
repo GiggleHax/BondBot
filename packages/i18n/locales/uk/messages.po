@@ -140,7 +140,7 @@ msgid "{0, plural, one {# image} other {# images}}"
 msgstr "{0, plural, one {# зображення} few {# зображення} many {# зображень} other {# зображення}}"
 
 #. placeholder {0}: docs.length
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 msgid "{0, plural, one {# memory} other {# memories}}"
 msgstr "{0, plural, one {# спогад} few {# спогади} many {# спогадів} other {# спогаду}}"
 
@@ -2529,7 +2529,7 @@ msgstr "Застосунки"
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
@@ -4577,7 +4577,7 @@ msgstr "Комп'ютери, модель за замовчуванням і з�
 msgid "Computers, the default model and apps go back to the server's own."
 msgstr "Комп'ютери, модель за замовчуванням і застосунки повернуться до власних налаштувань сервера."
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Confirm delete"
 msgstr "Підтвердити видалення"
@@ -5730,7 +5730,7 @@ msgstr "Не вдалося вийти з простору"
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/lib/auth/user-devices.ts
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Could not load"
 msgstr "Не вдалося завантажити"
@@ -6205,7 +6205,7 @@ msgstr "Не вдалося відхилити цього бота"
 #: apps/mobile/lib/account/user-devices.ts
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/lib/auth/user-devices.ts
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not remove"
 msgstr "Не вдалося вилучити"
@@ -6354,7 +6354,7 @@ msgstr "Не вдалося запустити рутину"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
@@ -7546,7 +7546,7 @@ msgstr "Типовий обсяг"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -8082,7 +8082,7 @@ msgstr "Діджей"
 msgid "Docs"
 msgstr "Документація"
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Document changed. Reopen to edit the latest version."
 msgstr "Документ змінено. Відкрийте знову, щоб редагувати останню версію."
@@ -8147,7 +8147,7 @@ msgid "Downgrade at renewal"
 msgstr "Зниження тарифу під час поновлення"
 
 #: apps/mobile/app/artifact.tsx
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Download"
@@ -8674,11 +8674,11 @@ msgstr "кожні {n} {unit}"
 msgid "Every {n} hours at :{minute}"
 msgstr "Кожні {n} год о :{minute}"
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 msgid "Every bot in a space reads its memory and keeps it up to date."
 msgstr "Кожен бот у просторі читає його пам'ять і підтримує її актуальною."
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 msgid "Every bot reads this memory and keeps it up to date."
 msgstr "Кожен бот читає цю пам'ять і підтримує її актуальною."
 
@@ -10854,7 +10854,7 @@ msgstr "Поштові папки"
 msgid "Mailbox"
 msgstr "Поштова скринька"
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Main memory"
 msgstr "Основна пам'ять"
@@ -11163,7 +11163,7 @@ msgstr "Учасники можуть створювати ботів"
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Memory"
@@ -12543,7 +12543,7 @@ msgid "Nothing is waiting on you here."
 msgstr "Тут на вас нічого не чекає."
 
 #: apps/mobile/app/(settings)/memory.tsx
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
 msgstr "Ще нічого не запам'ятовано"
@@ -15449,7 +15449,7 @@ msgstr "Субота"
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -16384,7 +16384,7 @@ msgstr "Спільні боти"
 msgid "Shared logins"
 msgstr "Спільні логіни"
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 msgid "Shared memory"
 msgstr "Спільна пам'ять"
 

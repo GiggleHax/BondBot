@@ -40,7 +40,10 @@ import { useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
-import { memoryDocumentLabel, useMemoryDocumentActions } from "../settings/SharedNotesSettings";
+import {
+  memoryDocumentLabel,
+  useMemoryDocumentActions,
+} from "../settings/notes/SharedNotesSettings";
 
 const NO_DOCS: MemoryDocument[] = [];
 const NO_SKILLS: AgentSkillCatalogEntry[] = [];

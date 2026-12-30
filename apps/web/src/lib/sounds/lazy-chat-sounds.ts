@@ -1,4 +1,5 @@
 import type { ProductEvent } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { ChatSoundCue } from "./chat-sound-events";
 import type { ChatSounds, TickKind } from "./chat-sounds";
 import type { TickVoice } from "./tick-voices";
@@ -36,7 +37,7 @@ class LazyChatSounds {
     if (this.engine) {
       this.engine.setEnabled(enabled);
     } else if (enabled) {
-      void this.loadEngine().catch(() => undefined);
+      void bestEffort("load chat sounds", this.loadEngine());
     }
   }
 
@@ -62,9 +63,10 @@ class LazyChatSounds {
       this.engine.unlock();
       return;
     }
-    void this.loadEngine()
-      .then((engine) => engine.unlock())
-      .catch(() => undefined);
+    void bestEffort(
+      "chat sound unlock",
+      this.loadEngine().then((engine) => engine.unlock()),
+    );
   }
 
   threadEvent(
@@ -76,9 +78,10 @@ class LazyChatSounds {
       this.engine.threadEvent(event, meId);
       return;
     }
-    void this.loadEngine()
-      .then((engine) => engine.threadEvent(event, meId))
-      .catch(() => undefined);
+    void bestEffort(
+      "chat sound threadEvent",
+      this.loadEngine().then((engine) => engine.threadEvent(event, meId)),
+    );
   }
 
   play(cue: ChatSoundCue, threadId: string, botId?: string) {
@@ -87,9 +90,10 @@ class LazyChatSounds {
       this.engine.play(cue, threadId, botId);
       return;
     }
-    void this.loadEngine()
-      .then((engine) => engine.play(cue, threadId, botId))
-      .catch(() => undefined);
+    void bestEffort(
+      "chat sound play",
+      this.loadEngine().then((engine) => engine.play(cue, threadId, botId)),
+    );
   }
 
   keystroke(input: Pick<InputEvent, "inputType" | "data">) {
@@ -98,9 +102,10 @@ class LazyChatSounds {
       this.engine.keystroke(input);
       return;
     }
-    void this.loadEngine()
-      .then((engine) => engine.keystroke(input))
-      .catch(() => undefined);
+    void bestEffort(
+      "chat sound keystroke",
+      this.loadEngine().then((engine) => engine.keystroke(input)),
+    );
   }
 }
 

@@ -1,5 +1,10 @@
 {
   "apps/web/src/components/InfoTooltip.test.tsx": 2,
   "apps/web/src/components/pages/PageView.test.tsx": 4,
-  "apps/web/src/pages/shell/composer/composer.test.tsx": 3
+  "apps/web/src/pages/auth/Auth.test.tsx": 1,
+  "apps/web/src/pages/shell/bots/create-bot-dialog.test.tsx": 4,
+  "apps/web/src/pages/shell/chat/chat-model-picker.test.tsx": 5,
+  "apps/web/src/pages/shell/chat/message-view.test.tsx": 5,
+  "apps/web/src/pages/shell/composer/composer.test.tsx": 3,
+  "apps/web/src/pages/shell/sidebar/sidebar-roster-vpn-pause.test.tsx": 3
 }

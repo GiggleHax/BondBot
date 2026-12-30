@@ -93,6 +93,7 @@ type AppMarks = Array<{ name: string; logo?: string | null }>;
 
 import { SidebarHeader } from "./sidebar-header";
 import { useBotsSidebarHidden } from "./sidebar-layout";
+import { SidebarMarqueeBox } from "./sidebar-marquee-box";
 import { SidebarPins } from "./sidebar-pins";
 import { useDragEdgeScroll } from "./use-drag-edge-scroll-lazy";
 import type { SidebarSearch } from "./use-sidebar-search";
@@ -381,19 +382,7 @@ export function ShellSidebar({
                 ) : null}
               </>
             )}
-            {bulk?.marqueeRect ? (
-              <div
-                aria-hidden="true"
-                data-testid="sidebar-marquee-box"
-                className="pointer-events-none absolute z-30 rounded border border-primary/80 bg-primary/15"
-                style={{
-                  left: bulk.marqueeRect.left,
-                  top: bulk.marqueeRect.top,
-                  width: bulk.marqueeRect.width,
-                  height: bulk.marqueeRect.height,
-                }}
-              />
-            ) : null}
+            <SidebarMarqueeBox rect={bulk?.marqueeRect ?? null} className="absolute z-30" />
           </div>
           {/* Phone: search and Multiview sit at the bottom of the chat list, within thumb reach. */}
           {mini ? null : (

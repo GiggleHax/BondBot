@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   AgentImportCreateInput,
-  BOT_AVATAR_FAMILIES,
   BOT_AVATAR_SET_LIST,
   BOT_AVATAR_VALUE_MAX_LENGTH,
   BotAvatarValueSchema,
@@ -66,19 +65,10 @@ describe("bot avatar values", () => {
 });
 
 describe("per-bot avatar sets", () => {
-  it("offers the 28 character sets across their families", () => {
+  it("offers the crew by name and accepts every character set", () => {
     expect(
       BOT_AVATAR_SET_LIST.filter((set) => set.family === "crew").map((set) => set.name),
     ).toEqual(["Cipher", "Flamingo", "Tweed", "Sunny", "Ghost M", "Fedora"]);
-    expect(BOT_AVATAR_FAMILIES).toEqual([
-      "classic",
-      "spirits",
-      "critters",
-      "companions",
-      "charms",
-      "crew",
-      "playful",
-    ]);
     for (const avatarSet of CHARACTER_BOT_AVATAR_SETS) {
       expect(resolveBotAvatarSet(avatarSet)).toBe(avatarSet);
       expect(UpdateBotInput.parse({ botId: "bot-1", avatarSet }).avatarSet).toBe(avatarSet);

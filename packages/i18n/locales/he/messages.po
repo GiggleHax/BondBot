@@ -145,7 +145,7 @@ msgid "{0, plural, one {# image} other {# images}}"
 msgstr "{0, plural, one {# תמונה} two {# תמונות} other {# תמונות}}"
 
 #. placeholder {0}: docs.length
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 msgid "{0, plural, one {# memory} other {# memories}}"
 msgstr "{0, plural, one {זיכרון אחד} two {# זיכרונות} other {# זיכרונות}}"
 
@@ -2534,7 +2534,7 @@ msgstr "אפליקציות"
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
@@ -4582,7 +4582,7 @@ msgstr "מחשבים, מודל ברירת מחדל ואפליקציות"
 msgid "Computers, the default model and apps go back to the server's own."
 msgstr "המחשבים, מודל ברירת המחדל והאפליקציות חוזרים לאלה של השרת."
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Confirm delete"
 msgstr "אישור מחיקה"
@@ -5735,7 +5735,7 @@ msgstr "לא ניתן לצאת מהמרחב"
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/lib/auth/user-devices.ts
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Could not load"
 msgstr "לא ניתן לטעון"
@@ -6210,7 +6210,7 @@ msgstr "לא ניתן לדחות את הבוט הזה"
 #: apps/mobile/lib/account/user-devices.ts
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/lib/auth/user-devices.ts
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not remove"
 msgstr "לא ניתן להסיר"
@@ -6359,7 +6359,7 @@ msgstr "לא ניתן להריץ את הרוטינה"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
@@ -7551,7 +7551,7 @@ msgstr "היקף ברירת מחדל"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -8087,7 +8087,7 @@ msgstr "DJ"
 msgid "Docs"
 msgstr "תיעוד"
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Document changed. Reopen to edit the latest version."
 msgstr "המסמך השתנה. יש לפתוח אותו מחדש כדי לערוך את הגרסה העדכנית."
@@ -8152,7 +8152,7 @@ msgid "Downgrade at renewal"
 msgstr "שנמוך בחידוש"
 
 #: apps/mobile/app/artifact.tsx
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Download"
@@ -8679,11 +8679,11 @@ msgstr "כל {n} {unit}"
 msgid "Every {n} hours at :{minute}"
 msgstr "כל {n} שעות בדקה {minute}"
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 msgid "Every bot in a space reads its memory and keeps it up to date."
 msgstr "כל בוט במרחב קורא את הזיכרון שלו ושומר אותו מעודכן."
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 msgid "Every bot reads this memory and keeps it up to date."
 msgstr "כל בוט קורא את הזיכרון הזה ושומר אותו מעודכן."
 
@@ -10859,7 +10859,7 @@ msgstr "תיקיות דואר"
 msgid "Mailbox"
 msgstr "תיבת דואר"
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Main memory"
 msgstr "זיכרון ראשי"
@@ -11168,7 +11168,7 @@ msgstr "חברים יכולים ליצור בוטים"
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Memory"
@@ -12548,7 +12548,7 @@ msgid "Nothing is waiting on you here."
 msgstr "אין כאן שום דבר שממתין לך."
 
 #: apps/mobile/app/(settings)/memory.tsx
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
 msgstr "עדיין אין זיכרונות"
@@ -15454,7 +15454,7 @@ msgstr "שבת"
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -16389,7 +16389,7 @@ msgstr "בוטים משותפים"
 msgid "Shared logins"
 msgstr "פרטי התחברות משותפים"
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 msgid "Shared memory"
 msgstr "זיכרון משותף"
 

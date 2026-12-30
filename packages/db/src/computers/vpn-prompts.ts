@@ -118,7 +118,7 @@ export async function resolveVpnSwitchPromptAtomic(
 
 /** Closes any open prompts for a computer (e.g. primary recovered or user changed VPN manually). */
 export async function resolvePendingPromptsForComputer(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, "vpnSwitchPrompt">,
   computerId: string,
   status: Exclude<VpnSwitchPromptStatus, "pending">,
   options?: { resolvedByUserId?: string | null; resolvedProfile?: string | null },

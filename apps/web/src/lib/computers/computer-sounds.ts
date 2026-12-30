@@ -1,4 +1,5 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { audioContextClass } from "../sounds/audio-context-class";
 import { chatSounds } from "../sounds/lazy-chat-sounds";
 
 type ComputerSoundKind = "wake" | "ready" | "error";
@@ -15,10 +16,7 @@ interface ToneStep {
 let sharedCtx: AudioContext | null = null;
 
 function getAudioContext(): AudioContext | null {
-  if (typeof window === "undefined") return null;
-  const Ctor =
-    window.AudioContext ??
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  const Ctor = audioContextClass();
   if (!Ctor) return null;
   try {
     if (!sharedCtx || sharedCtx.state === "closed") {

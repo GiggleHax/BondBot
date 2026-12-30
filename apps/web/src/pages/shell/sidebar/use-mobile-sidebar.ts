@@ -1,6 +1,7 @@
 import type { SetStateAction, TouchEvent } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useEventListener } from "../../../lib/use-event-listener";
+import "../../../lib/platform/android-app";
 import { isComposingKey } from "../shell-shortcuts";
 
 const MOBILE_SIDEBAR_SWIPE_EDGE_PX = 32;
@@ -48,8 +49,7 @@ export function useMobileSidebar(closeOverlay?: () => void) {
   const closeOverlayRef = useRef(closeOverlay);
   closeOverlayRef.current = closeOverlay;
   useEffect(() => {
-    const w = window as unknown as { bondbotBack?: () => boolean };
-    w.bondbotBack = () => {
+    window.bondbotBack = () => {
       if (isDesktop()) return false;
       const depth = (window.history.state as { rkDepth?: unknown } | null)?.rkDepth;
       if (typeof depth === "number" && depth > 0) {
@@ -79,7 +79,7 @@ export function useMobileSidebar(closeOverlay?: () => void) {
       return false;
     };
     return () => {
-      delete w.bondbotBack;
+      delete window.bondbotBack;
     };
   }, [mobileSidebarOpen]);
 

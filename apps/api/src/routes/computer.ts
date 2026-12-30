@@ -93,9 +93,9 @@ import {
 import { restartComputer } from "../computers/computer-force-restart.js";
 import { scrollPoint } from "../computers/computer-input.js";
 import { computerLogPage } from "../computers/computer-log.js";
+import { computerStorageRoutes } from "./bondbot/computer-storage-routes.js";
+import { computerVpnRoutes } from "./bondbot/computer-vpn-routes.js";
 import { hydrateComputerBrowserSync } from "./browser-sync.js";
-import { computerStorageRoutes } from "./computer-storage-routes.js";
-import { computerVpnRoutes } from "./computer-vpn-routes.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
 

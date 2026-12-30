@@ -4,7 +4,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
-import { MAX_STARRED_MODELS } from "../routes/model-usage.js";
+import { MAX_STARRED_MODELS } from "../routes/bondbot/model-usage.js";
 
 type Row = { userId: string; provider: string; modelId: string };
 

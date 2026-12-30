@@ -49,11 +49,6 @@ import {
 } from "../../../components/messages/work-timeline/work-steps";
 import { PendingOutbox } from "../../../components/PendingOutbox";
 import { PendingVoiceNotes } from "../../../components/PendingVoiceNotes";
-import {
-  isDetachedRange,
-  lastSelectedText,
-  quoteDraftForSelection,
-} from "../../../lib/chat/quote-selection";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../../lib/chat/transcript-layout";
 import {
   firstReplyRow,
@@ -66,10 +61,8 @@ import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { projectPageCards } from "../../../lib/pages/page-cards";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { reasoningPreference } from "../../../lib/reasoning-preference";
-import { useEventListener } from "../../../lib/use-event-listener";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { PointPanelContext } from "../point-ask/point-panel-context";
-import { isEditableTarget } from "../shell-shortcuts";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
 import { helperRowKey } from "./helper-details";
 import type { GalleryImage } from "./image-gallery";
@@ -77,16 +70,18 @@ import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { JumpToLatest, useUnseenReplies } from "./jump/JumpToLatest";
 import { isHandoff, messageFrame, stabilizeReactionMaps, useTranscriptRows } from "./message-frame";
 import { MessageReactionChips } from "./message-reaction-chips";
+import { OwnSenderLabel } from "./message-text/own-sender-label";
 import { MessageView } from "./message-view";
-import { OwnSenderLabel } from "./own-sender-label";
 import { QuoteSelectionButton } from "./quote-selection-button";
-import { useLiveArrivals } from "./use-live-arrivals";
+import { useLiveArrivals } from "./rows/use-live-arrivals";
+import { useRowKeys } from "./rows/use-row-keys";
+import { MessageSelectBar } from "./selection/message-select-bar";
+import { useQuoteSelection } from "./selection/use-quote-selection";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 import { useReplySwipe } from "./use-reply-swipe";
-import { useRowKeys } from "./use-row-keys";
 
 /** Bubbles stop at a readable line length, which widens only with the chat column. */
-export function bubbleFrameWidth(role: ThreadMessage["role"]) {
+function bubbleFrameWidth(role: ThreadMessage["role"]) {
   return role === "user"
     ? "max-w-[min(84%,calc(100%_-_8rem),max(39rem,65%))] [@media(hover:none)]:max-w-[min(84%,max(39rem,65%))]"
     : "max-w-[min(88%,calc(100%_-_8rem),max(39rem,65%))] [@media(hover:none)]:max-w-[min(88%,max(39rem,65%))]";
@@ -498,99 +493,6 @@ export const Transcript = memo(function Transcript({
   const retrying = activity?.modelRetry;
   const activityLine = modelRetryLabel(activity) ?? (activity?.text.trim() || undefined);
   const workingLabel = activityLine ?? workingFallback(messages, workingRoutine);
-  const [quoteDraft, setQuoteDraft] = useState<{
-    message: ThreadMessage;
-    text: string;
-    range: Range;
-    /** The range's text when armed: a rewrite that removes one endpoint moves it without collapsing. */
-    rangeText: string;
-  } | null>(null);
-  const selectingWithMouse = useRef(false);
-  const applyQuote = useCallback(() => {
-    const selection = window.getSelection();
-    if (
-      !quoteDraft ||
-      !selection ||
-      selection.isCollapsed ||
-      selection.rangeCount !== 1 ||
-      isDetachedRange(quoteDraft.range) ||
-      quoteDraft.range.toString() !== quoteDraft.rangeText
-    ) {
-      return false;
-    }
-    const range = selection.getRangeAt(0);
-    if (
-      range.compareBoundaryPoints(Range.START_TO_START, quoteDraft.range) !== 0 ||
-      range.compareBoundaryPoints(Range.END_TO_END, quoteDraft.range) !== 0
-    ) {
-      return false;
-    }
-    // Clear the selection first: onQuote focuses the composer, and clearing afterwards drops its caret.
-    selection.removeAllRanges();
-    onQuote(quoteDraft.message, quoteDraft.text);
-    setQuoteDraft(null);
-    return true;
-  }, [onQuote, quoteDraft]);
-  useLayoutEffect(() => {
-    onQuoteShortcutChange?.(
-      quoteDraft ? () => !isEditableTarget(document.activeElement) && applyQuote() : null,
-    );
-    return () => onQuoteShortcutChange?.(null);
-  }, [onQuoteShortcutChange, applyQuote, quoteDraft]);
-
-  // A streaming edit can replace the selected nodes without firing selectionchange: replacing
-  // both endpoints collapses the range, replacing one moves it; the pill must not keep its
-  // stale placement either way.
-  useLayoutEffect(() => {
-    setQuoteDraft((prev) =>
-      prev && (isDetachedRange(prev.range) || prev.range.toString() !== prev.rangeText)
-        ? null
-        : prev,
-    );
-  }, [messages]);
-
-  const evaluateSelection = useCallback(() => {
-    const selection = window.getSelection();
-    if (!selection || selection.isCollapsed || selection.rangeCount !== 1) {
-      setQuoteDraft(null);
-      return;
-    }
-    const range = selection.getRangeAt(0);
-    const contentOf = (node: Node) =>
-      (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(
-        "[data-quote-message-id]",
-      ) ?? null;
-    const startContent = contentOf(range.startContainer);
-    const endContent = contentOf(lastSelectedText(range));
-    // selection.toString() serializes the whole range (a Ctrl+A transcript is
-    // unbounded), so it only runs once both endpoints sit in one message.
-    const draft = quoteDraftForSelection(
-      {
-        startContent,
-        endContent,
-        text: startContent && startContent === endContent ? selection.toString() : "",
-      },
-      messageById,
-    );
-    setQuoteDraft((prev) => {
-      if (!draft) return null;
-      // Repeat firings for an unchanged selection reuse the draft so the
-      // transcript isn't re-rendered by every unrelated selection event. A
-      // moved selection (e.g. keyboard-selecting a second occurrence of the
-      // same text) must carry its new Range — the pill anchors to it.
-      if (
-        prev &&
-        prev.message === draft.message &&
-        prev.text === draft.text &&
-        prev.range.compareBoundaryPoints(Range.START_TO_START, range) === 0 &&
-        prev.range.compareBoundaryPoints(Range.END_TO_END, range) === 0
-      ) {
-        return prev;
-      }
-      return { ...draft, range, rangeText: range.toString() };
-    });
-  }, [messageById]);
-
   // A click, selection or small nudge that ends near the end leaves the reader at the
   // latest message, so new messages keep following; scrolling away beyond it does not.
   const followIfNearEnd = useCallback(() => {
@@ -606,41 +508,12 @@ export const Transcript = memo(function Transcript({
     }
   }, [scrollRef, onLoadNewer]);
 
-  // Keyboard and assistive-tech selections never reach a mouseup, so the pill
-  // lifecycle listens on selectionchange; the mouse flag keeps it hidden while
-  // a drag is still in flight.
-  useEventListener(
-    document,
-    "mousedown",
-    (event) => {
-      selectingWithMouse.current = true;
-      if ((event.target as Element | null)?.closest?.("[data-quote-selection]")) return;
-      setQuoteDraft(null);
-    },
-    true,
-  );
-  useEventListener(
-    document,
-    "mouseup",
-    () => {
-      selectingWithMouse.current = false;
-      // Clicks and selection drags end here even when released over the composer.
-      followIfNearEnd();
-      evaluateSelection();
-    },
-    true,
-  );
-  useEventListener(document, "selectionchange", () => {
-    if (!selectingWithMouse.current) evaluateSelection();
-  });
-  // On window, so a handler on document (the phone drawer closing) consumes the key first.
-  useEventListener(window, "keydown", (event) => {
-    if (event.key === "Escape" && !event.defaultPrevented) setQuoteDraft(null);
-  });
-  // A drag that ends outside the window never fires document mouseup; reset
-  // the flag on blur so keyboard selections keep working afterwards.
-  useEventListener(window, "blur", () => {
-    selectingWithMouse.current = false;
+  const { quoteDraft, applyQuote } = useQuoteSelection({
+    messages,
+    messageById,
+    onQuote,
+    onQuoteShortcutChange,
+    onPointerRelease: followIfNearEnd,
   });
   const snapToEnd = useCallback(() => {
     const element = scrollRef.current;
@@ -1248,29 +1121,12 @@ export const Transcript = memo(function Transcript({
         />
       ) : null}
       {selectMode && onExitSelectMode && onDeleteSelectedMessages ? (
-        <div
-          data-testid="message-select-bar"
-          className="absolute bottom-12 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full border border-border bg-popover/95 px-4 py-2 text-body-sm shadow-lg backdrop-blur"
-        >
-          <span className="font-medium text-foreground">
-            {selectedMessageIds?.size ?? 0} selected
-          </span>
-          <span className="hidden text-muted-foreground sm:inline">Shift+click for range</span>
-          <Button size="sm" variant="ghost" disabled={deletingMessages} onClick={onExitSelectMode}>
-            <X size={14} aria-hidden="true" />
-            Cancel
-          </Button>
-          <Button
-            size="sm"
-            variant="destructive"
-            data-testid="message-select-delete"
-            disabled={deletingMessages || (selectedMessageIds?.size ?? 0) === 0}
-            onClick={onDeleteSelectedMessages}
-          >
-            <Trash2 size={14} aria-hidden="true" />
-            {deletingMessages ? "Deleting…" : `Delete ${selectedMessageIds?.size ?? 0}`}
-          </Button>
-        </div>
+        <MessageSelectBar
+          count={selectedMessageIds?.size ?? 0}
+          deleting={deletingMessages}
+          onCancel={onExitSelectMode}
+          onDelete={onDeleteSelectedMessages}
+        />
       ) : null}
       <JumpToLatest ref={jumpButtonRef} hidden={atEnd} unseen={unseen} onClick={jumpToLatest} />
     </div>

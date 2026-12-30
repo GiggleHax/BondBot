@@ -21,7 +21,7 @@ import { Notice } from "../../components/Notice";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorCode, errorText } from "../../lib/query/user-error";
-import { SharedNotesSettings, SpaceSharedNotesPage } from "./SharedNotesSettings";
+import { SharedNotesSettings, SpaceSharedNotesPage } from "./notes/SharedNotesSettings";
 
 type MemoryScope = "isolated" | "shared";
 

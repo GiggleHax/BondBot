@@ -32,9 +32,6 @@ const CreateBotDialog = lazyComponent(() =>
 const CommandPalette = lazyComponent(() =>
   import("./command-palette").then((module) => module.CommandPalette),
 );
-const KeyboardShortcutsDialog = lazyComponent(() =>
-  import("./keyboard-shortcuts-dialog").then((module) => module.KeyboardShortcutsDialog),
-);
 
 const loadDialogs = () => import("./create-delete-dialogs");
 const ClearConversationDialog = lazyOverlay(() =>
@@ -51,16 +48,6 @@ const RenameChatDialog = lazyOverlay(() => loadDialogs().then((m) => m.RenameCha
 
 export type { ShellDialogsState } from "./use-shell-dialogs";
 export { useShellDialogs } from "./use-shell-dialogs";
-
-export function KeyboardShortcuts(props: ComponentProps<typeof KeyboardShortcutsDialog>) {
-  return props.open ? (
-    <ErrorBoundary fallback={null}>
-      <Suspense fallback={null}>
-        <KeyboardShortcutsDialog {...props} />
-      </Suspense>
-    </ErrorBoundary>
-  ) : null;
-}
 
 /** The shell's confirmation dialogs and command palette. */
 export function ShellDialogs({

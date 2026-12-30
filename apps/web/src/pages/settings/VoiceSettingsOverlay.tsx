@@ -57,7 +57,7 @@ import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
 import { isComposingKey } from "../shell/shell-shortcuts";
-import { MicrophoneSetting } from "./MicrophoneSetting";
+import { MicrophoneSetting } from "./bondbot/MicrophoneSetting";
 import { VoiceIdLookupRow } from "./VoiceIdLookupRow";
 import { VoiceSpeechModelRow } from "./VoiceSpeechModelRow";
 import { VoiceCallModelRow } from "./voice-call-model-row";

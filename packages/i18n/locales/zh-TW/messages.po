@@ -146,7 +146,7 @@ msgid "{0, plural, one {# image} other {# images}}"
 msgstr "{0, plural, other {# 張圖片}}"
 
 #. placeholder {0}: docs.length
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 msgid "{0, plural, one {# memory} other {# memories}}"
 msgstr "{0, plural, other {# 則記憶}}"
 
@@ -2535,7 +2535,7 @@ msgstr "應用程式"
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
@@ -4583,7 +4583,7 @@ msgstr "電腦、預設模型和 App"
 msgid "Computers, the default model and apps go back to the server's own."
 msgstr "電腦、預設模型和 App 會恢復為伺服器自己的設定。"
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Confirm delete"
 msgstr "確認刪除"
@@ -5736,7 +5736,7 @@ msgstr "無法退出空間"
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/lib/auth/user-devices.ts
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Could not load"
 msgstr "無法載入"
@@ -6211,7 +6211,7 @@ msgstr "無法拒絕此機器人"
 #: apps/mobile/lib/account/user-devices.ts
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/lib/auth/user-devices.ts
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not remove"
 msgstr "無法移除"
@@ -6360,7 +6360,7 @@ msgstr "無法執行例行任務"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
@@ -7552,7 +7552,7 @@ msgstr "預設範圍"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -8088,7 +8088,7 @@ msgstr "DJ"
 msgid "Docs"
 msgstr "說明文件"
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Document changed. Reopen to edit the latest version."
 msgstr "文件已變更，請重新開啟以編輯最新版本。"
@@ -8153,7 +8153,7 @@ msgid "Downgrade at renewal"
 msgstr "下次續訂時降級"
 
 #: apps/mobile/app/artifact.tsx
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Download"
@@ -8680,11 +8680,11 @@ msgstr "每 {n} {unit}"
 msgid "Every {n} hours at :{minute}"
 msgstr "每 {n} 小時 {minute} 分"
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 msgid "Every bot in a space reads its memory and keeps it up to date."
 msgstr "空間中的每個機器人都會讀取其記憶並保持更新。"
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 msgid "Every bot reads this memory and keeps it up to date."
 msgstr "每個機器人都會讀取此記憶並保持更新。"
 
@@ -10860,7 +10860,7 @@ msgstr "郵件資料夾"
 msgid "Mailbox"
 msgstr "信箱"
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Main memory"
 msgstr "主要記憶"
@@ -11169,7 +11169,7 @@ msgstr "成員可建立機器人"
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Memory"
@@ -12549,7 +12549,7 @@ msgid "Nothing is waiting on you here."
 msgstr "這裡沒有等待你處理的請求。"
 
 #: apps/mobile/app/(settings)/memory.tsx
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
 msgstr "尚無記憶"
@@ -15455,7 +15455,7 @@ msgstr "週六"
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -16390,7 +16390,7 @@ msgstr "共享的機器人"
 msgid "Shared logins"
 msgstr "共用登入資訊"
 
-#: apps/web/src/pages/settings/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
 msgid "Shared memory"
 msgstr "共用記憶"
 

@@ -3,6 +3,7 @@
 // restricts it to listed ids (or "*" for all, "off"/"none"/empty to disable).
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import type { MessageBlock } from "@rakazo/contracts";
 
 const MAX_CHARS = 200_000;
 const MAX_AGE_MS = 60 * 60 * 1000;
@@ -100,8 +101,8 @@ export function clearReasoningBuffer(runId: string): void {
 }
 
 /** The final blocks plus a leading reasoning block when the turn produced any and the bot is listed. */
-export function appendReasoningBlock<T>(
-  blocks: T[],
+export function appendReasoningBlock(
+  blocks: MessageBlock[],
   runId: string,
   botId: string,
   redact: (text: string) => string,
@@ -112,7 +113,7 @@ export function appendReasoningBlock<T>(
     keepWithoutReply?: boolean;
     onlyStreamed?: boolean;
   } = {},
-): T[] {
+): MessageBlock[] {
   const entry = buffers.get(runId);
   buffers.delete(runId);
   if (blocks.length === 0 && !keepWithoutReply) return blocks;
@@ -123,15 +124,14 @@ export function appendReasoningBlock<T>(
       : "";
   // Always strip inline <think>...</think> blocks from text replies so raw tags never leak to chat.
   const inline: string[] = [];
-  const shown: T[] = [];
+  const shown: MessageBlock[] = [];
   let strippedAny = false;
   for (const block of blocks) {
-    const candidate = block as unknown as { kind?: string; text?: unknown };
-    if (candidate.kind !== "text" || typeof candidate.text !== "string") {
+    if (block.kind !== "text") {
       shown.push(block);
       continue;
     }
-    const stripped = candidate.text.replace(
+    const stripped = block.text.replace(
       /<think(?:ing)?>([\s\S]*?)<\/think(?:ing)?>/gi,
       (_match, inner: string) => {
         strippedAny = true;
@@ -139,15 +139,15 @@ export function appendReasoningBlock<T>(
         return "";
       },
     );
-    if (stripped === candidate.text) {
+    if (stripped === block.text) {
       shown.push(block);
     } else {
       const cleaned = stripped.trim();
-      if (cleaned) shown.push({ ...candidate, text: cleaned } as unknown as T);
+      if (cleaned) shown.push({ ...block, text: cleaned });
     }
   }
   const combined = captureEnabled ? [captured, ...inline].filter(Boolean).join("\n\n") : "";
   if (!combined) return strippedAny ? shown : blocks;
   // The reasoning comes first, as it streamed live above the reply.
-  return [{ kind: "reasoning", reasoning: redact(combined) } as unknown as T, ...shown];
+  return [{ kind: "reasoning", reasoning: redact(combined) }, ...shown];
 }

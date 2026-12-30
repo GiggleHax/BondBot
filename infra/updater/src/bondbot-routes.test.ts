@@ -5,6 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { BondbotUpdateJob } from "@rakazo/contracts";
 import { BONDBOT_GIT_URL } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveBondbotAutoUpdateIntervalMs } from "./bondbot-routes.js";
 import type { UpdaterCommandRunner } from "./index.js";
@@ -566,19 +567,14 @@ describe("updater BondBot routes", () => {
 
   it("acquires the run lock atomically and drains active BondBot apply in waitForActiveRun", async () => {
     const deployDir = makeDeployDir();
-    let releaseApply: (() => void) | undefined;
-    let enteredRun!: () => void;
-    const runEntered = new Promise<void>((resolve) => {
-      enteredRun = resolve;
-    });
+    const applyReleased = deferred();
+    const runEntered = deferred();
     let blocked = false;
     const run: UpdaterCommandRunner = async () => {
       if (!blocked) {
         blocked = true;
-        enteredRun();
-        await new Promise<void>((resolve) => {
-          releaseApply = resolve;
-        });
+        runEntered.resolve();
+        await applyReleased.promise;
       }
       return { ok: false, exitCode: 1, stdout: "", output: "aborted" };
     };
@@ -614,7 +610,7 @@ describe("updater BondBot routes", () => {
     });
     expect(conflictRes.status).toBe(400);
 
-    await runEntered;
+    await runEntered.promise;
     let drained = false;
     const waitPromise = app.waitForActiveRun().then(() => {
       drained = true;
@@ -622,7 +618,7 @@ describe("updater BondBot routes", () => {
     await Promise.resolve();
     expect(drained).toBe(false);
 
-    releaseApply?.();
+    applyReleased.resolve();
     await waitPromise;
     expect(drained).toBe(true);
   });

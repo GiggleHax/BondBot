@@ -39,7 +39,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
 });
 // Both read live data through popovers of their own; their tests cover them.
 vi.mock("../../../components/ConnectionBars", () => ({ ConnectionBars: () => null }));
-vi.mock("./session-usage-control", () => ({
+vi.mock("./area/session-usage-control", () => ({
   ContextRing: () => null,
   MobileSessionUsageRow: () => <div data-testid="mobile-usage-row" />,
   SessionUsagePopover: (props: Record<string, unknown>) => {

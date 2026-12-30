@@ -184,12 +184,13 @@ export class PartialParallelToolBatchCoordinator {
           .then(
             (result) => {
               if (!(result as { terminate?: unknown } | undefined)?.terminate) {
+                const { content, details } = result;
                 this.finishedCalls.set(sibling.id, {
                   role: "toolResult",
                   toolCallId: sibling.id,
                   toolName: sibling.name,
-                  content: result.content,
-                  details: result.details as JsonValue | undefined,
+                  content,
+                  details: details as JsonValue | undefined,
                   isError: false,
                   timestamp: Date.now(),
                 });

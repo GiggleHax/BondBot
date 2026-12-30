@@ -5,7 +5,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useRowKeys } from "../use-row-keys";
+import { useRowKeys } from "../rows/use-row-keys";
 import { useUnseenReplies } from "./JumpToLatest";
 
 const message = (id: string, seq: number | undefined, role: ThreadMessage["role"] = "bot") =>

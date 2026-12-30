@@ -1,5 +1,6 @@
 import { isAbortError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { androidApp } from "../platform/android-app";
 import { recheckSessionOnUnauthorized, selectedSpaceId, withSpaceHeaders } from "../query/rpc";
 
 // A stalled upload fails rather than holding its send open; the deadline grows with the file, so
@@ -76,16 +77,9 @@ export async function fetchArtifactBytes(
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-/** The Android app's file saver; a browser has none. */
-type NativeSaver = {
-  begin(name: string, mime: string): string;
-  chunk(id: string, base64: string): boolean;
-  end(id: string): boolean;
-};
-
 /** In the Android app a blob link cannot be saved, so the file is handed over in pieces. */
 function saveWithAndroidApp(name: string, mimeType: string, bytes: Uint8Array): boolean {
-  const native = (window as unknown as { BondBotNative?: NativeSaver }).BondBotNative;
+  const native = androidApp();
   if (!native) return false;
   const id = native.begin(name, mimeType);
   if (!id) return false;

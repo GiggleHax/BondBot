@@ -100,7 +100,7 @@ export function setCallMinimizedLazy(minimized: boolean): void {
   engine?.setCallMinimized(minimized);
 }
 
-export async function endCallBeforeSignOutLazy(): Promise<void> {
+async function endCallBeforeSignOutLazy(): Promise<void> {
   if (engine) {
     await engine.endCallBeforeSignOut();
     return;
