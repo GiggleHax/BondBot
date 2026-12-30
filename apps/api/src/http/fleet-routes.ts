@@ -39,6 +39,7 @@ import {
   runAsSystem,
   runAsTenant,
   storedMessageBlocks,
+  vpnPromptsVisibleTo,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Hono } from "hono";
@@ -234,7 +235,11 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
       ),
       runAsSystem("fleet.overview.vpn_prompts", () =>
         deps.prisma.vpnSwitchPrompt.findMany({
-          where: { spaceId: { in: spaceIds }, status: "pending" },
+          where: {
+            spaceId: { in: spaceIds },
+            status: "pending",
+            ...vpnPromptsVisibleTo(actor.userId),
+          },
           select: { id: true, computerId: true, botId: true },
         }),
       ),
@@ -410,13 +415,18 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
       ),
       runAsSystem("fleet.inbox.vpn_prompts", () =>
         deps.prisma.vpnSwitchPrompt.findMany({
-          where: { spaceId: { in: spaceIds }, status: "pending" },
+          where: {
+            spaceId: { in: spaceIds },
+            status: "pending",
+            ...vpnPromptsVisibleTo(actor.userId),
+          },
           orderBy: { createdAt: "desc" },
           include: {
             computer: {
               select: {
                 id: true,
                 bots: { where: { archivedAt: null }, take: 1, select: { id: true, name: true } },
+                memberBot: { select: { id: true, name: true } },
               },
             },
           },
@@ -564,7 +574,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
     }
 
     for (const prompt of vpnPrompts) {
-      const bot = prompt.computer.bots[0] ?? null;
+      const bot = prompt.computer.bots[0] ?? prompt.computer.memberBot;
       items.push({
         id: `vpn_switch:${prompt.id}`,
         kind: "vpn_switch",
@@ -687,7 +697,11 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
           if (!item.promptId) throw new Error("promptId is required");
           await runAsSystem("fleet.inbox.resolve_vpn_switch", async () => {
             const prompt = await deps.prisma.vpnSwitchPrompt.findFirst({
-              where: { id: item.promptId!, spaceId: spaceActor.spaceId },
+              where: {
+                id: item.promptId!,
+                spaceId: spaceActor.spaceId,
+                ...vpnPromptsVisibleTo(spaceActor.userId),
+              },
               include: {
                 computer: {
                   select: {

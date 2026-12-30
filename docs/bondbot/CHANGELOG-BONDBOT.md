@@ -3,6 +3,12 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.46.1 / 1.48.1 (2026-12-30)  Private Bot VPN & Fixes
+
+- **VPN on private bots**: a VPN and Kill Switch set on a private bot now cover each member's own computer. Before, they only covered the bot's shared computer, so members' traffic went out directly. With the Kill Switch on, a member's computer does not start without its VPN.
+- **Private bot panel**: the computer shows again for private bots, and the sleep mark, memory and CPU readings are those of your own computer.
+- **Smaller fixes**: handing back control no longer leaves the panel on "The screen link expired", and a routine saved just before you leave its editor shows up in the panel.
+
 ## v0.46.0 / 1.48.0 (2026-12-30)  Runaway Redraw Fix & Upstream Rakazo v0.49.0 Sync
 
 - **Endless background work stopped**: every open BondBot window was redrawing itself without pause as soon as the server reported its version, which kept one CPU core busy and made typing, scrolling and streaming sluggish. The update check now settles after one pass.

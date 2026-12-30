@@ -57,6 +57,22 @@ describe("Docker sandbox", () => {
     ).rejects.toThrow("control screen failed to start");
   });
 
+  it("tells the supervisor a computer's VPN, and rejects when it refuses", async () => {
+    const homes = new Map<string, unknown>();
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const home = /^http:\/\/supervisor\.test\/vpn\/homes\/([^/]+)$/.exec(url)?.[1];
+      if (!home || init.method !== "PUT") return new Response(null, { status: 404 });
+      if (home === "refused") return Response.json({ error: "Unknown VPN" }, { status: 400 });
+      homes.set(home, JSON.parse(String(init.body)));
+      return Response.json({ state: "stopped" });
+    });
+    const provider = new DockerSandboxProvider("http://supervisor.test", "test-token");
+    const policy = { profile: "wg-jp", locked: true };
+    await provider.setVpn("member-1", policy, context);
+    expect(homes.get("member-1")).toEqual(policy);
+    await expect(provider.setVpn("refused", policy, context)).rejects.toThrow("Unknown VPN");
+  });
+
   it("preserves the team screen limit without provider details", async () => {
     vi.stubGlobal(
       "fetch",

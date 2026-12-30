@@ -750,6 +750,7 @@ describe("tickRoutineWatch", () => {
     vi.mocked(deps.prisma.$transaction).mockImplementation(async (fn) =>
       (fn as (client: unknown) => unknown)({
         $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
+        bot: { findUniqueOrThrow: vi.fn(async () => ({ computer: null })) },
         computer: {
           findUnique: vi.fn(async () => null),
           findUniqueOrThrow: vi.fn(async () => ({

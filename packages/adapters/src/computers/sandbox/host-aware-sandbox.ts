@@ -167,6 +167,7 @@ async function createBaseRunSandbox(
 export class HostAwareSandbox implements SandboxProvider {
   readonly pageBrowser?: SandboxProvider["pageBrowser"];
   readonly rotateVpn?: SandboxProvider["rotateVpn"];
+  readonly setVpn?: SandboxProvider["setVpn"];
   readonly configureBrowserEgress: NonNullable<SandboxProvider["configureBrowserEgress"]> = async (
     computer,
     route,
@@ -194,6 +195,9 @@ export class HostAwareSandbox implements SandboxProvider {
     if (isolated.rotateVpn) {
       this.rotateVpn = (homeKey, request, context) =>
         isolated.rotateVpn!(homeKey, request, context);
+    }
+    if (isolated.setVpn) {
+      this.setVpn = (homeKey, policy, context) => isolated.setVpn!(homeKey, policy, context);
     }
   }
 

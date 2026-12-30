@@ -393,6 +393,12 @@ export async function expireComputerExecutionLeases(
   });
 }
 
+/** A new computer's VPN and Kill Switch, copied from its private bot's computer. */
+type ComputerVpnSettings = Pick<
+  Prisma.ComputerUncheckedCreateInput,
+  "vpnProfile" | "vpnLocked" | "vpnFallbackProfiles" | "vpnAutoFallback"
+>;
+
 async function upsertComputerRecord(
   prisma: ComputerDb,
   input: {
@@ -402,6 +408,7 @@ async function upsertComputerRecord(
     botId?: string;
     kind: string;
     diskLimitBytes?: bigint;
+    vpn?: ComputerVpnSettings;
   },
   scopeKey: string,
 ) {
@@ -416,6 +423,7 @@ async function upsertComputerRecord(
       kind: input.kind,
       ...(input.mode === "member" && { memberBotId: input.botId }),
       ...(input.diskLimitBytes !== undefined && { diskLimitBytes: input.diskLimitBytes }),
+      ...input.vpn,
     },
     update: {},
   });
@@ -454,6 +462,7 @@ async function ensureComputerRecordWithQuota(
     botId?: string;
     kind: string;
     diskLimitBytes?: bigint;
+    vpn?: ComputerVpnSettings;
   },
   limit: number,
   scopeKey: string,
@@ -502,6 +511,7 @@ export async function ensureComputerRecord(
     botId?: string;
     kind: string;
     diskLimitBytes?: bigint;
+    vpn?: ComputerVpnSettings;
   },
 ) {
   const limit = resolveMaxComputersPerUser();

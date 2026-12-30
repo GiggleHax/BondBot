@@ -141,6 +141,12 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
     request: PageBrowserCommand,
     context: AdapterContext,
   ): Promise<PageBrowserResult>;
+  /** Sets a computer's VPN and Kill Switch on the host, before or while its machine runs. */
+  setVpn?(
+    homeKey: string,
+    policy: { profile: string | null; locked: boolean },
+    context: AdapterContext,
+  ): Promise<void>;
   /** Optional VPN exit rotation on Docker-hosted computers with the host VPN manager. */
   rotateVpn?(
     homeKey: string,
