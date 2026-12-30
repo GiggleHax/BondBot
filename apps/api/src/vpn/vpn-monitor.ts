@@ -1,5 +1,5 @@
 import { abortableDelay, fallbackProfilesAfterSwitch, nextHealthyFallback } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   LeaseHeldError,
   LeaseLostError,
@@ -171,7 +171,7 @@ export async function evaluateVpnStatusSnapshot(
           configuredFallbacks,
         );
         await runAsSystem("vpn.monitor.auto_switch", async () => {
-          const applyDb = async (tx: PrismaClient) => {
+          const applyDb = async (tx: Prisma.TransactionClient) => {
             await tx.computer.update({
               where: { id: computer.id },
               data: {
@@ -197,7 +197,7 @@ export async function evaluateVpnStatusSnapshot(
             });
           };
           if (typeof deps.prisma.$transaction === "function") {
-            await deps.prisma.$transaction((tx) => applyDb(tx as unknown as PrismaClient));
+            await deps.prisma.$transaction((tx) => applyDb(tx));
           } else {
             await applyDb(deps.prisma);
           }

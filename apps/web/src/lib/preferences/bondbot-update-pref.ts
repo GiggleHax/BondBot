@@ -2,12 +2,12 @@ import type { BondbotUpstreamUpdate } from "@rakazo/contracts";
 import { compareBondbotSemver, RAKAZO_SIGNIFICANT_AHEAD_COMMITS } from "@rakazo/core";
 import { createStoredPreference, readableLocalStorage } from "./stored-preference";
 
-export const BONDBOT_SKIPPED_VERSION_KEY = "rakazo.bondbotSkippedVersion";
+const BONDBOT_SKIPPED_VERSION_KEY = "rakazo.bondbotSkippedVersion";
 const BONDBOT_LAST_SEEN_VERSION_KEY = "rakazo.bondbotLastSeenVersion";
 const BONDBOT_PENDING_UPDATE_FROM_KEY = "rakazo.bondbotPendingUpdateFrom";
 const DESKTOP_LAST_SEEN_VERSION_KEY = "rakazo.desktopLastSeenVersion";
 const DESKTOP_PENDING_UPDATE_FROM_KEY = "rakazo.desktopPendingUpdateFrom";
-export const RAKAZO_UPSTREAM_DISMISSED_KEY = "rakazo.rakazoUpstreamDismissed";
+const RAKAZO_UPSTREAM_DISMISSED_KEY = "rakazo.rakazoUpstreamDismissed";
 
 const POST_UPDATE_TRACKING_KEYS = new Set([
   BONDBOT_LAST_SEEN_VERSION_KEY,
@@ -37,7 +37,7 @@ export function hasPriorBondbotLocalState(): boolean {
   return false;
 }
 
-export interface DismissedUpstreamMilestone {
+interface DismissedUpstreamMilestone {
   baseCommit: string;
   aheadBy: number;
   latestVersion: string | null;

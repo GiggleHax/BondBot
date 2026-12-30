@@ -58,7 +58,7 @@ import { useEventListener } from "../../../lib/use-event-listener";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import { ChatMenu } from "../chat/chat-context-menu";
 import { useRedrawAtMidnight } from "../chat/use-redraw-at-midnight";
-import type { DirectFileTarget } from "../composer/use-composer-actions";
+import type { DirectFileTarget } from "../composer/composer-actions";
 import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { hasBotVpn, isBotVpnBroken } from "../use-computer-vpn";

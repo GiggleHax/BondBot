@@ -27,7 +27,7 @@ vi.mock("../../lib/query/rpc", () => {
     selectedSpaceId: () => null,
   };
 });
-vi.mock("./SharedNotesSettings", () => ({
+vi.mock("./notes/SharedNotesSettings", () => ({
   SharedNotesSettings: () => null,
   SpaceSharedNotesPage: () => null,
 }));

@@ -180,6 +180,9 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     });
     expect(bobs!.id).not.toBe(botComputerId);
     expect((await as(bob).computer.status({ botId })).computerId).toBe(bobs!.id);
+    // The usage reading is of his computer; Carol, who has none yet, gets none.
+    expect(await as(bob).computer.stats({ botId })).toMatchObject({ cpuPercent: 8 });
+    expect(await as(carol).computer.stats({ botId })).toBeNull();
     // Neither the shared Space computer badge nor anyone else's computer shows to Bob.
     expect((await as(bob).computer.status({ botId })).shared).toBeUndefined();
 

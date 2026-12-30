@@ -129,11 +129,6 @@ export function filterIgnoredOpsecWarnings(
   );
 }
 
-/** Returns the IDs of all warnings in a list that can be dismissed. */
-export function dismissibleOpsecWarningIds(warnings: readonly OpsecWarning[]): string[] {
-  return warnings.filter(isOpsecWarningIgnorable).map((warning) => warning.id);
-}
-
 /** The VPNs whose last seen exit address is the same, which makes them one identity. */
 export function duplicateProfileIps(overview: ComputerVpnOverview | null): Set<string> {
   const seen = new Map<string, number>();

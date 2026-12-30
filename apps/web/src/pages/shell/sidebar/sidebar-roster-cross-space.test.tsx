@@ -68,7 +68,9 @@ describe("cross-space roster reordering", () => {
     rpcForSpaceMock.mockClear();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // A chunk still loading when the file ends would reject after its environment is gone.
+    await vi.dynamicImportSettled();
     container.remove();
   });
 

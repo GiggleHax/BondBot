@@ -93,9 +93,9 @@ import {
 import { restartComputer } from "../computers/computer-force-restart.js";
 import { scrollPoint } from "../computers/computer-input.js";
 import { computerLogPage } from "../computers/computer-log.js";
+import { computerStorageRoutes } from "./bondbot/computer-storage-routes.js";
+import { computerVpnRoutes } from "./bondbot/computer-vpn-routes.js";
 import { hydrateComputerBrowserSync } from "./browser-sync.js";
-import { computerStorageRoutes } from "./computer-storage-routes.js";
-import { computerVpnRoutes } from "./computer-vpn-routes.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
 
@@ -162,7 +162,7 @@ async function updatesVisibleTo(
 }
 
 export function computerRoutes(ctx: RouterContext) {
-  const { deps, repos, taughtSkills, authed } = ctx;
+  const { deps, taughtSkills, authed } = ctx;
   // Routes that start or change the computer make a member's own on first use; reads do not.
   const computerBot = (actor: Actor, botId: string) =>
     getComputerBot(deps, actor, botId, { create: true });
@@ -261,7 +261,7 @@ export function computerRoutes(ctx: RouterContext) {
       ),
       // A reading only: it never wakes the computer, delays its idle sleep, or marks it gone.
       stats: authed.computer.stats.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
+        const bot = await getComputerBot(deps, context.actor, input.botId);
         const computer = bot.computer;
         if (computer?.state !== "running" || !computer.providerRef) return null;
         try {

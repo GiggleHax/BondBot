@@ -135,7 +135,7 @@ test("trusted size checks measure changed blobs even when allowances are unchang
       ":100644 100644 abc def R100\0old.ts\0new.ts\0:000000 100644 000 aaa A\0new.test.ts\0",
     ),
   );
-  const read = () => "line\n".repeat(1001);
+  const read = () => "line\n".repeat(1201);
   assert.equal(sourceSizeProblems(rule, {}, files, read).length, 1);
   assert.deepEqual(sourceSizeProblems(rule, { "new.ts": 1 }, files, read), []);
 });
@@ -145,7 +145,7 @@ test("shrinking or deleting an oversized file must retire unused lines", async (
   const files = parseChanges(
     Buffer.from(":100644 100644 abc def M\0smaller.ts\0:100644 000000 abc 000 D\0gone.ts\0"),
   );
-  const read = () => "line\n".repeat(1001);
+  const read = () => "line\n".repeat(1201);
   const stale = { "smaller.ts": 2, "gone.ts": 1 };
   assert.equal(sourceSizeProblems(rule, stale, files, read).length, 2);
   assert.deepEqual(sourceSizeProblems(rule, { "smaller.ts": 1 }, files, read), []);
@@ -167,10 +167,10 @@ test("Git paths with line breaks count, but submodules and exempt links need no 
   );
   const problems = sourceSizeProblems(rule, {}, files, (blob) => {
     assert.equal(blob, "abc");
-    return "line\n".repeat(1001);
+    return "line\n".repeat(1201);
   });
   assert.equal(problems.length, 1);
-  assert.match(problems[0], /1001 lines/);
+  assert.match(problems[0], /1201 lines/);
 });
 
 test("distinct invalid UTF-8 names cannot transfer a real path's allowance", () => {

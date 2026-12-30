@@ -78,7 +78,7 @@ export function setUiAppearance(preference: AppearancePreference): void {
   });
 }
 
-export function getUiAppearancePreference(): AppearancePreference {
+function getUiAppearancePreference(): AppearancePreference {
   return uiAppearancePreference.get();
 }
 

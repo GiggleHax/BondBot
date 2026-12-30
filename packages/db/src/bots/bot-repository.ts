@@ -219,6 +219,7 @@ function botHistory(bot: { instructionHistory?: unknown }) {
 }
 
 type SleepableComputer = { state: string; kind: string; maintenanceId: string | null };
+const sleepableComputer = { state: true, kind: true, maintenanceId: true } as const;
 
 export function createRepos(
   prisma: PrismaClient,
@@ -229,7 +230,13 @@ export function createRepos(
     computerCanSleep?: (kind: string) => boolean;
   } = {},
 ) {
-  function asleepField(computer: SleepableComputer | null | undefined) {
+  /** On a private bot each member has their own computer; until one is made, the bot's stands in. */
+  function asleepField(bot: {
+    conversationMode?: string | null;
+    computer: SleepableComputer | null;
+    memberComputers?: SleepableComputer[];
+  }) {
+    const computer = (isPrivateBot(bot) && bot.memberComputers?.[0]) || bot.computer;
     if (!capabilities.computerCanSleep || !computer) return {};
     return {
       computerAsleep:
@@ -316,7 +323,8 @@ export function createRepos(
             select: { id: true, reads: readStateFor(userId) },
           },
           runs: viewerActiveRuns(userId),
-          computer: { select: { state: true, kind: true, maintenanceId: true } },
+          computer: { select: sleepableComputer },
+          memberComputers: { where: { userId }, select: sleepableComputer, take: 1 },
         },
         orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
       });
@@ -357,7 +365,7 @@ export function createRepos(
         // The model it is running right now; the bot's own setting while idle.
         modelProvider: activeRun?.modelProvider ?? bot.modelProvider ?? null,
         modelId: activeRun?.modelId ?? bot.modelId ?? null,
-        ...asleepField(bot.computer),
+        ...asleepField(bot),
         // Roster rows show when the chat last moved. Bot.updatedAt also moves on settings, pin,
         // section and reorder writes, so the newest message's time wins when the chat has one.
         updatedAt: (bot.thread.messages[0]?.newestAt ?? bot.updatedAt).toISOString(),
@@ -403,7 +411,8 @@ export function createRepos(
             select: { role: true },
           },
           runs: viewerActiveRuns(actor.userId),
-          computer: { select: { scope: true, state: true, kind: true, maintenanceId: true } },
+          computer: { select: { ...sleepableComputer, scope: true } },
+          memberComputers: { where: { userId: actor.userId }, select: sleepableComputer, take: 1 },
         },
         orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
       });
@@ -482,7 +491,7 @@ export function createRepos(
           isPrivateBot(bot) &&
           !bot.archivedAt,
         threadStatus: threadRunStatus(bot.runs, mapped.threadId),
-        ...asleepField(bot.computer),
+        ...asleepField(bot),
         canChangeConversationMode: canManageAccess,
         canEdit,
         canManageAccess,
@@ -947,7 +956,7 @@ export function createRepos(
       if (isPrivateBot(bot) || bot.userId !== actor.userId) return viewerBot(actor, bot.id);
       return {
         ...mapBot(bot),
-        ...asleepField(bot.computer),
+        ...asleepField(bot),
         ...botHistory(bot),
         canChangeConversationMode: true,
         canEdit: true,

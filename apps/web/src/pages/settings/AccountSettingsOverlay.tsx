@@ -75,7 +75,7 @@ import { useOrganizations } from "../../lib/spaces/organizations";
 import { BotStyleGallery } from "../shell/bots/bot-style-picker";
 import { CustomAvatarsOption } from "../shell/bots/custom-avatars-option";
 import { AppIconPicker } from "./AppIconPicker";
-import { AppearancePicker } from "./appearance-pickers";
+import { AppearancePicker } from "./chat-style/appearance-pickers";
 import { ServerAdminRow } from "./ServerAdminRow";
 
 export type SettingsGeneralProps = {

@@ -310,19 +310,3 @@ export async function clearSetup(
     );
   }
 }
-
-/** Best-effort restore of setup.json after a failed save that already wrote disk. */
-export async function rollbackSetupFile(
-  userDataDir: string,
-  previousSetup: DesktopSetup | null,
-  savedServers: readonly DesktopSetup[],
-  persistentDir?: string | null,
-): Promise<void> {
-  try {
-    if (previousSetup !== null)
-      await writeSetup(userDataDir, previousSetup, savedServers, persistentDir);
-    else await clearSetup(userDataDir, persistentDir);
-  } catch {
-    // Disk rollback is best-effort; callers already restored in-memory state when possible.
-  }
-}

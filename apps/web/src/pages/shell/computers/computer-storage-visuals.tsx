@@ -183,7 +183,7 @@ export function StorageBar({
   );
 }
 
-export function StoragePieChart({
+function StoragePieChart({
   driveTotalBytes,
   driveFreeBytes,
   driveUsedBytes,

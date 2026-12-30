@@ -26,7 +26,7 @@ const { speak, activeCall } = vi.hoisted(() => ({
   activeCall: { current: null as { phase: string } | null },
 }));
 // The microphone picker reads devices; these tests cover the voice provider.
-vi.mock("./MicrophoneSetting", () => ({ MicrophoneSetting: () => null }));
+vi.mock("./bondbot/MicrophoneSetting", () => ({ MicrophoneSetting: () => null }));
 vi.mock("../../lib/calls/tts.js", () => ({ speaker: { speak, state: {} } }));
 vi.mock("../../lib/calls/call-session", () => ({ useCallSession: () => activeCall.current }));
 vi.mock("../../lib/query/rpc", () => ({

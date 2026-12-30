@@ -2,8 +2,8 @@ import type { BotSection, SpaceBot, SpaceGroup } from "@rakazo/contracts";
 import { useState } from "react";
 
 export type ChatTarget = { kind: "bot"; chat: SpaceBot } | { kind: "group"; chat: SpaceGroup };
-export type NewSectionTarget = ChatTarget | { kind: "empty" };
-export type SectionTarget = { section: BotSection; spaceId: string };
+type NewSectionTarget = ChatTarget | { kind: "empty" };
+type SectionTarget = { section: BotSection; spaceId: string };
 
 /** Which of the shell's dialogs and menus are open, and on what. */
 export function useShellDialogs() {

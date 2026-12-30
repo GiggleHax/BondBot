@@ -36,9 +36,9 @@ for (const [name, details, summary] of [
     await expect(error).toContainText(summary, {
       timeout: 30_000,
     });
-    const chooseModel = error.getByTestId("composer-error-action");
-    await expect(chooseModel).toBeVisible();
-    await expect(chooseModel).toHaveText("Choose a model");
+    const switchModel = error.getByTestId("composer-error-action");
+    await expect(switchModel).toBeVisible();
+    await expect(switchModel).toHaveText("Switch model");
     const retry = error.getByTestId("composer-error-retry");
     await expect(retry).toBeVisible();
     await expect(retry).toHaveText("Try again");

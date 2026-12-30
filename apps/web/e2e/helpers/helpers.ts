@@ -86,6 +86,13 @@ export async function refocus(page: Page) {
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
 }
 
+/** A bot's row in the sidebar, apart from the controls that carry its name too. */
+export function sidebarBotButton(page: Page, name: RegExp | string) {
+  return page.locator("[data-sidebar-group] [data-roster-bot-id]").filter({
+    has: page.locator("[data-roster-bot-name]").filter({ hasText: name }),
+  });
+}
+
 /** Opens the full computer window from the bot panel, waking an asleep computer first. */
 export async function openComputerFullScreen(scope: Page | Locator) {
   const wake = scope.getByTestId("computer-preview-wake");

@@ -11,7 +11,7 @@ import {
 import type { PendingVpnChoice } from "../computer-vpn-control";
 import type { ComputerVpnController } from "../use-computer-vpn";
 
-export function TeamComputerVpnDialog({
+function TeamComputerVpnDialog({
   choice,
   busy,
   onClose,

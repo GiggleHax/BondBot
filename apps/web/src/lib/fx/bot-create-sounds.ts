@@ -1,4 +1,5 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { audioContextClass } from "../sounds/audio-context-class";
 
 const MAX_STAGGERED_CHIMES = 4;
 const STAGGER_SEC = 0.09;
@@ -8,10 +9,7 @@ const CHIME_FREQS = [659.25, 783.99, 880.0, 1046.5] as const;
 let sharedCtx: AudioContext | null = null;
 
 function getAudioContext(): AudioContext | null {
-  if (typeof window === "undefined") return null;
-  const Ctor =
-    window.AudioContext ??
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  const Ctor = audioContextClass();
   if (!Ctor) return null;
   try {
     if (!sharedCtx || sharedCtx.state === "closed") {

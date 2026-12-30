@@ -225,7 +225,7 @@ test("a phone-width browser opens Lists from the account menu", async ({ page },
   });
   await page.reload();
 
-  await page.getByRole("button", { name: "Open navigation" }).click();
+  // A phone opens on the chat list, which holds the account menu.
   await page.getByTestId("bots-sidebar").getByTestId("user-menu-trigger").click();
   const lists = page.getByRole("button", { name: "Lists", exact: true });
   await expect(lists).toBeVisible();

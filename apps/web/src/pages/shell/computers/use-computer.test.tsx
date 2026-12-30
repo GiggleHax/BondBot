@@ -40,6 +40,7 @@ const screenUrl = vi.fn(async () => screenAnswer());
 let activeId = "bot-1";
 const activeBotId: { current: string | undefined } = { current: activeId };
 let drawn: Array<{ botId: string; url: string | null }> = [];
+let panel: "settings" | null = "settings";
 
 function drawScreenFrames() {
   if (!state.screenUrl || state.screenLoadError) return null;
@@ -59,7 +60,7 @@ function drawScreenFrames() {
 function Harness() {
   state = useComputerState({
     rpc: { computer: { screenUrl } } as never,
-    panel: "settings",
+    panel,
     activeId,
     activeBotId,
   });
@@ -89,6 +90,7 @@ beforeEach(async () => {
   codes = 0;
   activeId = "bot-1";
   activeBotId.current = activeId;
+  panel = "settings";
   drawn = [];
   screenAnswer = nextSingleUseScreen;
   screenUrl.mockClear();
@@ -579,6 +581,24 @@ it("keeps the replaced screen over its successor until that one connects", async
   frames = [...container.querySelectorAll("iframe")];
   expect(frames).toHaveLength(1);
   expect(frames[0]!.dataset.src).toContain("/control/");
+});
+
+it.each([
+  ["control", false],
+  ["view", true],
+] as const)("once nothing shows the screen, a %s link is kept: %s", async (view, kept) => {
+  const url = proxied(view, "link-1");
+  screenAnswer = () => ({ url });
+  await read();
+  expect(state.screenUrl).toBe(url);
+  panel = null;
+  await act(async () => {
+    state.setComputerOpen(false);
+    root.render(<Harness />);
+  });
+  // Control lapses once unseen, and its link with it, so a later look needs a fresh one.
+  expect(state.screenUrl).toBe(kept ? url : null);
+  expect(state.computerCacheRef.current.get("bot-1")?.screenUrl).toBe(kept ? url : null);
 });
 
 it("lets this tab's own take or release skip one matching live event", () => {

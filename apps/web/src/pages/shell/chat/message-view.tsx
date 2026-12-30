@@ -103,7 +103,6 @@ import { PointSourceCard } from "../point-ask/point-ask-lazy";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { QuoteWells, ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
-import { FoldableText } from "./foldable-text";
 import { HandoffRow } from "./handoff-row";
 import type { GalleryImage } from "./image-gallery";
 import { MessageImageRow } from "./image-gallery";
@@ -116,7 +115,10 @@ import {
   McpApprovalCard,
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
-import { OwnSenderLabel } from "./own-sender-label";
+import { FoldableText } from "./message-text/foldable-text";
+import { OwnSenderLabel } from "./message-text/own-sender-label";
+import { ReasoningBlock } from "./message-text/reasoning-block";
+import { ReplyReveal, TypedMarkdown, UserMention } from "./message-text/reply-text";
 import { RoutineEventRow } from "./routine-event-row";
 import { TrialUpgradeCard } from "./trial-upgrade-card";
 
@@ -1097,178 +1099,3 @@ export const MessageView = memo(function MessageView({
     </>
   );
 });
-
-/** A message's body, which rises in once when it takes over from the steps above it. */
-function ReplyReveal({
-  enabled,
-  delay,
-  className,
-  children,
-}: {
-  enabled: boolean;
-  delay: number;
-  className: string;
-  children: ReactNode;
-}) {
-  const body = useRef<HTMLDivElement>(null);
-  const [first] = useState({ enabled, delay });
-  useLayoutEffect(() => {
-    if (first.enabled && body.current) revealReply(body.current, first.delay);
-  }, [first]);
-  return (
-    <div ref={body} className={className}>
-      {children}
-    </div>
-  );
-}
-
-function UserMention({
-  target,
-  text,
-  onOpenBot,
-}: {
-  target: UserMentionTarget;
-  text: string;
-  onOpenBot: (botId: string) => void;
-}) {
-  // Chromium inserts newlines around block and flex children when copying or quoting a selection.
-  const chip =
-    "inline-block max-w-full truncate rounded-full bg-current/15 px-1.5 align-middle font-medium select-text";
-  const icon =
-    "me-1 inline-block align-middle leading-none [&_div]:inline-block [&_img]:inline-block [&_svg]:inline-block";
-  const label = <span dir="auto">{text}</span>;
-  return target.kind === "bot" ? (
-    <button
-      type="button"
-      className={cn(chip, "hover:bg-current/25")}
-      onClick={() => onOpenBot(target.id)}
-    >
-      <BotAvatar
-        className={icon}
-        identity={target.id}
-        color={target.color}
-        avatarSet={target.avatarSet}
-        size={15}
-      />
-      {label}
-    </button>
-  ) : (
-    <span className={chip}>
-      <Users aria-hidden="true" className={cn(icon, "size-4")} />
-      {label}
-    </span>
-  );
-}
-
-/**
- * Reply text, typed out in a quick burst while it streams in, or once when a finished reply
- * arrives while the chat is open. Whether to type in is fixed when it first shows, so a reply
- * that has typed out never types again, and one that was still typing when it finished goes on.
- */
-function TypedMarkdown({
-  text,
-  streaming = false,
-  typeIn = false,
-  renderMention,
-  onOpenPage,
-}: {
-  text: string;
-  streaming?: boolean;
-  typeIn?: boolean;
-} & Pick<ComponentProps<typeof ChatMarkdown>, "renderMention" | "onOpenPage">) {
-  const typingEffect = typingEffectPreference.use();
-  const [typesIn] = useState(typeIn || streaming);
-  const shown = useTypedText(text, typingEffect && (streaming || typesIn));
-  return (
-    <ChatMarkdown
-      streaming={streaming || shown.length < text.length}
-      renderMention={renderMention}
-      onOpenPage={onOpenPage}
-    >
-      {shown}
-    </ChatMarkdown>
-  );
-}
-
-const subscribeToNoRun = () => () => {};
-
-/** The model's reasoning for a turn: small grey text, open by default, tap the heading to fold it (local addition). */
-function ReasoningBlock({
-  reasoning,
-  live = false,
-  latestRun,
-}: {
-  reasoning: string;
-  live?: boolean;
-  latestRun?: { threadId: string; runId: string };
-}) {
-  const thinking = useSyncExternalStore(
-    latestRun ? webLogoAvatarActivity.subscribe : subscribeToNoRun,
-    () => !!latestRun && webLogoAvatarActivity.isRunThinking(latestRun.threadId, latestRun.runId),
-    () => false,
-  );
-  const { t } = useLingui();
-  const show = reasoningPreference.use();
-  const typingEffect = typingEffectPreference.use();
-  const shown = useTypedText(reasoning, typingEffect && live);
-  const [open, setOpen] = useState(true);
-  const [copied, copy, copyFailed, resetCopy, copyFailedText] = useCopyText();
-  const box = useRef<HTMLDivElement>(null);
-  const pinnedRef = useRef(true);
-  // While it streams, follow the newest line unless the reader scrolled up.
-  useEffect(() => {
-    if (live && open && box.current && pinnedRef.current) {
-      box.current.scrollTop = box.current.scrollHeight;
-    }
-  }, [shown, live, open]);
-  if (!show) return null;
-  return (
-    <div className="group/reasoning w-full max-w-full" data-chat-part="reasoning">
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          data-chat-part-toggle
-          aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
-          className="flex items-center gap-1 rounded-md py-0.5 text-body-sm font-medium text-muted-foreground hover:text-foreground"
-        >
-          <ChevronRight className={`size-3.5 transition-transform ${open ? "rotate-90" : ""}`} />
-          <span>{live ? "Thinking…" : "Reasoning"}</span>
-        </button>
-        <button
-          type="button"
-          data-testid="reasoning-copy-button"
-          aria-label={copied ? t`Copied` : t`Copy reasoning`}
-          onClick={() => void copy(reasoning)}
-          className="grid size-7 place-items-center rounded-md text-muted-foreground transition-opacity hover:text-foreground [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:focus-visible:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:group-hover/reasoning:opacity-100"
-        >
-          {copied ? <Check size={15} strokeWidth={1.7} /> : <Copy size={15} strokeWidth={1.7} />}
-        </button>
-        <span role="status" className="sr-only">
-          {copied ? t`Copied` : null}
-        </span>
-      </div>
-      {open ? (
-        <div
-          ref={box}
-          dir="auto"
-          data-chat-part-body
-          data-reasoning-shimmer={thinking || undefined}
-          onScroll={(event) => {
-            const el = event.currentTarget;
-            pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-          }}
-          className="mt-0.5 max-h-[50vh] overflow-y-auto border-s-2 border-border ps-3 text-body-sm leading-relaxed text-muted-foreground data-[reasoning-shimmer]:[&_.rk-chat-markdown>:last-child]:text-shimmer"
-        >
-          <ChatReasoningMarkdown>{shown}</ChatReasoningMarkdown>
-        </div>
-      ) : null}
-      <CopyTextFallback
-        open={copyFailed}
-        onOpenChange={resetCopy}
-        text={copyFailedText}
-        label={t`Copy reasoning`}
-      />
-    </div>
-  );
-}

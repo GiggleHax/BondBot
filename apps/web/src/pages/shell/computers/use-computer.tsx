@@ -42,6 +42,8 @@ type CachedComputer = { computer: ComputerStatus | null; screenUrl: string | nul
  */
 type Screen = Pick<ComputerScreenResult, "url" | "singleUseSignIn"> & { botId?: string };
 
+const isControlScreen = (url: string | null) => proxiedScreenCapability(url)?.policy === "control";
+
 /** The computer shown beside the chat or full screen, and its screen. */
 export function useComputerState({
   rpc,
@@ -454,6 +456,11 @@ export function useComputerState({
   computerVisible.current = computerOpen || panel === "settings" || (docked && Boolean(activeId));
   computerOpenRef.current = computerOpen;
   computerBotIdRef.current = frameBotId;
+  const screenShown = computerVisible.current;
+  useEffect(() => {
+    // Control lapses once nothing shows the screen, so the next look reads a fresh link.
+    if (!screenShown && isControlScreen(screenUrl)) setScreenUrl(null, screenBotId);
+  }, [screenShown, screenUrl]);
   useEffect(() => {
     if (computerOpen || !docked || panel === "settings" || !activeId) return;
     if (computerRef.current?.botId !== activeId || computerRef.current.state !== "running") return;
@@ -543,8 +550,10 @@ export function useComputerState({
           setComputerError(answer.error);
           setComputerErrorFromScreen(Boolean(answer.error));
         }
-        // A cached single-use URL could only sign in with a spent code.
-        cacheComputerFor(id, { screenUrl: answer.singleUseSignIn ? null : answer.url });
+        // A cached single-use URL could only sign in with a spent code, and a control link ends
+        // with the control it was read for.
+        const lasting = !answer.singleUseSignIn && !isControlScreen(answer.url);
+        cacheComputerFor(id, { screenUrl: lasting ? answer.url : null });
       },
       fallbackError: t`Screen not connected`,
     });

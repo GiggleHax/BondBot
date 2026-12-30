@@ -7,6 +7,7 @@ import {
   openBotSettings,
   openNewBot,
   rpc,
+  sidebarBotButton,
   signup,
 } from "../helpers/helpers";
 
@@ -20,7 +21,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await page.waitForURL(/\/app\/[^/]+$/);
 
   const botList = page.locator("aside").first();
-  await expect(botList.getByRole("button", { name: /^BondBot/ })).toBeVisible();
+  await expect(sidebarBotButton(page, /^BondBot/)).toBeVisible();
 
   let createFailed = false;
   let resolveCreateAborted!: () => void;
@@ -333,13 +334,13 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await deleteDialog.getByRole("button", { name: "Delete", exact: true }).click();
 
   await expect(botList.getByText(longUnbrokenName, { exact: true })).toHaveCount(0);
-  await expect(botList.getByRole("button", { name: /^BondBot/ })).toBeVisible();
+  await expect(sidebarBotButton(page, /^BondBot/)).toBeVisible();
   await page.waitForURL((url) => url.pathname !== deletedBotPath);
 
   await page.goto(deletedBotPath);
   await page.waitForURL((url) => url.pathname !== deletedBotPath);
   await expect(botList.getByText(longUnbrokenName, { exact: true })).toHaveCount(0);
-  await expect(botList.getByRole("button", { name: /^BondBot/ })).toBeVisible();
+  await expect(sidebarBotButton(page, /^BondBot/)).toBeVisible();
   await expect(page.getByPlaceholder("Message BondBot")).toBeVisible();
   await captureScreenshot(page, testInfo, "31-deleted-bot-fallback");
 });

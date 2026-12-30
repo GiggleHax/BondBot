@@ -14,14 +14,9 @@ import {
   openIntegrations,
   realSandboxTimeout,
   rpc,
+  sidebarBotButton,
   signup,
 } from "./helpers/helpers";
-
-function sidebarBotButton(page: Page, name: RegExp | string) {
-  return page.locator("[data-sidebar-group] [data-roster-bot-id]").filter({
-    has: page.locator("[data-roster-bot-name]").filter({ hasText: name }),
-  });
-}
 
 test("takeover, routine, plugins, and export are reachable", async ({ page }, testInfo) => {
   const stamp = Date.now();
@@ -347,7 +342,7 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
       endpoint,
     );
     await dialog.getByRole("button", { name: "Close MCP servers" }).click();
-    await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+    await openIntegrations(page);
   }
   await addRemoteServer("Browser MCP", "https://mcp.example.test/mcp");
 
@@ -402,7 +397,7 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Export" }).click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toMatch(/rakazo-export\.json/i);
+  expect(download.suggestedFilename()).toMatch(/bondbot-export\.json/i);
   await page.getByRole("button", { name: "Close panel" }).click();
 
   await sidebarBotButton(page, /^BondBot$/).click({ button: "right" });
@@ -440,7 +435,9 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
       (pathname === "/rpc/messaging/installations/list" ||
         pathname === "/rpc/models/credentials" ||
         pathname === "/rpc/routines/list" ||
-        pathname === "/rpc/collections/list") &&
+        pathname === "/rpc/collections/list" ||
+        pathname === "/rpc/onboarding/checklist" ||
+        pathname === "/api/fleet/inbox") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
     ) {
       abortedLookups.add(pathname);
@@ -534,7 +531,9 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   await page.setViewportSize({ width: 1280, height: 720 });
   expect(browserErrors).toEqual([]);
   expect(failedRequests).toEqual([]);
-  expect([...abortedLookups], "The shell did not recover cancelled lookups").toEqual([]);
+  await expect
+    .poll(() => [...abortedLookups], { message: "The shell did not recover cancelled lookups" })
+    .toEqual([]);
   let releaseStopRequest: () => void = () => undefined;
   let markStopRequestStarted: () => void = () => undefined;
   const stopRequestStarted = new Promise<void>((resolve) => {

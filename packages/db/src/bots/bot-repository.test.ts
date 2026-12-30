@@ -620,6 +620,30 @@ describe("createRepos.listSpaceBotsForSpaces", () => {
       expect(bot?.computerAsleep).toBe(asleep);
     },
   );
+
+  it("reads a private bot as awake while the viewer's own computer runs", async () => {
+    const asleep = { state: "stopped", kind: "remote", maintenanceId: null };
+    const row = {
+      id: "bot-2",
+      updatedAt: new Date(),
+      thread: { id: "thread-2", reads: [], runs: [] },
+      runs: [],
+      memberThreads: [{ id: "member-thread-2", reads: [], runs: [] }],
+      computer: asleep,
+      memberComputers: [{ ...asleep, state: "running" }],
+    };
+    const findMany = vi.fn(async () => [
+      { ...row, conversationMode: "private" },
+      { ...row, conversationMode: "shared" },
+    ]);
+    const repos = createRepos(
+      { bot: { findMany }, $queryRaw: vi.fn().mockResolvedValue([]) } as unknown as PrismaClient,
+      { computerCanSleep: () => true },
+    );
+
+    const bots = await repos.listSpaceBotsForSpaces(["ws-2"], "user-1");
+    expect(bots.map((bot) => bot.computerAsleep)).toEqual([false, true]);
+  });
 });
 
 describe("createRepos.reorderBots", () => {

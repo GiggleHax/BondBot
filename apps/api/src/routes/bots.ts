@@ -70,11 +70,11 @@ import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/r
 import { changedBotSettings, proactiveSettingsChange } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
+import { vaultRoutes } from "./bondbot/vault-routes.js";
 import { botDetailsRoutes } from "./bot-details.js";
 import { botTemplateRoutes } from "./bot-templates.js";
 import type { RouterContext } from "./context.js";
 import { computerContext, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
-import { vaultRoutes } from "./vault-routes.js";
 
 export { enqueueBotIntroRun } from "../bots/bot-intro.js";
 

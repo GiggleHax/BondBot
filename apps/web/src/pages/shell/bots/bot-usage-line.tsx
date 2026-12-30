@@ -8,7 +8,7 @@ const GIB = 1024 ** 3;
 const LED_SEGMENTS = 5;
 const METER_SEGMENTS = 10;
 
-export interface UsageReading {
+interface UsageReading {
   label: string;
   value: string;
   tone: string;

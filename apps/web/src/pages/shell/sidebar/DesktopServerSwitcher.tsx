@@ -18,7 +18,7 @@ import { desktopBridge } from "../../../lib/platform/desktop";
 const FACE_SIZE_PX = 96;
 const MAX_FACE_LENGTH = 48 * 1024;
 
-export function useDesktopServers() {
+function useDesktopServers() {
   const { t } = useLingui();
   const [servers, setServers] = useState<DesktopServerSummary[]>([]);
   const [switchingUrl, setSwitchingUrl] = useState<string | null>(null);
@@ -133,7 +133,7 @@ async function faceDataUrl(src: string): Promise<string | null> {
 }
 
 /** Tells the desktop app who is signed in here, so the other servers' switchers show this face. */
-export function useReportServerFace(name: string, initials: string | null, image?: string | null) {
+function useReportServerFace(name: string, initials: string | null, image?: string | null) {
   useEffect(() => {
     const setFace = desktopBridge()?.server?.setFace;
     if (!setFace) return;
@@ -158,7 +158,7 @@ export function useReportServerFace(name: string, initials: string | null, image
  * The other connected servers, one avatar each, beside the account avatar. Clicking one
  * switches to that server; the order never changes, so an avatar stays where it was.
  */
-export function DesktopServerAvatars({
+function DesktopServerAvatars({
   servers,
   switchingUrl,
   onSelectServer,
@@ -217,7 +217,7 @@ export function DesktopServerAvatars({
 }
 
 /** Account popover section for quick server switching and connecting an additional account. */
-export function DesktopServerAccountItems({
+function DesktopServerAccountItems({
   servers,
   switchingUrl,
   onSelectServer,

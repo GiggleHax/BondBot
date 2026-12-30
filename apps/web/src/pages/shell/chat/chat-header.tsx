@@ -40,10 +40,10 @@ const InviteDialog = lazyComponent(() =>
   import("../organization-dialogs").then((module) => module.InviteDialog),
 );
 const SessionUsagePopover = lazyComponent(() =>
-  import("./session-usage-control").then((module) => module.SessionUsagePopover),
+  import("./area/session-usage-control").then((module) => module.SessionUsagePopover),
 );
 const MobileSessionUsageRow = lazyComponent(() =>
-  import("./session-usage-control").then((module) => module.MobileSessionUsageRow),
+  import("./area/session-usage-control").then((module) => module.MobileSessionUsageRow),
 );
 const MeetingsDialog = lazyOverlay(() =>
   import("../meetings/meetings-dialog").then((module) => module.default),

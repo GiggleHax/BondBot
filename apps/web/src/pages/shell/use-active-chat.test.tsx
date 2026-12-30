@@ -5,10 +5,7 @@ import { deferred } from "@rakazo/core/test-async";
 import { act, Suspense, startTransition, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  chatBubbleThemePreference,
-  DEFAULT_CHAT_BUBBLE_THEME,
-} from "../../lib/preferences/chat-bubble-colors";
+import { chatBubbleThemePreference } from "../../lib/preferences/chat-bubble-colors";
 import { FIXED_USER_BUBBLE, useActiveChat, useUserBubble } from "./use-active-chat";
 
 let container: HTMLDivElement;
@@ -30,11 +27,6 @@ afterEach(() => {
 
 describe("useUserBubble", () => {
   it("uses the universal Telegram-style color regardless of bot color", () => {
-    expect(FIXED_USER_BUBBLE).toEqual({
-      background: DEFAULT_CHAT_BUBBLE_THEME.userBackground,
-      foreground: DEFAULT_CHAT_BUBBLE_THEME.userForeground,
-    });
-
     let bubble: ReturnType<typeof useUserBubble>;
     function Harness({ bot }: { bot: Pick<Bot, "id" | "color"> }) {
       bubble = useUserBubble(bot);

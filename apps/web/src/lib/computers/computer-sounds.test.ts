@@ -1,7 +1,5 @@
-// @vitest-environment jsdom
-
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chatSounds } from "../sounds/chat-sounds";
+import { chatSounds } from "../sounds/lazy-chat-sounds";
 import { playComputerSound, primeComputerAudio } from "./computer-sounds";
 
 afterEach(() => {

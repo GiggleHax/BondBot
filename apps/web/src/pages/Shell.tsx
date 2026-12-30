@@ -1,15 +1,11 @@
-import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { Bot } from "@rakazo/contracts";
 import { shownBotThreadId } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import { toast } from "@rakazo/ui-web";
 import { useIsMobile } from "@rakazo/ui-web/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
-import type { ComponentProps, ReactNode } from "react";
-import { Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ComponentProps } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import type { BondbotUpdateContextValue } from "../components/bondbot-update/bondbot-update-context";
-import { BondbotUpdateContext } from "../components/bondbot-update/bondbot-update-context";
+import { DeferredBondbotUpdateProvider } from "../components/bondbot-update/DeferredBondbotUpdateProvider";
 import { LazyCallCard } from "../components/call/LazyCallCard";
 import { PageLoading } from "../components/PageLoading";
 import { authClient } from "../lib/auth/auth";
@@ -20,27 +16,25 @@ import { shrinkScreen } from "../lib/motion/screen-motion";
 import { PagesProvider, usePagesForChat } from "../lib/pages/pages";
 import { desktopBridge } from "../lib/platform/desktop";
 import { useDesktopMacApps } from "../lib/platform/desktop-mac-apps";
-import { lazyComponent, usePreloadRecoveryState } from "../lib/platform/preload-recovery";
+import { usePreloadRecoveryState } from "../lib/platform/preload-recovery";
 import { bondbotFeatures } from "../lib/preferences/bondbot-features";
 import { botsSidebarDensityPreference } from "../lib/preferences/bots-sidebar-density-pref";
 import { chatPreferencesQuery, useChatPreferences } from "../lib/preferences/chat-preferences";
 import { multiviewOpenPreference } from "../lib/preferences/multiview-pref";
 import { queryClient, spaceQueries } from "../lib/query/query";
-import type { RpcClient } from "../lib/query/rpc";
 import { createSpaceRpc, rpcForSpace, selectedSpaceId } from "../lib/query/rpc";
 import { SpaceRpcProvider } from "../lib/query/space-rpc";
 import { errorText } from "../lib/query/user-error";
 import { InboundOriginProvider } from "../lib/routines/inbound-url";
 import { useBackLayer } from "../lib/use-back-layer";
 import { useRailSpaceSwitch } from "./shell/app-rail";
-import type { CreateBotDialogInput } from "./shell/bots/create-bot-dialog";
-import { markPendingFocusBot } from "./shell/bots/create-bot-in-space";
-import { createBotWithVpn } from "./shell/bots/create-bot-with-vpn";
+import { useCreateBots } from "./shell/bots/use-create-bots";
 import { useTeaching } from "./shell/bots/use-teaching";
+import { ShellChatArea } from "./shell/chat/area/shell-chat-area";
 import { useChatMenu } from "./shell/chat/chat-context-menu";
 import { HelperDetailsContext, useHelperDetails } from "./shell/chat/helper-details";
 import type { Transcript } from "./shell/chat/live-transcript";
-import { ShellChatArea } from "./shell/chat/shell-chat-area";
+import { useSelectMessagesRequest } from "./shell/chat/selection/use-select-messages-request";
 import { useChatRead } from "./shell/chat/use-chat-read";
 import { useMessageActions } from "./shell/chat/use-message-actions";
 import { useMessageJump } from "./shell/chat/use-message-jump";
@@ -53,21 +47,23 @@ import { useComposerActions } from "./shell/composer/use-composer-actions";
 import { useComposerMentions } from "./shell/composer/use-composer-mentions";
 import { useComposerModelShortcuts } from "./shell/composer/use-composer-model-shortcuts";
 import type { PendingVpnChoice } from "./shell/computer-vpn-control";
+import { useBotPanelComputer } from "./shell/computers/use-bot-panel-computer";
 import { useComputerControls, useComputerState } from "./shell/computers/use-computer";
 import { useComputerChat, usePanelBehindComputer } from "./shell/computers/use-computer-chat";
 import { useShellViewModes } from "./shell/computers/use-shell-view-modes";
 import { useFleetShell } from "./shell/fleet/FleetShellHost";
-import { openBotsInMultiviewConfig } from "./shell/multiview/multiview-state";
 import { useMultiviewTiles } from "./shell/multiview/use-multiview-tiles";
 import { usePointAsk } from "./shell/point-ask/use-point-ask";
 import { ShellModalsHost } from "./shell/shell-modals-host";
 import { useSideChats } from "./shell/side-chat/use-side-chats";
 import { ShellSidePanel } from "./shell/side-panel";
 import { ArchivedChats } from "./shell/sidebar/archived-chats";
+import { useBulkScreens } from "./shell/sidebar/bulk/use-bulk-screens";
 import type { BulkBotTarget } from "./shell/sidebar/bulk-bot-actions";
 import type { BulkDialogState } from "./shell/sidebar/bulk-bot-dialogs";
 import { ShellSidebar } from "./shell/sidebar/shell-sidebar";
 import { BotsSidebarLayout } from "./shell/sidebar/sidebar-layout";
+import { SidebarMarqueeBox } from "./shell/sidebar/sidebar-marquee-box";
 import { SidebarRoster } from "./shell/sidebar/sidebar-roster";
 import { SnoozedChats } from "./shell/sidebar/snoozed-chats";
 import { useBulkBotSelection } from "./shell/sidebar/use-bulk-bot-selection";
@@ -106,66 +102,6 @@ import { useShellShortcutActions } from "./shell/use-shell-shortcut-actions";
 import { useShellStatus } from "./shell/use-shell-status";
 import { useSpaceActions } from "./shell/use-space-actions";
 import { useOpenSpaceChat } from "./shell/use-space-switch";
-
-const BotUsageLine = lazyComponent(() =>
-  import("./shell/bots/bot-usage-line").then((m) => m.BotUsageLine),
-);
-const ShellComputerPanel = lazyComponent(() =>
-  import("./shell/computers/shell-computer-panel").then((m) => m.ShellComputerPanel),
-);
-const BondbotUpdateRuntimeBridge = lazyComponent(() =>
-  import("../components/bondbot-update/BondbotUpdateProvider").then(
-    (m) => m.BondbotUpdateRuntimeBridge,
-  ),
-);
-
-function DeferredBondbotUpdateProvider({ children }: { children: ReactNode }) {
-  const [value, setValue] = useState<BondbotUpdateContextValue | null>(null);
-  return (
-    <BondbotUpdateContext value={value}>
-      <Suspense fallback={null}>
-        <BondbotUpdateRuntimeBridge onChange={setValue} />
-      </Suspense>
-      {children}
-    </BondbotUpdateContext>
-  );
-}
-
-const PENDING_SELECT_MESSAGES_KEY = "bondbot:pending-select-messages";
-const PENDING_SELECT_MESSAGES_TTL_MS = 30_000;
-
-type SelectMessagesRequest = { botId: string; nonce: number };
-
-function readPendingSelectMessages(): SelectMessagesRequest | null {
-  try {
-    const raw = window.sessionStorage.getItem(PENDING_SELECT_MESSAGES_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { botId?: unknown; nonce?: unknown };
-    if (
-      typeof parsed.botId === "string" &&
-      typeof parsed.nonce === "number" &&
-      Date.now() - parsed.nonce < PENDING_SELECT_MESSAGES_TTL_MS
-    ) {
-      return { botId: parsed.botId, nonce: parsed.nonce };
-    }
-    window.sessionStorage.removeItem(PENDING_SELECT_MESSAGES_KEY);
-  } catch {
-    // Ignore storage errors (private browsing, SSR, etc.).
-  }
-  return null;
-}
-
-function writePendingSelectMessages(request: SelectMessagesRequest | null) {
-  try {
-    if (request) {
-      window.sessionStorage.setItem(PENDING_SELECT_MESSAGES_KEY, JSON.stringify(request));
-    } else {
-      window.sessionStorage.removeItem(PENDING_SELECT_MESSAGES_KEY);
-    }
-  } catch {
-    // Ignore storage errors.
-  }
-}
 
 export function ShellPage() {
   const spaceEpoch = useSpaceEpoch();
@@ -369,17 +305,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     onOpenBotVpn: openBot,
   });
   const [teamVpnChoice, setTeamVpnChoice] = useState<PendingVpnChoice | null>(null);
-  const [enteringBatch, setEnteringBatch] = useState<{
-    bots: ReadonlyMap<string, number>;
-    key: number;
-    durationMs: number;
-  } | null>(null);
-  useTimeout(
-    () => setEnteringBatch(null),
-    enteringBatch ? enteringBatch.durationMs : null,
-    enteringBatch?.key,
-  );
-  const enteringBots = enteringBatch?.bots;
   // On a phone, the Back gesture closes the newest open layer instead of leaving the app.
   useBackLayer(multiviewOpen, () => multiviewOpenPreference.set(false), isMobileSidebar);
   // The chat list is the phone's home screen, so it is not a Back layer (see useMobileSidebar).
@@ -789,123 +714,35 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     bootstrapMe,
     closePanel: () => setPanel(null),
   });
-  function openCreatedBot(bot: Bot) {
-    roster.addCreatedBot(bot);
-    navigate(`/app/${bot.id}`);
-    setPanel(null);
-  }
-  function triggerCreatedBotsFx(created: readonly Bot[]) {
-    if (created.length === 0) return;
-    setEnteringBatch((current) => ({
-      bots: new Map(created.map((bot, index) => [bot.id, index])),
-      key: (current?.key ?? 0) + 1,
-      durationMs: 600 + created.length * 90,
-    }));
-    void import("../lib/fx/bot-create-sounds").then((m) => m.playBotCreateSounds(created.length));
-  }
-
-  async function createBot(
-    inputs: CreateBotDialogInput[],
-    client: RpcClient,
-    onItemCreated?: (index: number) => void,
-  ) {
-    const targetSpaceId = inputs[0]?.spaceId;
-    const revision = navigationRevision.current;
-    const created: Bot[] = [];
-    try {
-      for (let i = 0; i < inputs.length; i += 1) {
-        const bot = await createBotWithVpn(client, inputs[i]!, vpn.refreshVpn);
-        void import("../lib/preferences/bot-sound-assignments-pref").then((m) =>
-          m.provisionBotSounds([bot.id]),
-        );
-        created.push(bot);
-        if (!targetSpaceId) roster.addCreatedBot(bot);
-        onItemCreated?.(i);
-      }
-    } catch (error) {
-      if (created.length > 0) {
-        void bestEffort("refresh bots after partial create", refreshBots());
-      }
-      throw error;
-    }
-    const primary = created[0];
-    dialogs.setCreateBotOpen(false);
-    if (targetSpaceId) {
-      if (primary && navigationRevision.current === revision) {
-        markPendingFocusBot(primary.id);
-        openSpaceChat(targetSpaceId, `/app/${primary.id}`);
-      }
-      return;
-    }
-    if (primary) {
-      openCreatedBot(primary);
-    }
-    triggerCreatedBotsFx(created);
-    if (primary) {
-      await composer.startFocusPrompt(primary.id);
-    }
-    await bestEffort("refresh bots after creating one", refreshBots());
-  }
+  const { enteringBots, openCreatedBot, createBot } = useCreateBots({
+    roster,
+    navigate,
+    navigationRevision,
+    setPanel,
+    openSpaceChat,
+    refreshVpn: vpn.refreshVpn,
+    closeCreateDialog: () => dialogs.setCreateBotOpen(false),
+    startFocusPrompt: composer.startFocusPrompt,
+  });
 
   const multiviewEnabled = bondbotFeatures.multiview.use();
   const bulkMenuBots =
     bulkSelectedBots.length >= 2 || (bulk.allSelected && bulkSelectedBots.length >= 1)
       ? bulkSelectedBots
       : [];
-  const openBulkScreens = useCallback(
-    (targets: readonly BulkBotTarget[]) => {
-      const currentSpaceId = bootstrapMe?.spaceId ?? shellSpaceId;
-      const liveSpaceIds = new Set(
-        bots
-          .filter((bot) => !bot.archivedAt && (!currentSpaceId || bot.spaceId === currentSpaceId))
-          .map((bot) => bot.id),
-      );
-      const selectedSet = new Set(targets.map((target) => target.id));
-      const orderedSelected = orderedVisibleBotIds.filter(
-        (id) => selectedSet.has(id) && liveSpaceIds.has(id),
-      );
-      const targetIds =
-        orderedSelected.length > 0
-          ? orderedSelected
-          : targets.map((target) => target.id).filter((id) => liveSpaceIds.has(id));
-      if (targetIds.length === 0) return;
-      multiview.updateConfig((prev) =>
-        openBotsInMultiviewConfig(prev, targetIds, bots, active?.id, isMobileSidebar),
-      );
-      setMobileSidebarOpen(false);
-      bulk.clearSelection();
-      multiviewOpenPreference.set(true);
-    },
-    [
-      active?.id,
-      bootstrapMe?.spaceId,
-      bots,
-      bulk,
-      isMobileSidebar,
-      multiview,
-      orderedVisibleBotIds,
-      setMobileSidebarOpen,
-      shellSpaceId,
-    ],
-  );
-  const activeSpaceLiveBotIds = useMemo(() => {
-    const currentSpaceId = bootstrapMe?.spaceId ?? shellSpaceId;
-    return new Set(
-      bots
-        .filter((bot) => !bot.archivedAt && (!currentSpaceId || bot.spaceId === currentSpaceId))
-        .map((bot) => bot.id),
-    );
-  }, [bootstrapMe?.spaceId, bots, shellSpaceId]);
-  const hasActiveSpaceBulkSelection = bulkMenuBots.some((target) =>
-    activeSpaceLiveBotIds.has(target.id),
-  );
-  const [selectMessagesRequest, setSelectMessagesRequest] = useState<SelectMessagesRequest | null>(
-    () => readPendingSelectMessages(),
-  );
-  const handleSelectMessagesHandled = useCallback(() => {
-    writePendingSelectMessages(null);
-    setSelectMessagesRequest(null);
-  }, []);
+  const { openBulkScreens, canOpenBulkScreens } = useBulkScreens({
+    bots,
+    currentSpaceId: bootstrapMe?.spaceId ?? shellSpaceId,
+    activeBotId: active?.id,
+    isMobile: isMobileSidebar,
+    multiview,
+    bulk,
+    bulkBots: bulkMenuBots,
+    orderedVisibleBotIds,
+    setMobileSidebarOpen,
+  });
+  const { selectMessagesRequest, requestSelectMessages, handleSelectMessagesHandled } =
+    useSelectMessagesRequest();
   const toggleBotPaused = useCallback(
     (target: { id: string; spaceId: string; paused: boolean }) => {
       void rpc.bots
@@ -928,8 +765,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     bulkBots: bulkMenuBots,
     spaces,
     onOpenBulkDialog: setBulkDialog,
-    onViewBulkScreens:
-      multiviewEnabled && hasActiveSpaceBulkSelection ? openBulkScreens : undefined,
+    onViewBulkScreens: multiviewEnabled && canOpenBulkScreens ? openBulkScreens : undefined,
     rpc,
     sections: botSections,
     spaceId: bootstrapMe?.spaceId,
@@ -943,17 +779,8 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     vpn,
     onTeamVpnConfirm: setTeamVpnChoice,
     onSelectMessagesForBot: (targetBotId, botSpaceId) => {
-      const request = { botId: targetBotId, nonce: Date.now() };
       const currentSpaceId = selectedSpaceId() ?? bootstrapMe?.spaceId;
-      if (botSpaceId && botSpaceId !== currentSpaceId) {
-        writePendingSelectMessages(request);
-      } else {
-        writePendingSelectMessages(null);
-        setSelectMessagesRequest((prev) => ({
-          botId: targetBotId,
-          nonce: Math.max(request.nonce, (prev?.nonce ?? 0) + 1),
-        }));
-      }
+      requestSelectMessages(targetBotId, Boolean(botSpaceId && botSpaceId !== currentSpaceId));
       openSpaceChatLeavingMultiview(botSpaceId, `/app/${targetBotId}`);
     },
   });
@@ -969,56 +796,17 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const showToolActivity = toolActivityPreference.use();
   const enterToSend = composerEnterToSendPreference.use();
   const botPanelOpen = panel === "settings" || panel === "routines" || panel === "pages";
-  const openExpandStorageRef = useRef(computerControls.openExpandStorage);
-  openExpandStorageRef.current = computerControls.openExpandStorage;
-  const onExpandDisk = useMemo(
-    () =>
-      botPanelOpen && active && !multiviewOpen
-        ? () => openExpandStorageRef.current(active)
-        : undefined,
-    [botPanelOpen, active, multiviewOpen],
-  );
-  const computerUsage = useMemo(
-    () =>
-      botPanelOpen && active ? (
-        <Suspense fallback={null}>
-          <BotUsageLine
-            key={active.id}
-            botId={active.id}
-            computer={computerState.computer}
-            onExpandDisk={onExpandDisk}
-          />
-        </Suspense>
-      ) : null,
-    [botPanelOpen, active, computerState.computer, onExpandDisk],
-  );
-  const computerPanel = useMemo(
-    () =>
-      botPanelOpen && active && !multiviewOpen ? (
-        <Suspense fallback={null}>
-          <ShellComputerPanel
-            active={active}
-            computerControls={computerControls}
-            screenBotId={computerState.screenBotId ?? null}
-            shownAbove={screenDockActive}
-            bootstrapMe={bootstrapMe}
-            setBootstrapMe={setBootstrapMe}
-            openSettings={openSettings}
-          />
-        </Suspense>
-      ) : null,
-    [
-      botPanelOpen,
-      active,
-      multiviewOpen,
-      computerControls,
-      computerState.screenBotId,
-      screenDockActive,
-      bootstrapMe,
-      setBootstrapMe,
-      openSettings,
-    ],
-  );
+  const { onExpandDisk, computerUsage, computerPanel } = useBotPanelComputer({
+    botPanelOpen,
+    active,
+    multiviewOpen,
+    computerState,
+    computerControls,
+    screenDockActive,
+    bootstrapMe,
+    setBootstrapMe,
+    openSettings,
+  });
   if (!initialBotsLoaded && !initialLoadFailed) return <PageLoading />;
   const sideChatPanelProps =
     panel === "side-chat"
@@ -1387,19 +1175,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         refreshThread={refreshThread}
         fleetShell={fleetShell}
       />
-      {bulk.externalMarqueeRect ? (
-        <div
-          aria-hidden="true"
-          data-testid="sidebar-marquee-box"
-          className="pointer-events-none fixed z-50 rounded border border-primary/80 bg-primary/15"
-          style={{
-            left: bulk.externalMarqueeRect.left,
-            top: bulk.externalMarqueeRect.top,
-            width: bulk.externalMarqueeRect.width,
-            height: bulk.externalMarqueeRect.height,
-          }}
-        />
-      ) : null}
+      <SidebarMarqueeBox rect={bulk.externalMarqueeRect} />
     </BotsSidebarLayout>
   );
 

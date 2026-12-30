@@ -453,7 +453,7 @@ export function RenameBotSectionDialog({
   );
 }
 
-export type ClearConversationOptions = {
+type ClearConversationOptions = {
   clearConversation: boolean;
   clearMemories: boolean;
   clearSkills: boolean;

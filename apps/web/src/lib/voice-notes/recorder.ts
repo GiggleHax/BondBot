@@ -1,4 +1,5 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { androidApp } from "../platform/android-app";
 import { microphonePreference } from "./microphone-preference";
 import type { LocalVoiceNote, VoiceNoteStore, VoiceNoteTarget } from "./store";
 
@@ -21,18 +22,6 @@ function recordingMimeType(
     typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(type),
 ): string | undefined {
   return PREFERRED_TYPES.find((type) => supported(type));
-}
-
-type AndroidAudioBridge = {
-  resetAudio?: () => void;
-  prepareRecording?: () => void;
-  toast?: (message: string) => void;
-};
-
-function androidApp(): AndroidAudioBridge | undefined {
-  return typeof window === "undefined"
-    ? undefined
-    : (window as unknown as { BondBotNative?: AndroidAudioBridge }).BondBotNative;
 }
 
 /**

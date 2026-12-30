@@ -168,8 +168,8 @@ jobs:
       - name: Fuses and native smoke test
         working-directory: apps/desktop
         run: |
-          node scripts/verify-fuses.cjs out/win-unpacked/Rakazo.exe
-          out/win-unpacked/Rakazo.exe --native-smoke-test
+          node scripts/verify-fuses.cjs out/win-unpacked/BondBot.exe
+          out/win-unpacked/BondBot.exe --native-smoke-test
       - name: Postgres
         run: |
           pgbin="$(cygpath "$PGBIN")"

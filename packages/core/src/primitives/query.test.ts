@@ -9,6 +9,7 @@ import {
   notificationResumeState,
   writeSaved,
 } from "./query.js";
+import { refreshQueriesAfterSignal } from "./query-refresh.js";
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
@@ -164,6 +165,37 @@ describe("saves", () => {
     resolvers[1]?.();
     await expect(saveRefresh).resolves.toBe("second");
     await expect(eventRefresh).resolves.toBe("second");
+  });
+
+  // Both cancel the request, and the query then answers it with the value it already held.
+  it.each([
+    [
+      "the only screen showing that data closes",
+      (_queryKey: QueryKey, close: () => void) => close(),
+    ],
+    [
+      "a live update restarts its request",
+      (queryKey: QueryKey) => void refreshQueriesAfterSignal(client, { queryKey }),
+    ],
+  ])("resends a refresh for the value after the change when %s", async (_name, interrupt) => {
+    const queryKey = key("fresh-interrupted-test");
+    client.setQueryData(queryKey, "before change");
+    const arrived = deferred<string>();
+    const queryFn = vi.fn(({ signal }: { signal: AbortSignal }) => {
+      const aborted = deferred<string>();
+      signal.addEventListener("abort", () => aborted.reject(signal.reason));
+      return Promise.race([arrived.promise, aborted.promise]);
+    });
+    const close = new QueryObserver(client, { queryKey, staleTime: Infinity, queryFn }).subscribe(
+      () => {},
+    );
+    const refresh = fetchFresh(client, { queryKey, queryFn }, { resend: true });
+    await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+    interrupt(queryKey, close);
+    await vi.waitFor(() => expect(queryFn.mock.calls.length).toBeGreaterThan(1));
+    arrived.resolve("after change");
+    await expect(refresh).resolves.toBe("after change");
+    close();
   });
 
   it("isolates in-flight refresh tracking per QueryClient", async () => {

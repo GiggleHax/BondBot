@@ -1,7 +1,6 @@
 import type { BotVpnStatus, ComputerVpnOverview } from "@rakazo/contracts";
 import { expect, it } from "vitest";
 import {
-  dismissibleOpsecWarningIds,
   duplicateProfileIps,
   filterIgnoredOpsecWarnings,
   isOpsecWarningIgnorable,
@@ -122,7 +121,6 @@ it("filters dismissed non-leak warnings while keeping leak warnings visible", ()
   expect(isOpsecWarningIgnorable(shared)).toBe(true);
   expect(isOpsecWarningIgnorable(wrongCountry)).toBe(true);
   expect(isOpsecWarningIgnorable(leak)).toBe(false);
-  expect(dismissibleOpsecWarningIds(warnings)).not.toContain(leak.id);
 
   const filtered = filterIgnoredOpsecWarnings(warnings, new Set([shared.id, leak.id]));
   expect(filtered.map((warning) => warning.id)).not.toContain(shared.id);

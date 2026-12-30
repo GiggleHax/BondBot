@@ -7,7 +7,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMenuState } from "../chat/chat-context-menu";
-import type { DirectFileTarget } from "../composer/use-composer-actions";
+import type { DirectFileTarget } from "../composer/composer-actions";
 import { SidebarRoster } from "./sidebar-roster";
 import { sidebarGroupsForSpaces } from "./space-sidebar";
 
