@@ -45,8 +45,10 @@ beforeEach(() => {
   scrollRef = { current: container };
 });
 
-afterEach(() => {
+afterEach(async () => {
   act(() => root.unmount());
+  // A chunk still loading when the file ends would reject after its environment is gone.
+  await vi.dynamicImportSettled();
   container.remove();
   vi.unstubAllGlobals();
 });

@@ -584,7 +584,7 @@ describe("updater orchestration", () => {
       listed: ok("20260101000000_init,20260201000000_drop_column"),
       expected: "20260101000000_init,20260201000000_drop_column",
     },
-    { listed: failed("No such image: ghcr.io/elie222/rakazo/app:v1.0.0"), expected: undefined },
+    { listed: failed("No such image: ghcr.io/gigglehax/bondbot/app:v1.0.0"), expected: undefined },
   ])(
     "passes the running release's migrations to the migration run: $expected",
     async ({ listed, expected }) => {
@@ -606,7 +606,7 @@ describe("updater orchestration", () => {
       });
       expect(((await response.json()) as ServerUpdateRun).ok).toBe(true);
       expect(listings).toEqual([
-        expect.arrayContaining(["--pull", "never", "ghcr.io/elie222/rakazo/app:v1.0.0"]),
+        expect.arrayContaining(["--pull", "never", "ghcr.io/gigglehax/bondbot/app:v1.0.0"]),
       ]);
       expect(composeEnv).toHaveLength(1);
       expect(composeEnv[0]?.RAKAZO_DEPLOYED_MIGRATIONS).toBe(expected);

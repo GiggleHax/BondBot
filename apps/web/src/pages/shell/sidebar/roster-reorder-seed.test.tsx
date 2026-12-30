@@ -123,8 +123,10 @@ beforeEach(() => {
   window.history.replaceState({ idx: 0 }, "", "/app/a");
   root = createRoot(document.createElement("div"));
 });
-afterEach(() => {
+afterEach(async () => {
   act(() => root.unmount());
+  // A chunk still loading when the file ends would reject after its environment is gone.
+  await vi.dynamicImportSettled();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });

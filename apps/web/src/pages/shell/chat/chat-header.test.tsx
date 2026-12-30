@@ -41,7 +41,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
 vi.mock("../../../components/ConnectionBars", () => ({ ConnectionBars: () => null }));
 vi.mock("./session-usage-control", () => ({
   ContextRing: () => null,
-  MobileSessionUsageRow: () => null,
+  MobileSessionUsageRow: () => <div data-testid="mobile-usage-row" />,
   SessionUsagePopover: (props: Record<string, unknown>) => {
     sessionUsageCalls.push(props);
     return null;
@@ -137,8 +137,11 @@ it("opens the invite with both rewards and copies the link", async () => {
   billing.status = { referral: { url: "https://example.test/sign-up?ref=abc", rewards: 2 } };
   renderHeader();
   act(() => gift()!.click());
-  await act(() => vi.dynamicImportSettled());
-  const dialog = container.querySelector('[role="dialog"]')!;
+  const dialog = await vi.waitFor(() => {
+    const shown = container.querySelector('[role="dialog"]');
+    expect(shown).not.toBeNull();
+    return shown!;
+  });
   expect(dialog.textContent).toContain("Give a friend 2 weeks free");
   expect(dialog.textContent).toContain("They get 2 weeks free.");
   expect(dialog.textContent).toContain(
@@ -157,7 +160,7 @@ it("opens the invite with both rewards and copies the link", async () => {
   expect(dialog.textContent).toContain("Copied");
 });
 
-it("offers the invite from the More menu on a narrow screen", () => {
+it("offers the invite from the More menu on a narrow screen", async () => {
   billing.status = { referral: { url: "https://example.test/sign-up?ref=abc", rewards: 2 } };
   renderHeader();
   expect(document.body.textContent).not.toContain("Invite a friend");
@@ -167,21 +170,22 @@ it("offers the invite from the More menu on a narrow screen", () => {
     button.textContent?.includes("Invite a friend"),
   )!;
   act(() => invite.click());
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-    "Give a friend 2 weeks free",
+  await vi.waitFor(() =>
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Give a friend 2 weeks free",
+    ),
   );
 });
 
-it("avoids mounting desktop SessionUsagePopover on mobile and aligns mobile menu sub-popover bottom/end", () => {
+it("shows usage as a row in the More menu on a phone, not as the desktop popover", async () => {
   window.innerWidth = 390;
-  sessionUsageCalls.length = 0;
   renderHeader();
-  // Desktop SessionUsagePopover is skipped on mobile; MobileHeaderMenu is closed so 0 instances mount.
-  expect(sessionUsageCalls).toHaveLength(0);
-
+  await act(() => vi.dynamicImportSettled());
   act(() => container.querySelector<HTMLButtonElement>('[aria-label="More"]')!.click());
-  expect(sessionUsageCalls).toHaveLength(1);
-  expect(sessionUsageCalls[0]).toMatchObject({ side: "bottom", align: "end" });
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-testid="mobile-usage-row"]')).not.toBeNull(),
+  );
+  expect(sessionUsageCalls).toHaveLength(0);
 });
 
 it("auto-opens MeetingsDialog on calendar OAuth return even while the desktop Meetings button is hidden", async () => {

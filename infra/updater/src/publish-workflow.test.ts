@@ -216,9 +216,9 @@ describe("server image publish workflow", () => {
       expect(job?.concurrency?.queue).toBe("max");
       expect(job?.concurrency?.["cancel-in-progress"]).toBe(false);
     }
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-    expect(workflow.jobs["build-depot"].concurrency?.group).toBe(
-      "publish-image-${{ matrix.name }}",
+    // Without a Depot project the skipped job must not wait behind another push's images.
+    expect(workflow.jobs["build-depot"].concurrency?.group).toContain(
+      "vars.DEPOT_PROJECT_ID != '' && format('publish-image-{0}', matrix.name)",
     );
     // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
     expect(workflow.jobs.publish.concurrency?.group).toBe("publish-image-${{ matrix.name }}");

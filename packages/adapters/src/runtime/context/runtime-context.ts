@@ -696,6 +696,8 @@ export function createRuntimeContextPolicy(
     };
     const prepared = built ?? {
       ...previous.lastBuilt,
+      // The turn's opening decision was reported with its first request; an append makes none.
+      decision: { ...previous.lastBuilt.decision, turnReuse: undefined },
       cacheRequest: cache.stamp({ ...previous.lastBuilt.cacheRequest }),
     };
     return commit({ ...ctx, messages }, prepared, projection, model, {
