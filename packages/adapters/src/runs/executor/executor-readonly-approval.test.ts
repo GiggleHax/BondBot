@@ -6051,9 +6051,9 @@ describe("a click that completes a purchase on a website", () => {
     });
 
     it.each([
-      ["someone else in a shared chat started the run", "channel"],
-      ["an outside message joined the run", "steering"],
-    ] as const)("still asks when %s", async (_case, source) => {
+      ["refuses when someone else in a shared chat started the run", "channel"],
+      ["still asks when an outside message joined the run", "steering"],
+    ] as const)("%s", async (_case, source) => {
       const page = pageBrowser();
       const f = fixture({
         builtin: true,
@@ -6072,7 +6072,11 @@ describe("a click that completes a purchase on a website", () => {
       f.setCalls([payCall()]);
       await f.run();
       expect(page.acts).toEqual([]);
-      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+      if (source === "channel") {
+        expect(f.results).toEqual([
+          { error: "This tool is unavailable after a shared-channel message." },
+        ]);
+      } else expect(f.pauseRunForInput).toHaveBeenCalledOnce();
       expect(f.spending.payments).toEqual([]);
     });
 

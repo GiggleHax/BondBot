@@ -233,7 +233,9 @@ export function describeToolActivity(
   if (tool?.label) return tool.label;
   const formatter = Object.hasOwn(TOOL_ACTIVITY, toolName) ? TOOL_ACTIVITY[toolName] : undefined;
   if (formatter) {
-    return typeof formatter === "string" ? formatter : formatter(record, (value) => formatActivityDetail(value, detailLimit));
+    return typeof formatter === "string"
+      ? formatter
+      : formatter(record, (value) => formatActivityDetail(value, detailLimit));
   }
   const mcp = toolName.match(/^mcp__(.+?)__(.+)$/);
   if (mcp?.[1] && mcp[2]) return `Using ${mcp[1]}: ${humanizeToolName(mcp[2]).toLowerCase()}`;

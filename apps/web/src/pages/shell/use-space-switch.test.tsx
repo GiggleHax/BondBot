@@ -33,7 +33,7 @@ vi.mock("../../lib/chat/first-frame", () => ({ firstFrameThread: state.firstFram
 vi.mock("../../lib/bootstrap-target", () => ({
   initialBootstrapTarget: () => ({ botId: "target" }),
 }));
-vi.mock("../../lib/calls/call-session", () => ({
+vi.mock("../../lib/calls/call-runtime-store", () => ({
   getSnapshot: state.call,
   isLeavingSession: state.leavingSession,
 }));

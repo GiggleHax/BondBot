@@ -76,10 +76,9 @@ import { takeFocusPrompt } from "../bots/create-bot-in-space";
 import type { PendingAttachment } from "../chat/chat-shared";
 import type { usePointAsk } from "../point-ask/use-point-ask";
 import type { useShellNavigation } from "../use-shell-navigation";
+import type { ComposerTranscriptProps, RetryTarget } from "./composer-transcript-props";
 import type { ArmedQuote } from "./use-composer-reply";
 import { useComposerReply } from "./use-composer-reply";
-
-import type { ComposerTranscriptProps, RetryTarget } from "./composer-transcript-props";
 
 type ThreadRefresh = RefObject<(id: string) => Promise<ThreadSnapshot>>;
 

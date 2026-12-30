@@ -185,9 +185,7 @@ it("sets the mode, says what it does, and lists Auto only when an approval model
     });
     await vi.waitFor(() =>
       expect(
-        button(container, "Turbo", '[data-testid="approval-mode"]')?.getAttribute(
-          "aria-pressed",
-        ),
+        button(container, "Turbo", '[data-testid="approval-mode"]')?.getAttribute("aria-pressed"),
       ).toBe("true"),
     );
     expect(container.querySelector('[data-testid="approval-away-mode"]')).not.toBeNull();

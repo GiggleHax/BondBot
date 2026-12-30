@@ -161,11 +161,11 @@ describe("modelSettingsThinkingLevels", () => {
       modelId: "main",
       thinkingLevel: "high",
       preferenceModelId: "saved",
-      preferenceThinkingLevel: "low",
+      preferenceThinkingLevel: "medium",
       modelDefaults: { main: { reasoning: true }, saved: { reasoning: true } },
     });
-    expect(modelSettingsForm(connection, undefined, "main").fields.thinkingLevel).toBe("medium");
-    expect(modelSettingsForm(connection, undefined, "saved").fields.thinkingLevel).toBe("low");
+    expect(modelSettingsForm(connection, undefined, "main").fields.thinkingLevel).toBe("low");
+    expect(modelSettingsForm(connection, undefined, "saved").fields.thinkingLevel).toBe("medium");
   });
 
   it("uses the chosen protocol's efforts while editing and follows the connection again on reset", () => {

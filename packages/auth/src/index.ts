@@ -72,8 +72,8 @@ import type { OidcConfig } from "./oidc.js";
 import { isCurrentOidcAccount, oidcDiscovery } from "./oidc.js";
 import { passkeyRelyingParty, passkeySignIn } from "./passkey.js";
 import { PHONE_PAIRING_CODE_PREFIX, phonePairing } from "./phone-pairing.js";
-import { authRateLimitOptions, CREDENTIAL_PATHS, emailRateLimit } from "./rate-limit.js";
 import { pinPassword } from "./pin-password.js";
+import { authRateLimitOptions, CREDENTIAL_PATHS, emailRateLimit } from "./rate-limit.js";
 import { signupAdmission } from "./signup/admission.js";
 import type { AppleProviderConfig, GoogleProviderConfig, SocialAuthConfig } from "./social.js";
 import {

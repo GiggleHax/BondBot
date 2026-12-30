@@ -19,17 +19,7 @@ import {
   DialogTitle,
   Spinner,
 } from "@rakazo/ui-web";
-import {
-  Check,
-  Code2,
-  Copy,
-  Download,
-  FileText,
-  Maximize,
-  Play,
-  Share2,
-  X,
-} from "lucide-react";
+import { Check, Code2, Copy, Download, FileText, Maximize, Play, Share2, X } from "lucide-react";
 import type { RefObject } from "react";
 import { Suspense, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useCopyText } from "../../lib/copy-text";

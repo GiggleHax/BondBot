@@ -60,7 +60,6 @@ import { desktopBridge } from "../../lib/platform/desktop";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
-import { useWorkspaceApps } from "../../lib/use-lab";
 import { useAppRail } from "../shell/app-rail";
 
 type CalendarMode = "month" | "agenda";

@@ -18,8 +18,8 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { includedDecisionModel, passConfidenceFloor } from "../../approvals/decision-models.js";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
-import { clearReasoningBuffer } from "../../reasoning-capture.js";
 import { nativeLiveMemory } from "../../memory/native-live-memory.js";
+import { clearReasoningBuffer } from "../../reasoning-capture.js";
 import { prepareRoutineScript } from "../../routines/routine-script.js";
 import {
   isPersonalCheckIn,

@@ -636,16 +636,10 @@ function SessionApp() {
                         <Route path="/app/calendar" element={<CalendarPage />} />
                       </Route>
                     ) : null}
-                    <Route
-                      path="/app/board"
-                      element={<Navigate to="/app/collections" replace />}
-                    />
+                    <Route path="/app/board" element={<Navigate to="/app/collections" replace />} />
                     <Route element={<CallLayout />}>
                       <Route path="/app/collections" element={<CollectionsPage />} />
-                      <Route
-                        path="/app/collections/:collectionId"
-                        element={<CollectionsPage />}
-                      />
+                      <Route path="/app/collections/:collectionId" element={<CollectionsPage />} />
                     </Route>
                   </Route>
                   <Route element={<CallLayout />}>

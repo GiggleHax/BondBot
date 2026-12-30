@@ -36,7 +36,7 @@ vi.mock("../../../lib/bootstrap", () => ({
   primeSpaceBootstrap: state.prime,
   discardPrimedBootstrap: () => {},
 }));
-vi.mock("../../../lib/calls/call-session", () => ({
+vi.mock("../../../lib/calls/call-runtime-store", () => ({
   getSnapshot: () => null,
   isLeavingSession: () => false,
 }));

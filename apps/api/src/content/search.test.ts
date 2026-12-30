@@ -344,6 +344,7 @@ it("finds a meeting transcript by its recorded words, not by the note around the
             botId: "bot-1",
             botName: "Bot",
             blocks: [{ kind: "text", text: meetingTranscriptMessage("R&D ships on Friday") }],
+            createdAt: new Date("2026-12-01T00:00:00.000Z"),
           },
         ]
       : [],

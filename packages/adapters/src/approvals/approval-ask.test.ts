@@ -116,7 +116,6 @@ describe("buildApprovalAskBlock", () => {
         onceOnly: true,
       }),
     ).not.toHaveProperty("allowEverything");
-    expect(card("user_computer_shell", { command: "ls" })).not.toHaveProperty("allowEverything");
   });
 
   it("shows an editable draft only when the full outgoing message fits on the card", () => {

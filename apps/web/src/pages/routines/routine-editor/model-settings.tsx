@@ -7,7 +7,6 @@ import {
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
   Button,
-  Checkbox,
   Field,
   FieldLabel,
   OptionSelect,

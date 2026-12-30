@@ -62,6 +62,11 @@ export function useOpenSpaceChat({
       const startedNavigation = ++navigationRevision.current;
       const startedOverlay = overlayRevision.current;
       const startedIndex = window.history.state?.idx;
+      const startedPath = window.location.pathname;
+      // Opening settings adds a history entry over the same page; that is not leaving it.
+      const samePlace = () =>
+        startedIndex === window.history.state?.idx ||
+        (startedOverlay !== overlayRevision.current && startedPath === window.location.pathname);
       const previousEffective = selectedSpaceId() ?? bootstrapSpaceId;
       // Persist the active space (including primary) so voice/RPC headers match the chat.
       if (previousEffective === spaceId) {
@@ -73,9 +78,7 @@ export function useOpenSpaceChat({
       const startedAt = window.location.pathname;
       const decision = () =>
         spaceSwitchDecision(
-          live() &&
-            startedNavigation === navigationRevision.current &&
-            startedIndex === window.history.state?.idx,
+          live() && startedNavigation === navigationRevision.current && samePlace(),
           startedAt,
           window.location.pathname,
           Boolean(getCallSnapshot()),

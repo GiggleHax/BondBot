@@ -974,7 +974,9 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
           error={error}
           showingSaved={showingSaved && errorFromFetch}
           retry={
-            showRetry ? { onPress: () => retryRefresh.run(), busy: retryRefresh.pending } : undefined
+            showRetry
+              ? { onPress: () => retryRefresh.run(), busy: retryRefresh.pending }
+              : undefined
           }
         />
       </>

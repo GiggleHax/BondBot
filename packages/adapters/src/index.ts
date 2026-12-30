@@ -211,11 +211,11 @@ export {
   compatibleModelPricing,
 } from "./models/endpoints/compatible-model-pricing.js";
 export { dataRetentionForConnect } from "./models/endpoints/data-retention.js";
+export { daybreakForConnect } from "./models/endpoints/daybreak.js";
 export {
   type ListedModelPricing,
   listedModelPricing,
 } from "./models/endpoints/listed-model-details.js";
-export { daybreakForConnect } from "./models/endpoints/daybreak.js";
 export * from "./models/endpoints/openai-compatible-url.js";
 export * from "./models/endpoints/openrouter-usage.js";
 export * from "./models/model-ai-recipient.js";

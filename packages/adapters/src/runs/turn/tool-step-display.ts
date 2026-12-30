@@ -1,5 +1,6 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { StepCallTimes } from "@rakazo/contracts";
+import { humanizeToolName } from "@rakazo/core";
 import { redactKeptToolText } from "../../integrations/connector-safety.js";
 import { clipToolResultText } from "../../runtime/pi/pi-runtime-limits.js";
 import { describeToolActivity } from "../../runtime/pi/tools/tool-activity.js";
@@ -71,5 +72,5 @@ export function toolStepDisplay(
     secrets,
   );
   // Nothing better than the tool's name is known, and the step's label already says that.
-  return title === `Using ${event.name}` ? {} : { title };
+  return title === `Using ${humanizeToolName(event.name).toLowerCase()}` ? {} : { title };
 }

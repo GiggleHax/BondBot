@@ -3792,7 +3792,7 @@ describe("answerRunInput approvals", () => {
     // Only Turbo changes; whether Auto was on stays as it was.
     expect(tx.userActionAutoReviewPreference.upsert).toHaveBeenCalledWith({
       where: { userId: "user-1" },
-      create: { userId: "user-1", enabled: true, skipApprovals: true },
+      create: { userId: "user-1", awayMode: null, enabled: true, skipApprovals: true },
       update: { skipApprovals: true },
     });
     expect(tx.userActionApprovalRule.upsert).not.toHaveBeenCalled();

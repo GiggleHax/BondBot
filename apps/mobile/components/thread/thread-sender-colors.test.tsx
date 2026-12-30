@@ -82,6 +82,7 @@ vi.mock("../cards/McpApprovalCard", () => ({ McpApprovalCard: () => null }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../native/native-action-button", () => ({ NativeActionButton: () => null }));
 
+import { mobileTokens } from "../../lib/appearance/appearance";
 import { hasSenderLabelContent, MessageBubble } from "./message-bubble";
 
 type BubbleProps = ComponentProps<typeof MessageBubble>;
@@ -314,7 +315,7 @@ it.each([
       expect(stockBubble).toBeDefined();
       expect(renderOutgoing("#FF781C")).toContain(`background-color:${stockBubble!.background}`);
 
-      expect(renderOutgoing("#FFFFFF")).toContain(`background-color:${tokens.chatUser}`);
+      expect(renderOutgoing("#FFFFFF")).toContain(`background-color:${mobileTokens().chatUser}`);
     } finally {
       appearanceState.scheme = "dark";
     }

@@ -3,6 +3,15 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.46.0 / 1.48.0 (2026-12-30)  Runaway Redraw Fix & Upstream Rakazo v0.49.0 Sync
+
+- **Endless background work stopped**: every open BondBot window was redrawing itself without pause as soon as the server reported its version, which kept one CPU core busy and made typing, scrolling and streaming sluggish. The update check now settles after one pass.
+- **Upstream Rakazo v0.49.0 sync**: merged 475 more upstream commits, including instant chat switching, a **When you're away** approval mode, live voice fixes, clearer provider error messages and better mobile sign-in recovery, with every BondBot theme, sound, avatar, VPN control and Turbo mode kept.
+- **Release notes only when they are news**: a browser that has never run BondBot no longer opens on the **BondBot updated** pop-up.
+- **Links survive a space switch**: opening settings while another space loads no longer drops the linked message.
+- **Smaller fixes**: replies that contain "]:" stream as smoothly as others, and a step no longer repeats its own tool name.
+- **Boards removed**: upstream retired Space boards; old board links now open Collections.
+
 ## v0.45.0 / 1.47.0 (2026-12-25)  Upstream Rakazo v0.42.0 Sync, Chat Crash Fix & Audit
 
 - **Upstream Rakazo v0.42.0 sync**: merged about 680 more upstream commits (plus the v0.43.1 updater fixes) with every BondBot theme, sound, avatar, VPN control and Turbo mode kept.

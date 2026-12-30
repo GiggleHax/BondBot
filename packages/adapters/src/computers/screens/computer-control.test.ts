@@ -389,6 +389,7 @@ describe("computer control leases", () => {
         awakeUntil: null,
         lastForegroundAt: null,
         runningSince: null,
+        providerStartedAt: null,
         controlHolder: "user",
       },
     });

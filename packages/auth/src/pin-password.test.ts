@@ -53,6 +53,9 @@ function fixture() {
       findUnique: vi.fn(async () => ({ locale: null })),
     },
     pageApp: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    oauthConsent: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    oauthRefreshToken: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    oauthAccessToken: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     $transaction: vi.fn(async (run: ((tx: unknown) => Promise<unknown>) | Promise<unknown>[]) =>
       Array.isArray(run) ? Promise.all(run) : run(prisma),
     ),

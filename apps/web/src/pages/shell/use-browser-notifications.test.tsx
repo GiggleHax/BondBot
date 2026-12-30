@@ -195,7 +195,8 @@ afterEach(() => {
 });
 
 describe("useBrowserNotifications chat alerts", () => {
-  it("offers audible completions once and falls back when the panel declines or disconnects", async () => {
+  // BondBot plays its own chat sounds, so the panel and the system stay silent.
+  it("offers completions silently once and falls back when the panel declines or disconnects", async () => {
     const previewReply = vi
       .fn()
       .mockResolvedValueOnce(true)
@@ -208,7 +209,7 @@ describe("useBrowserNotifications chat alerts", () => {
       "thread-b",
       "The report is ready.",
       "completion",
-      true,
+      false,
     );
     expect(shown()).toEqual([]);
     await send({ body: "Second" });
@@ -216,9 +217,9 @@ describe("useBrowserNotifications chat alerts", () => {
     await send({ kind: "failure", body: "Failed" });
     expect(previewReply).toHaveBeenCalledTimes(3);
     expect(FakeNotification.shown.map((n) => [n.options.body, n.options.silent])).toEqual([
-      ["Second", false],
-      ["Third", false],
-      ["Failed", false],
+      ["Second", true],
+      ["Third", true],
+      ["Failed", true],
     ]);
   });
 
