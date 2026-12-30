@@ -21,6 +21,7 @@ const ChatFindBar = lazyComponent(() =>
 export function ChatColumn({
   drawerOpen,
   covered,
+  besideComputer,
   findOpen,
   findInputRef,
   onCloseFind,
@@ -38,6 +39,8 @@ export function ChatColumn({
   drawerOpen: boolean;
   /** A side panel covers the chat. */
   covered: boolean;
+  /** Raised over the fullscreen computer, in the room its overlay leaves. */
+  besideComputer: boolean;
   findOpen: boolean;
   findInputRef: RefObject<HTMLInputElement | null>;
   onCloseFind: () => void;
@@ -76,11 +79,16 @@ export function ChatColumn({
       ref={setDropZone}
       data-space-switch="main"
       data-chat-surface={lightSurface ? "light" : undefined}
+      data-beside-computer={besideComputer || undefined}
       aria-hidden={drawerOpen || undefined}
       inert={drawerOpen || covered}
       onPointerDown={onEmptyAreaPointerDown}
       style={surfaceStyle}
-      className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+      className={`isolate flex min-h-0 min-w-0 flex-col bg-background ${
+        besideComputer
+          ? "absolute inset-y-0 start-0 z-40 w-80 border-e border-sidebar-border lg:w-96"
+          : "relative flex-1"
+      }`}
     >
       <ThemeBackdrop />
       {/* Inside main so the composer and its menus stay above it. */}

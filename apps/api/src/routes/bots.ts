@@ -29,6 +29,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   appendCancelledRunEvents,
   assertCanChangeBot,
+  assertCanRestoreLockedBot,
   botAsSeenBy,
   botProfileLabelsChanged,
   cancelRunsInTransaction,
@@ -66,7 +67,7 @@ import { clearOrphanDedicatedVpn } from "../computer-vpn.js";
 import { botEmailRoutes } from "../email/bot-email-address.js";
 import { recordModelSwitch } from "../model-switch-note.js";
 import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/routine-resume.js";
-import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
+import { changedBotSettings, proactiveSettingsChange } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
 import { botDetailsRoutes } from "./bot-details.js";
@@ -380,6 +381,8 @@ export function botsRoutes(ctx: RouterContext) {
           input.notifyOnFinish,
         );
         const writesShared =
+          input.isPrimary !== undefined ||
+          input.proactiveEnabled !== undefined ||
           Object.values(data).some((value) => value !== undefined) ||
           input.expectedInstructions !== undefined ||
           input.expectedSettings !== undefined ||
@@ -395,7 +398,11 @@ export function botsRoutes(ctx: RouterContext) {
             spaceId: context.actor.spaceId,
             threadId: existing.thread.id,
             botId: input.botId,
+            isPrimary: input.isPrimary,
+            proactiveEnabled: input.proactiveEnabled,
             emitBotUpdated:
+              input.isPrimary !== undefined ||
+              input.proactiveEnabled !== undefined ||
               botProfileLabelsChanged({ ...input, avatarSet }) ||
               input.expectedSettings !== undefined ||
               input.dailyCheckIns !== undefined ||
@@ -441,9 +448,6 @@ export function botsRoutes(ctx: RouterContext) {
             { botId: input.botId, spaceId: context.actor.spaceId, userId: context.actor.userId },
             ownMute.notify,
           );
-        for (const setting of changedBotSettings(before, input)) {
-          deps.analytics?.capture(context.actor.userId, { name: "bot_setting_changed", setting });
-        }
         await recordModelSwitch(deps, context.actor.spaceId, existing, input);
         if (providerSwitched) {
           // Rotate session cache affinity on cross-provider switches for clean handoff.
@@ -457,7 +461,13 @@ export function botsRoutes(ctx: RouterContext) {
             spaceIds: [context.actor.spaceId],
           });
         }
-        return repos.getBotView(context.actor, input.botId);
+        const view = await repos.getBotView(context.actor, input.botId);
+        const change = proactiveSettingsChange(existing, view, context.actor.userId, input);
+        if (change) deps.analytics?.capture(context.actor.userId, change);
+        for (const setting of changedBotSettings(before, input)) {
+          deps.analytics?.capture(context.actor.userId, { name: "bot_setting_changed", setting });
+        }
+        return view;
       }),
       getAccess: authed.bots.getAccess.handler(({ context, input }) =>
         getBotAccess(deps.prisma, context.actor, input.botId),
@@ -728,7 +738,9 @@ export function botsRoutes(ctx: RouterContext) {
           metadata: { procedure: "bots.revealWebhookSecret", kind: "webhook", botId: bot.id },
         });
         const origin = deps.env.publishedInboundOrigin;
-        return origin ? { secret, url: botInboundUrl(origin, bot.id, "webhook") } : { secret };
+        if (!origin) return { secret };
+        const inbound = (kind: "webhook" | "github") => botInboundUrl(origin, bot.id, kind);
+        return { secret, url: inbound("webhook"), githubUrl: inbound("github") };
       }),
     },
     groups: {
@@ -784,13 +796,12 @@ export function botsRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       restore: authed.groups.restore.handler(async ({ context, input }) => {
-        await groupRepos.restoreGroup(context.actor, input.groupId);
+        const botIds = await groupRepos.restoreGroup(
+          context.actor,
+          input.groupId,
+          assertCanRestoreLockedBot,
+        );
         // Its archived bots came back with it, and so do the routines archiving them turned off.
-        const members = await deps.prisma.chatGroupMember.findMany({
-          where: { groupId: input.groupId, group: { spaceId: context.actor.spaceId } },
-          select: { botId: true },
-        });
-        const botIds = members.map((member) => member.botId);
         await resumeRoutinesAfterRestore(deps, context.actor.userId, botIds);
         await templateListingChanged(await anySharedAsTemplate(deps.prisma, botIds));
         return { ok: true as const };

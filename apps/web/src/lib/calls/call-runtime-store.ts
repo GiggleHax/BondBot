@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
+import { registerCallRuntimeHooks, setActiveCall } from "./call-runtime-hooks.js";
 import type { CallState, StartCallOptions } from "./call-state.js";
-import { stopDictationIfLoaded } from "./dictation-activity.js";
+import { isDictationActive, stopDictationIfLoaded } from "./dictation-activity.js";
 import { publishSignedInUser, watchOtherTabs } from "./signed-in-user.js";
 
 interface CallEngineHandlers {
@@ -34,6 +35,7 @@ export function getSnapshot(): CallState | null {
 
 export function setCallSnapshot(next: CallState | null): void {
   state = next;
+  setActiveCall(next !== null);
   for (const watcher of [...watchers]) watcher();
 }
 
@@ -106,3 +108,13 @@ export async function endCallBeforeSignOutLazy(): Promise<void> {
   leaving = true;
   stopDictationIfLoaded("cancel");
 }
+
+// Works before the call engine loads, so entry modules get identity and sign-out handling at once.
+registerCallRuntimeHooks({
+  syncCallIdentity,
+  endCallBeforeSignOut: endCallBeforeSignOutLazy,
+  forgetSignedInUser,
+  sessionChangedUnderPage,
+  // `call-activity` replaces this with its own check, which also knows meetings, once it loads.
+  voiceWorkInProgress: () => state !== null || isDictationActive(),
+});

@@ -27,15 +27,24 @@ export function shippedRandom(seed: number): () => number {
   };
 }
 
+/** Neutral palette entries stay opt-in; custom photo avatars fall back to a chromatic bot hue. */
+const NOT_PHOTO_FALLBACK_COLORS = new Set(["white", "gray"]);
+const PHOTO_FALLBACK_COLORS = BOT_COLOR_LIST.filter(({ id }) => !NOT_PHOTO_FALLBACK_COLORS.has(id));
+
+function fallbackPaletteColor(identity: string, palette: readonly BotColorDef[]): BotColorDef {
+  const seed = (shippedHash(identity) ^ Math.imul(1, 2654435769)) >>> 0;
+  const index = Math.floor(shippedRandom((seed ^ 2654435769) >>> 0)() * palette.length);
+  return palette[index % palette.length] ?? palette[0]!;
+}
+
 export function resolvePersonaColorDef(
   identity: string,
   explicitColor?: string | null,
 ): BotColorDef {
   if (explicitColor) {
-    if (explicitColor.includes("::")) {
-      const parsed = parseBotAvatarValue(explicitColor);
-      if (parsed.kind === "shape" || parsed.kind === "color") explicitColor = parsed.color;
-    }
+    const parsed = parseBotAvatarValue(explicitColor);
+    if (parsed.kind === "image") return fallbackPaletteColor(identity, PHOTO_FALLBACK_COLORS);
+    if (parsed.kind === "shape" || parsed.kind === "color") explicitColor = parsed.color;
     const clean = explicitColor.toLowerCase();
     const foundById = botPaletteColor(explicitColor);
     if (foundById) return foundById;
@@ -47,9 +56,7 @@ export function resolvePersonaColorDef(
       return { id: "custom", name: "Custom", hex: explicitColor };
     }
   }
-  const seed = (shippedHash(identity) ^ Math.imul(1, 2654435769)) >>> 0;
-  const index = Math.floor(shippedRandom((seed ^ 2654435769) >>> 0)() * BOT_COLOR_LIST.length);
-  return BOT_COLOR_LIST[index % BOT_COLOR_LIST.length] ?? BOT_COLOR_LIST[0]!;
+  return fallbackPaletteColor(identity, BOT_COLOR_LIST);
 }
 
 /** Deep and muted: the bot's hue is a hint on a dark bubble, never a bright block. */
@@ -62,16 +69,18 @@ const BUBBLE_TEXT_CONTRAST = 3;
 /**
  * Your messages in a bot's chat sit on a dark bubble tinted with that bot's hue under white
  * text. Lightness and saturation are fixed, so every bot's bubble is equally quiet and readable.
- * Photo and white avatars keep the neutral bubble.
+ * Photo avatars get a stable hue from the bot's identity; white avatars keep the neutral bubble.
  */
 export function chatUserBubbleColors(
   avatarValue: string,
   identity: string,
 ): { background: string; foreground: string } | undefined {
   const parsed = parseBotAvatarValue(avatarValue);
-  if (parsed.kind === "image") return undefined;
-  const def = resolvePersonaColorDef(identity, parsed.kind === "other" ? undefined : parsed.color);
-  if (def.id === "white") return undefined;
+  const def =
+    parsed.kind === "image" || parsed.kind === "other"
+      ? fallbackPaletteColor(identity, PHOTO_FALLBACK_COLORS)
+      : resolvePersonaColorDef(identity, parsed.color);
+  if (def.id === "white" || expandHex(def.hex).toUpperCase() === "FFFFFF") return undefined;
   const [, chroma, hue] = hexToOklch(`#${expandHex(def.hex)}`);
   return {
     background: oklchToHex(BUBBLE_LIGHTNESS, Math.min(chroma, BUBBLE_MAX_CHROMA), hue),

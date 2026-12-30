@@ -31,7 +31,8 @@ import type { useShellSettings } from "../use-shell-settings";
 import { ChatColumn } from "./chat-column";
 import { ChatHeader } from "./chat-header";
 import { ChatSwitchFade } from "./chat-switch-fade";
-import { Transcript } from "./transcript";
+import type { Transcript } from "./live-transcript";
+import { LiveTranscript } from "./live-transcript";
 import type { useChatRead } from "./use-chat-read";
 import type { useMessageActions } from "./use-message-actions";
 import type { useMessageJump } from "./use-message-jump";
@@ -103,6 +104,7 @@ export function ShellChatArea({
   composerMentionTargets,
   agentSkills,
   refreshAgentSkills,
+  onMentionOpen,
   modelShortcuts,
   openSettings,
   openChatSettings,
@@ -113,6 +115,8 @@ export function ShellChatArea({
   mobileSidebarOpen,
   setMobileSidebarOpen,
   panelCoversChat,
+  besideComputer,
+  coveredByComputer,
   chatPanelOpen,
   toggleChatPanel,
   findOpen,
@@ -198,6 +202,11 @@ export function ShellChatArea({
   phoneCallsEnabled: boolean;
   dictationTranscribe: boolean;
   toggleMultiview: () => void;
+  onMentionOpen: Composer["onMentionOpen"];
+  /** The chat shows beside its bot's full screen. */
+  besideComputer: boolean;
+  /** The full screen is over the chat. */
+  coveredByComputer: boolean;
   multiview: MultiviewTiles;
   screenDockActive: boolean;
   showNewBotPrompt: boolean;
@@ -357,7 +366,8 @@ export function ShellChatArea({
           chatBackground={chatBackground}
           onEmptyAreaPointerDown={onEmptyAreaPointerDown}
           drawerOpen={mobileSidebarOpen}
-          covered={panelCoversChat}
+          covered={coveredByComputer || (panelCoversChat && !besideComputer)}
+          besideComputer={besideComputer}
           findOpen={findOpen}
           findInputRef={findInputRef}
           onCloseFind={() => {
@@ -367,6 +377,7 @@ export function ShellChatArea({
           header={
             <>
               <ChatHeader
+                onBack={view.back}
                 inGroup={inGroup}
                 active={active}
                 activeGroup={activeGroup}
@@ -435,6 +446,7 @@ export function ShellChatArea({
               mentionTargets={composerMentionTargets}
               agentSkills={agentSkills}
               onSlashOpen={refreshAgentSkills}
+              onMentionOpen={onMentionOpen}
               openSettings={openSettings}
               openChatSettings={openChatSettings}
               setPanel={setPanel}
@@ -456,7 +468,11 @@ export function ShellChatArea({
               key={activeSnapshot?.threadId}
               className={`flex min-h-0 min-w-0 flex-1 flex-col ${effectiveScreenDockActive && active && !computerOpen ? "-mt-20" : ""}`}
             >
-              <Transcript
+              <LiveTranscript
+                thread={thread}
+                coarseSnapshot={activeSnapshot}
+                inChain={Boolean(view.back)}
+                besideComputer={besideComputer}
                 floatingHeader
                 sideChats={sideChats}
                 scrollRef={thread.messageScroll}
@@ -468,6 +484,7 @@ export function ShellChatArea({
                 showToolActivity={showToolActivity}
                 unreadAfterSeq={read.unreadAfterSeq}
                 {...paging}
+                {...view.chainPaging}
                 userBubble={userBubble}
                 botBubble={botBubble}
                 onCallBack={onCallBack}

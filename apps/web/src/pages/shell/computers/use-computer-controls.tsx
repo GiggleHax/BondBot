@@ -172,15 +172,15 @@ export function useComputerControls({
 
   async function bootComputer({
     botId: targetBotId,
-    takeControl,
+    takeControl: wantsControl,
     force = false,
   }: {
     botId: string;
     takeControl: boolean;
     force?: boolean;
   }) {
-    if (takeControl && controlRequests.current.has(targetBotId)) return;
-    if (takeControl) {
+    if (wantsControl && controlRequests.current.has(targetBotId)) return;
+    if (wantsControl) {
       controlRequests.current.add(targetBotId);
       setTakingControlBotIds((prev) => {
         if (prev.has(targetBotId)) return prev;
@@ -207,6 +207,9 @@ export function useComputerControls({
     setComputerErrorFromScreen(false);
     setRefusedBootBotId(null);
     let starting = needsBoot;
+    let known = targetComputer;
+    // Someone who may not drive this computer still opens it to watch.
+    let takeControl = wantsControl && known?.canControl !== false;
     try {
       if (needsBoot) {
         const status = await bootComputerOnce(bootsInFlight.current, targetBotId, () =>
@@ -216,7 +219,9 @@ export function useComputerControls({
         if (status) {
           commitComputer(status);
           cacheComputerFor(targetBotId, { computer: status });
+          known = status;
         }
+        takeControl = wantsControl && known?.canControl !== false;
         if (!takeControl) setBootingBotId(null);
       }
       starting = false;
@@ -258,7 +263,7 @@ export function useComputerControls({
       setComputerErrorFromScreen(false);
       throw error;
     } finally {
-      if (takeControl) {
+      if (wantsControl) {
         controlRequests.current.delete(targetBotId);
         setTakingControlBotIds((prev) => {
           if (!prev.has(targetBotId)) return prev;
@@ -293,6 +298,23 @@ export function useComputerControls({
     commitComputer(status);
     cacheComputerFor(targetBotId, { computer: status });
     if (readScreen) await refreshComputerScreen(targetBotId);
+  }
+
+  const [cleaningUpBackup, setCleaningUpBackup] = useState(false);
+  /** Asks the bot to inspect large workspace files when backups are skipped. */
+  function cleanUpBackup(targetBotId: string, text: string) {
+    setCleaningUpBackup(true);
+    void rpc.threads
+      .send({
+        botId: targetBotId,
+        clientNonce: newClientId(),
+        text,
+      })
+      .then(() => {
+        void refreshThread(targetBotId);
+      })
+      .catch((error: unknown) => onSendError(errorText(error)))
+      .finally(() => setCleaningUpBackup(false));
   }
 
   const [cleaningUpDisk, setCleaningUpDisk] = useState(false);
@@ -484,7 +506,11 @@ export function useComputerControls({
       event.repeat ||
       event.defaultPrevented ||
       isComposingKey(event) ||
-      hasOpenDismissOverlay(document)
+      hasOpenDismissOverlay(document) ||
+      // The chat's own Escape. A field it closed is already out of the page, so its path tells.
+      event
+        .composedPath()
+        .some((node) => node instanceof HTMLElement && node.dataset.besideComputer)
     ) {
       return;
     }
@@ -1029,6 +1055,8 @@ export function useComputerControls({
       onOpen: () => void openComputer(),
       onTakeControl: () => void takeInPlaceControl(bot.id),
       onRelease: () => void releaseComputer(),
+      cleaningUpBackup,
+      onCleanUpBackup: (prompt: string) => cleanUpBackup(bot.id, prompt),
       cleaningUpDisk,
       onCleanUpDisk: () => cleanUpDisk(bot.id),
       onDismissDiskWarning: () => void dismissDiskWarning(bot.id),
@@ -1044,7 +1072,6 @@ export function useComputerControls({
         computerCacheRef.current.get(expandStorageBot.id),
       ).computer
     : null;
-
   return {
     computerBot,
     openComputer,

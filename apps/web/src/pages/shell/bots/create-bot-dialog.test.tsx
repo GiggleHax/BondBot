@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type {
   BotAvatarSet,
@@ -145,7 +145,7 @@ async function typeInput(input: HTMLInputElement, value: string) {
 }
 
 async function typeName(value: string) {
-  const input = document.querySelector<HTMLInputElement>('input[placeholder="Name your Bot"]')!;
+  const input = document.querySelector<HTMLInputElement>('input[placeholder="Name your bot"]')!;
   await typeInput(input, value);
 }
 

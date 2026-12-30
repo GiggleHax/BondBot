@@ -1,4 +1,5 @@
 import { ClientError } from "@rakazo/core";
+import { registerCallRuntimeHooks } from "./call-runtime-hooks";
 import { getSnapshot, subscribe } from "./call-runtime-store";
 import {
   isDictationActive,
@@ -46,3 +47,5 @@ export function beginCallAnswer() {
     answering--;
   };
 }
+
+registerCallRuntimeHooks({ voiceWorkInProgress });

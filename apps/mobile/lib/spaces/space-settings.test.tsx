@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -359,7 +359,15 @@ it("shows the Space's approval mode and rules right here once approvals are cust
   expect(state.push).not.toHaveBeenCalled();
   expect(state.rpc).toHaveBeenCalledWith("autoReview/get", { scope: "space" }, spaceContext);
   expect(state.rpc).toHaveBeenCalledWith("approvalRules/list", { scope: "space" }, spaceContext);
-  expect(rows()).toEqual(["Models", "Voice", "Approvals", "Vault", "Approvals: Turbo", "Rules: 1"]);
+  expect(rows()).toEqual([
+    "Models",
+    "Voice",
+    "Approvals",
+    "Vault",
+    "Approvals: Turbo",
+    "When you’re away: Turbo",
+    "Rules: 1",
+  ]);
 
   await act(async () => container.querySelector<HTMLElement>("button:not([data-menu])")!.click());
   expect(state.push).toHaveBeenCalledWith({
@@ -388,7 +396,7 @@ it("holds the Approvals switch while the Space's mode is saving", async () => {
   await act(async () => ask.click());
   expect(state.rpc).toHaveBeenCalledWith(
     "autoReview/set",
-    { scope: "space", mode: "ask" },
+    { scope: "space", mode: "ask", awayMode: "ask" },
     spaceContext,
   );
   expect(control("Customize Approvals")?.disabled).toBe(true);

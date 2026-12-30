@@ -42,17 +42,9 @@ async function isInteractiveRun(prisma: RunLookup, runId: string): Promise<boole
   const run = await prisma.run.findUnique({ where: { id: runId }, select: { trigger: true } });
   return Boolean(
     run &&
-      [
-        "user",
-        "follow_up",
-        "reaction",
-        // compat-shim(after v0.41.0): "call_end".
-        "call_end",
-        "messaging",
-        "created",
-        "skill",
-        "resume",
-      ].includes(run.trigger),
+      ["user", "follow_up", "reaction", "messaging", "created", "skill", "resume"].includes(
+        run.trigger,
+      ),
   );
 }
 
@@ -281,18 +273,7 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
   }
 }
 
-/**
- * Install or upgrade graphile-worker's schema. Runs as the migration role during
- * `pnpm db:migrate`, so the runtime role only needs grants on that schema.
- */
-export async function migrateJobQueue(connectionString: string): Promise<void> {
-  const utils = await makeWorkerUtils({ connectionString });
-  try {
-    await utils.migrate();
-  } finally {
-    await utils.release();
-  }
-}
+export { migrateJobQueue } from "./migrate-job-queue.js";
 
 /**
  * Graphile's own log lines as events of the process's logger, so they are one structured line each

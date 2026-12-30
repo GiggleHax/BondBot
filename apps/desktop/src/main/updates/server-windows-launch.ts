@@ -108,7 +108,7 @@ export function createDesktopUpdateController(
     },
     undefined,
     () => {
-      desktop.quitting = false;
+      desktop.quitting = desktop.installingUpdate = false;
     },
     process.platform === "linux"
       ? (update) => verifyDownloadedLinuxUpdate(update, (url, signal) => net.fetch(url, { signal }))

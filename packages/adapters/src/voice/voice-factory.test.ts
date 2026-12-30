@@ -49,6 +49,7 @@ describe("createVoiceProvider", () => {
     // BondBot does not offer ElevenLabs.
     expect(listVoiceCatalog({ allowPrivateEndpoint: true }).map((entry) => entry.id)).toEqual([
       "openai",
+      "openai-codex",
       "google",
       "cartesia",
       "fish-audio",
@@ -58,6 +59,7 @@ describe("createVoiceProvider", () => {
     ]);
     expect(listVoiceCatalog().map((entry) => entry.id)).toEqual([
       "openai",
+      "openai-codex",
       "google",
       "cartesia",
       "fish-audio",

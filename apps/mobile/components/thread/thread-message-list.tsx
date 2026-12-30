@@ -202,9 +202,8 @@ export function ThreadMessageList({
               // batches, so opening a chat neither waits on rows off screen nor stalls behind them.
               initialNumToRender={6}
               maxToRenderPerBatch={4}
-              // Keyboard animation resizes the iOS list on every frame. Keep three screens
-              // buffered on either side on iOS, and keep Android bounded instead of FlatList's 21.
-              windowSize={Platform.OS === "ios" ? 7 : 9}
+              // Keep three screens buffered on either side instead of React Native's default 21.
+              windowSize={7}
               updateCellsBatchingPeriod={32}
             />
           </ThreadScrollSurface>

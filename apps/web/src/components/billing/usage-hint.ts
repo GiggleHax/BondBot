@@ -23,7 +23,6 @@ export function usePlanUsage() {
     planUsage,
     planEnding: status?.cancelAtPeriodEnd === true,
     creditsUsd: planUsage ? null : modelCreditsUsd(status),
-    media: status?.media,
   };
 }
 

@@ -44,8 +44,7 @@ import type { SpaceQueries } from "../../../lib/query/query";
 import { useQueryUserId } from "../../../lib/query/query";
 import type { RpcClient } from "../../../lib/query/rpc";
 import { switchOrganization, useOrganizations } from "../../../lib/spaces/organizations";
-import { useWorkspaceApps } from "../../../lib/use-lab";
-import { isWideAppRail, SIDEBAR_TOOLTIP_DELAY_MS, useAppRail } from "../app-rail";
+import { isWideAppRail, SIDEBAR_TOOLTIP_DELAY_MS, useAppRail, useRailApps } from "../app-rail";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
@@ -214,7 +213,7 @@ export function ShellSidebar({
   const { hidden } = useBotsSidebarHidden();
   const wideRail = isWideAppRail();
   const [onboardingVisible, setOnboardingVisible] = useState(true);
-  const workspaceApps = useWorkspaceApps();
+  const workspaceApps = useRailApps();
   const dragEdgeScroll = useDragEdgeScroll();
   const {
     query,
@@ -369,7 +368,7 @@ export function ShellSidebar({
                     rpc={pins.rpc}
                     queries={pins.queries}
                     enabled={pins.enabled}
-                    includeCollections={workspaceApps.some((app) => app.id === "collections")}
+                    includeCollections
                     mini={mini}
                     onNavigate={navigate}
                     onOpenPage={pins.onOpenPage}

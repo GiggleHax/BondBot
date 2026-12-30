@@ -405,22 +405,12 @@ async function claimAndWakeWorkItem(
       }
 
       const prompt = buildRestartResumePrompt(occurredAt, reason, work.summary);
-      const task = await tx.task.create({
-        data: {
-          spaceId: computer.spaceId,
-          botId: work.botId,
-          threadId: work.threadId,
-          userId: work.userId,
-          prompt,
-          status: "queued",
-        },
-      });
       const run = await tx.run.create({
         data: {
           spaceId: computer.spaceId,
           botId: work.botId,
           threadId: work.threadId,
-          taskId: task.id,
+          prompt,
           userId: work.userId,
           status: "queued",
           trigger: "resume",

@@ -11,7 +11,9 @@ import {
   assertPersonalCliAvailable,
   availableModelCreditOfferings,
   CHATGPT_OAUTH_PROVIDER,
+  CLAUDE_CODE_PROVIDER_ID,
   CodexCatalogCache,
+  claudeCodeCatalogEntries,
   codexLiveCatalogsForSpace,
   connectablePersonalCli,
   connectedModelSeesImages,
@@ -24,6 +26,7 @@ import {
   hasHostedModelCredits,
   hasReadyModelCredential,
   hiddenCatalogModel,
+  isAcpPersonalCli,
   isAutoReviewCheckerConfigured,
   kickModelCredentialRefresh,
   listAvailablePiCatalog,
@@ -36,6 +39,7 @@ import {
   modelProviderAllowed,
   modelProviderAllowlist,
   offeredCatalog,
+  personalCliAccessCheck,
   personalCliCatalogEntries,
   providerCatalogCache,
   providerLiveCatalogsForSpace,
@@ -57,12 +61,12 @@ import type {
   SettingsScope,
 } from "@rakazo/contracts";
 import {
-  appContract,
   canonicalPiProviderId,
   hasLab,
   modelSupportsRole,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
+import { appContract } from "@rakazo/contracts/app-contract";
 import { ClientError } from "@rakazo/core";
 import {
   createGroupRepos,
@@ -255,19 +259,39 @@ export function createRouterContext(deps: RouterDeps) {
     let selected = providerLive.size
       ? await savedCatalogSelections(deps.prisma, actor.userId)
       : undefined;
+    const deploymentClaudeCode =
+      !deps.billing?.modelCreditsEnabled &&
+      deps.env.deploymentModelConfigured &&
+      deps.env.defaultProvider === CLAUDE_CODE_PROVIDER_ID &&
+      modelProviderAllowed(allowlist, CLAUDE_CODE_PROVIDER_ID) &&
+      !(await personalCliAccessCheck({ prisma: deps.prisma, billingEnabled: false })());
     const personalCliEntries =
       role === "main"
-        ? await personalCliCatalogEntries({
-            prisma: deps.prisma,
-            billingEnabled: deps.billing?.modelCreditsEnabled === true,
-            hostEligible: deps.personalCli?.hostEligible,
-          })
+        ? (
+            await personalCliCatalogEntries({
+              prisma: deps.prisma,
+              billingEnabled: deps.billing?.modelCreditsEnabled === true,
+              hostEligible: deps.personalCli?.hostEligible,
+            })
+          ).filter((entry) => !(deploymentClaudeCode && entry.provider === CLAUDE_CODE_PROVIDER_ID))
         : [];
+    const baseEntries = withLiveModelSettings(
+      auth,
+      applyProviderLiveCatalog(codexMerged, auth, providerLive, selected),
+    );
+    const deploymentClaudeCodeEntries: ModelCatalogEntry[] = deploymentClaudeCode
+      ? claudeCodeCatalogEntries(deps.env.defaultModel)
+          .filter(
+            (entry) =>
+              !baseEntries.some(
+                (existing) => existing.provider === entry.provider && existing.id === entry.id,
+              ),
+          )
+          .map((entry) => ({ ...entry, managed: true }))
+      : [];
     const merged: ModelCatalogEntry[] = [
-      ...withLiveModelSettings(
-        auth,
-        applyProviderLiveCatalog(codexMerged, auth, providerLive, selected),
-      ),
+      ...baseEntries,
+      ...deploymentClaudeCodeEntries,
       ...personalCliEntries,
       ...(role === "approval"
         ? decisionModelCatalog().filter((entry) =>
@@ -578,7 +602,7 @@ export function createRouterContext(deps: RouterDeps) {
     for (const choice of choices) {
       assertModelProviderAllowed(choice.provider);
       const isPersonalCli = connectablePersonalCli(choice.provider) !== undefined;
-      if (isPersonalCli && (role !== "main" || options.allowCli === false)) {
+      if (isAcpPersonalCli(choice.provider) && (role !== "main" || options.allowCli === false)) {
         throw new ORPCError("BAD_REQUEST", {
           message:
             role === "main"
@@ -586,7 +610,13 @@ export function createRouterContext(deps: RouterDeps) {
               : "Local CLI connections can only be used as the main model.",
         });
       }
-      if (isPersonalCli) {
+      const deploymentClaudeCode =
+        !choice.credentialId &&
+        choice.provider === CLAUDE_CODE_PROVIDER_ID &&
+        !deps.billing?.modelCreditsEnabled &&
+        deps.env.deploymentModelConfigured &&
+        deps.env.defaultProvider === CLAUDE_CODE_PROVIDER_ID;
+      if (isPersonalCli && !deploymentClaudeCode) {
         await assertPersonalCliAvailable(choice.provider, {
           prisma: deps.prisma,
           billingEnabled: deps.billing?.modelCreditsEnabled,
@@ -744,25 +774,10 @@ export function createRouterContext(deps: RouterDeps) {
     return user?.labs;
   };
 
-  const boardEnabled = authed.use(async ({ context, next }) => {
-    if (deps.env?.deploymentLabs?.includes("board")) return next();
-    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "board"))
-      throw new ORPCError("NOT_FOUND");
-    return next();
-  });
-
   const calendarEnabled = authed.use(async ({ context, next }) => {
     if (deps.env?.deploymentLabs?.includes("calendar")) return next();
     if (!hasLab(await readUserLabs(context.actor, context.userLabs), "calendar")) {
       throw new ClientError("FORBIDDEN", "Calendar is not enabled for this account");
-    }
-    return next();
-  });
-
-  const collectionsEnabled = authed.use(async ({ context, next }) => {
-    if (deps.env?.deploymentLabs?.includes("collections")) return next();
-    if (!hasLab(await readUserLabs(context.actor, context.userLabs), "collections")) {
-      throw new ClientError("FORBIDDEN", "Collections is not enabled for this account");
     }
     return next();
   });
@@ -774,10 +789,6 @@ export function createRouterContext(deps: RouterDeps) {
     }
     return next();
   });
-  const ticketDeps = {
-    prisma: deps.prisma,
-    onTicketChange: deps.ticketChanges,
-  };
 
   return {
     deps,
@@ -806,11 +817,8 @@ export function createRouterContext(deps: RouterDeps) {
     agentSkills,
     authed,
     callsEnabled,
-    boardEnabled,
     calendarEnabled,
-    collectionsEnabled,
     mailEnabled,
-    ticketDeps,
   };
 }
 

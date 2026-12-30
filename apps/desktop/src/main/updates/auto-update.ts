@@ -13,6 +13,11 @@ export interface UpdaterEnvironment {
   version: string;
   disabled?: boolean;
   /**
+   * Keeps quit-time installs off when the platform's updater runs silently in the background
+   * after exit (e.g. Windows NSIS killing a relaunch that happens mid-install).
+   */
+  installOnQuit?: boolean;
+  /**
    * Reads the version of the app on disk, which another install (another account, a manual
    * download) can replace while this one runs. When set, the app installs updates just before
    * it quits instead of leaving that to the native updater, so it can skip a stale download.
@@ -424,10 +429,11 @@ export class DesktopUpdateController {
     const loading = this.loadUpdater()
       .then((updater) => {
         updater.autoDownload = false;
-        // The updater would install on quit before an async verifier could finish, and
-        // without first checking whether the app on disk was replaced. Custom updaters handle
-        // quit install via installOnQuit().
+        // The updater would install on quit before an async verifier could finish, without
+        // checking whether the app on disk was replaced, or silently in the background on Windows.
+        // Custom updaters handle quit install via installOnQuit().
         updater.autoInstallOnAppQuit =
+          this.environment.installOnQuit !== false &&
           this.verifyDownload === undefined &&
           this.environment.installedVersion === undefined &&
           !this.customQuitInstall;
@@ -597,6 +603,10 @@ export class DesktopUpdateController {
     });
     if (installFailed) this.onInstallFailure?.();
     this.quitInstallSettled?.();
+  }
+
+  isInstalling() {
+    return this.installStarted || this.current.phase === "installing";
   }
 
   /**

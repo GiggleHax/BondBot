@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
 import { computerControlEndpoint, controlBrowser } from "./computer-control.js";
 import { runContainerCommand } from "./exec.js";
-import { pageBrowserRequestSchema } from "./page-browser-schema.js";
+import { pageBrowserRequestSchema, pageBrowserTimeoutMs } from "./page-browser-schema.js";
 import { logRequestFailure } from "./request-failures.js";
 import { managedScreen } from "./screens.js";
 import { pageBrowserNotReady, refusedCommand } from "./supervisor-logic.js";
@@ -46,9 +46,11 @@ export function registerBrowserRoutes(app: Hono): void {
       );
     const runHelper = async (target: Awaited<ReturnType<typeof screen>>) => {
       // Fast path: route through persistent in-container CDP daemon on control.py when advertised.
-      // The daemon does not know hydrate_session, which also needs the supervisor-owned profile.
+      // The daemon does not know hydrate_session, which also needs the supervisor-owned profile. A
+      // script may run past the daemon's deadline, so it gets its own process too.
       const endpoint =
         body.command !== "hydrate_session" &&
+        body.command !== "run" &&
         target.info.Config.Labels?.["rakazo.control.browserDaemon"] === "1"
           ? computerControlEndpoint(target.info)
           : undefined;
@@ -95,7 +97,7 @@ export function registerBrowserRoutes(app: Hono): void {
               ? [`RAKAZO_BROWSER_UPLOAD_MAX_BYTES=${process.env.RAKAZO_BROWSER_UPLOAD_MAX_BYTES}`]
               : []),
           ],
-          timeoutMs: 25_000,
+          timeoutMs: pageBrowserTimeoutMs(body),
           signal,
           stdin: `${JSON.stringify(body)}\n`,
         },
@@ -134,7 +136,7 @@ export function registerBrowserRoutes(app: Hono): void {
       return c.json({
         ok: false,
         fallback: "computer_act",
-        uncertain: body.command === "act",
+        uncertain: body.command === "act" || body.command === "run",
         error:
           detail && detail !== "Page browser unavailable or interrupted"
             ? detail

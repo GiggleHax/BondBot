@@ -45,6 +45,7 @@ it("keeps min-w-0 on the chat column so wide chat content cannot push the comput
       <ChatColumn
         drawerOpen={false}
         covered={false}
+        besideComputer={false}
         findOpen={false}
         findInputRef={findInputRef}
         onCloseFind={() => undefined}

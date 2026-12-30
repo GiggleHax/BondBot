@@ -580,7 +580,11 @@ export function ChatContextMenu({
           );
       }}
       onClear={
-        !singleBot || singleBot.conversationMode === "private" || (singleBot.canEdit ?? true)
+        (
+          singleBot
+            ? singleBot.conversationMode === "private" || (singleBot.canEdit ?? true)
+            : (group!.canDelete ?? true)
+        )
           ? () => {
               dialogs.setClearTarget(target);
               onClose();
@@ -599,7 +603,7 @@ export function ChatContextMenu({
           : undefined
       }
       onDelete={
-        !singleBot || (singleBot.canManageAccess ?? true)
+        (singleBot ? (singleBot.canManageAccess ?? true) : (group!.canDelete ?? true))
           ? () => {
               if (singleBot) dialogs.setDeleteTarget(singleBot);
               else dialogs.setDeleteGroupTarget(group!);

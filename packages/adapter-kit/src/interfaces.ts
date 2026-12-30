@@ -102,6 +102,8 @@ import type {
   BrowserNavigateResult,
   BrowserPurchaseCheckRequest,
   BrowserPurchaseCheckResult,
+  BrowserRunRequest,
+  BrowserRunResult,
   BrowserSnapshotRequest,
   BrowserSnapshotResult,
   PageBrowserCommand,
@@ -176,6 +178,12 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
       resumeOnly?: boolean;
       /** Before starting an older, healthy disk as a restore base, fence it from use and saves. */
       beginWorkspaceRestore?: () => Promise<void>;
+      /** Keep the allocation and template stable across workers. Only a definitive refusal
+       * permits starting a different allocation before the first one returns. */
+      beginCreate?: (input: { template?: string; afterRefusal?: boolean }) => Promise<{
+        key: string;
+        template?: string;
+      }>;
       /**
        * The size to start at. A computer already running keeps its size; without one, a stopped
        * computer resumes at its current size and a new one starts at the standard size. A size
@@ -533,7 +541,7 @@ export interface HomeExportOptions {
 
 export interface AgentHomeStore {
   describe(): AdapterDescriptor<{ revisions: boolean }>;
-  /** The most one computer save copies; unset means the default of 5 GiB and a million files. */
+  /** The most one computer save copies; unset means the default of 20 GiB and a million files. */
   readonly saveLimits?: WorkspaceExportLimits;
   checkout(botId: string, dest: string, context: AdapterContext): Promise<string>;
   commit(
@@ -885,6 +893,12 @@ export interface BrowserProvider {
     request: BrowserActRequest,
     context: AdapterContext,
   ): Promise<BrowserActResult>;
+  /** Execute a Playwright script against the live Chrome CDP session (Code Mode). */
+  run?(
+    computer: ComputerRef,
+    request: BrowserRunRequest,
+    context: AdapterContext,
+  ): Promise<BrowserRunResult>;
   /**
    * Whether these clicks, or a click or key on the screen, would complete a purchase, without acting.
    * A browser that cannot tell, such as an older computer image, answers none. A check that started

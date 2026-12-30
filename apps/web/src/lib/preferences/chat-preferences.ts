@@ -2,7 +2,7 @@ import type { AccountChatPreferencesPatch, ChatPreferences } from "@rakazo/contr
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { composerModelPickerPreference } from "../models/composer-model-picker-preference";
 import type { SpaceQueries } from "../query/query";
-import { useQueryUserId, useSave, useSpaceQueries } from "../query/query";
+import { spaceQueries, useQueryUserId, useSave, useSpaceQueries } from "../query/query";
 import type { RpcClient } from "../query/rpc";
 import { responseStreamingPreference } from "./response-streaming";
 
@@ -11,9 +11,10 @@ export const deviceChatPreferences = {
   streamReplies: responseStreamingPreference,
 };
 
-export function chatPreferencesQuery(queries: SpaceQueries, userId?: string | null) {
+export function chatPreferencesQuery(_queries: SpaceQueries, userId?: string | null) {
   return {
-    ...queries.me.queryOptions(),
+    // Chat preferences are user-scoped; sharing one key prevents duplicate `rpc.me()` requests.
+    ...spaceQueries(userId ?? null, null).me.queryOptions(),
     enabled: Boolean(userId),
     refetchOnWindowFocus: "always" as const,
   };

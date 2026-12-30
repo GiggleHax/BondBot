@@ -81,6 +81,7 @@ function retainThreadItem(
 
 /** Stable row actions that call the latest screen actions, so settled rows don't re-render. */
 export function useLatestRowActions(current: MessageRowActions): MessageRowActions {
+  const canOpenReplies = Boolean(current.viewReplies);
   const rowActionsRef = useRef(current);
   useLayoutEffect(() => {
     rowActionsRef.current = current;
@@ -107,12 +108,13 @@ export function useLatestRowActions(current: MessageRowActions): MessageRowActio
       previewFile: (artifactId) => rowActionsRef.current.previewFile(artifactId),
       previewImage: (target, gallery, messageId) =>
         rowActionsRef.current.previewImage(target, gallery, messageId),
+      viewReplies: canOpenReplies ? (id) => rowActionsRef.current.viewReplies?.(id) : undefined,
       jump: (id) => rowActionsRef.current.jump(id),
       dismissChoice: (id, question) => rowActionsRef.current.dismissChoice(id, question),
       openPeerChat: (peer) => rowActionsRef.current.openPeerChat(peer),
       layout: (id, y, index) => rowActionsRef.current.layout(id, y, index),
     }),
-    [],
+    [canOpenReplies],
   );
 }
 
@@ -126,6 +128,7 @@ export function useThreadRows({
   pinnedIds,
   botId,
   groupId,
+  sideThreadId,
   inGroup,
   readOnly,
   onCall,
@@ -148,6 +151,7 @@ export function useThreadRows({
   pinnedIds?: ReadonlySet<string>;
   botId?: string;
   groupId?: string;
+  sideThreadId?: string;
   inGroup: boolean;
   readOnly: boolean;
   onCall: boolean;
@@ -166,21 +170,20 @@ export function useThreadRows({
 }) {
   const { t } = useLingui();
   const locale = useUiLocale();
-  const { showBotSenderName, reactionView, exchanges, visibleMessages } = transcript;
-  const prevSeparateAnswers = useRef<
-    ReadonlyMap<string, ReadonlySet<MobileMessage["blocks"][number]>>
-  >(new Map());
-  const separateAnswers = useMemo(() => {
-    const raw = separateAskAnswers(visibleMessages);
-    const next = new Map<string, ReadonlySet<MobileMessage["blocks"][number]>>();
-    for (const [key, value] of raw) {
-      const prevSet = prevSeparateAnswers.current.get(key);
-      next.set(key, prevSet ? retainSet(prevSet, value) : value);
-    }
-    const retained = retainMap(prevSeparateAnswers.current, next);
-    prevSeparateAnswers.current = retained;
-    return retained;
-  }, [visibleMessages]);
+  const {
+    showBotSenderName,
+    reactionView,
+    exchanges,
+    settled,
+    settledVisibleMessages,
+    visibleStreamingTail,
+    visibleMessages,
+  } = transcript;
+  // Streaming `progress:` messages never hold answered-ask pairs, so settled answers stay referentially stable at 60Hz.
+  const separateAnswers = useMemo(
+    () => separateAskAnswers(settledVisibleMessages),
+    [settledVisibleMessages],
+  );
   const prevAnswerableAskIds = useRef<ReadonlySet<string>>(new Set());
   const answerableAskIds = useMemo(() => {
     const next = retainSet(prevAnswerableAskIds.current, answerableAskMessageIds(snap, userId));
@@ -209,19 +212,34 @@ export function useThreadRows({
     () => unreadDividerMessageId(visibleMessages, readSeq, snap?.olderCursor ?? null, userId),
     [visibleMessages, readSeq, snap?.olderCursor, userId],
   );
-  const prevItemsRef = useRef<Map<string, ThreadItem<MobileMessage>>>(new Map());
+  const prevSettledItemsRef = useRef<Map<string, ThreadItem<MobileMessage>>>(new Map());
+  // Group settled voice calls only when the settled prefix changes; streaming tokens append in O(1).
+  const settledItems = useMemo(() => {
+    const rawItems = groupVoiceChats(settledVisibleMessages);
+    const nextMap = new Map<string, ThreadItem<MobileMessage>>();
+    const retained = rawItems.map((item) => {
+      const key = threadItemKey(item);
+      const kept = retainThreadItem(prevSettledItemsRef.current.get(key), item);
+      nextMap.set(key, kept);
+      return kept;
+    });
+    prevSettledItemsRef.current = nextMap;
+    return retained;
+  }, [settledVisibleMessages]);
   const prevContinuedSenderIds = useRef<ReadonlySet<string>>(new Set());
   // Group calls in reading order, then reverse for the inverted list.
   const { liveItems, continuedSenderIds } = useMemo(() => {
-    const rawItems = groupVoiceChats(visibleMessages);
-    const nextMap = new Map<string, ThreadItem<MobileMessage>>();
-    const retainedItems = rawItems.map((item) => {
-      const key = threadItemKey(item);
-      const retained = retainThreadItem(prevItemsRef.current.get(key), item);
-      nextMap.set(key, retained);
-      return retained;
-    });
-    prevItemsRef.current = nextMap;
+    const retainedItems = visibleStreamingTail.length
+      ? [
+          ...settledItems,
+          ...visibleStreamingTail.map(
+            (message): ThreadItem<MobileMessage> => ({
+              kind: "message",
+              message,
+            }),
+          ),
+        ]
+      : settledItems;
     const nextContinued = retainSet(
       prevContinuedSenderIds.current,
       continuedSenderMessageIds(
@@ -232,9 +250,10 @@ export function useThreadRows({
       ),
     );
     prevContinuedSenderIds.current = nextContinued;
-    return { liveItems: retainedItems.reverse(), continuedSenderIds: nextContinued };
-  }, [visibleMessages, separatorIds, unreadDividerId]);
+    return { liveItems: [...retainedItems].reverse(), continuedSenderIds: nextContinued };
+  }, [settledItems, visibleStreamingTail, separatorIds, unreadDividerId]);
   const prevReplyParentsById = useRef<ReadonlyMap<string, MobileMessage>>(new Map());
+  // Reply targets are always settled messages; only the replied-to ones can change a row.
   const messagesById = useMemo(() => {
     const needed = new Set<string>();
     for (const message of visibleMessages) {
@@ -242,14 +261,14 @@ export function useThreadRows({
     }
     const next = new Map<string, MobileMessage>();
     if (needed.size > 0) {
-      for (const message of snap?.messages ?? []) {
+      for (const message of settled) {
         if (needed.has(message.id)) next.set(message.id, message);
       }
     }
     const retained = retainMap(prevReplyParentsById.current, next);
     prevReplyParentsById.current = retained;
     return retained;
-  }, [visibleMessages, snap?.messages]);
+  }, [visibleMessages, settled]);
 
   const membersKey = useMemo(
     () =>
@@ -355,6 +374,7 @@ export function useThreadRows({
           botId={botId}
           bubbleBotId={botId ?? stableMembers?.[0]?.botId ?? ""}
           groupId={groupId}
+          sideThreadId={sideThreadId}
           botName={displayName}
           hideSenderLabel={!options?.enableJump && continuedSenderIds.has(message.id)}
           showBotSenderName={showBotSenderName}
@@ -431,6 +451,7 @@ export function useThreadRows({
       inGroup,
       botId,
       groupId,
+      sideThreadId,
       currentBot,
       currentBotStatus,
       userBubble,
@@ -516,6 +537,7 @@ export function useThreadRows({
       inGroup,
       botId,
       groupId,
+      sideThreadId,
       currentBot,
       currentBotStatus,
       userBubble,
@@ -552,6 +574,7 @@ export function useThreadRows({
       inGroup,
       botId,
       groupId,
+      sideThreadId,
       currentBot,
       currentBotStatus,
       userBubble,

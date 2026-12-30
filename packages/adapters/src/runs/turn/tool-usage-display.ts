@@ -4,10 +4,13 @@ import { redactSecrets } from "@rakazo/core";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import { READ_TOOL_RESULT } from "../../runtime/context/tool-result-recovery.tool-definition.js";
 import type { ReplyState } from "../assembly/run-context.js";
-import { SECRET_TOOL, toolCompletionOutcome } from "./tool-completion-audit.js";
+import { toolCompletionOutcome } from "./tool-completion-audit.js";
 import { bounded, keptToolArguments, keptToolResult } from "./tool-step-calls.js";
 
 const DISPLAY_TEXT_MAX = 4_000;
+// Wider than the audit's isSecretTool on purpose: the reply shows arguments to everyone in the
+// chat, so secret_request stays out of it too.
+const SECRET_TOOL = /secret/i;
 // Withhold the payload instead of guessing where a credential header value ends. Check plain
 // headers, object fields and header pairs before the display bound can separate name from value.
 const CREDENTIAL_HEADER =

@@ -55,6 +55,8 @@ type ComputerPanelProps = {
   hasControl?: boolean;
   takingControl?: boolean;
   onComputerRestarted?: () => Promise<void>;
+  cleaningUpBackup?: boolean;
+  onCleanUpBackup?: (prompt: string) => void;
   cleaningUpDisk?: boolean;
   onCleanUpDisk?: () => void;
   onDismissDiskWarning?: () => void;
@@ -70,6 +72,8 @@ function formatRestartTime(iso?: string): string {
 }
 
 export function ComputerPanel({
+  cleaningUpBackup,
+  onCleanUpBackup,
   cleaningUpDisk,
   onCleanUpDisk,
   onDismissDiskWarning,
@@ -156,6 +160,7 @@ export function ComputerPanel({
       {backup && (
         <div
           role="status"
+          data-testid="computer-backup-warning"
           className="mt-2 flex items-start gap-2 rounded-[14px] border border-warning/40 px-3 py-2 text-body"
         >
           <HardDrive
@@ -166,10 +171,21 @@ export function ComputerPanel({
           />
           <Disclosure
             summary={backup.summary}
-            className="min-w-0"
-            contentClassName="pt-1 text-muted-foreground"
+            className="min-w-0 flex-1"
+            summaryClassName="w-full justify-between"
+            contentClassName="space-y-2 pt-1.5 text-muted-foreground"
           >
-            {backup.start}
+            <p>{backup.start}</p>
+            {onCleanUpBackup && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={cleaningUpBackup}
+                onClick={() => onCleanUpBackup(backup.prompt)}
+              >
+                <Trans>Ask bot to clean up</Trans>
+              </Button>
+            )}
           </Disclosure>
         </div>
       )}
@@ -333,6 +349,8 @@ function ComputerPreview({
   onComputerRestarted,
 }: Omit<
   ComputerPanelProps,
+  | "cleaningUpBackup"
+  | "onCleanUpBackup"
   | "cleaningUpDisk"
   | "onCleanUpDisk"
   | "onDismissDiskWarning"
@@ -382,7 +400,7 @@ function ComputerPreview({
       <div
         data-testid="computer-preview"
         data-state="idle"
-        className="flex aspect-[16/10] flex-col items-center justify-center gap-3 rounded-xl bg-muted/50 px-6"
+        className="relative flex aspect-[16/10] flex-col items-center justify-center gap-3 rounded-xl bg-muted/50 px-6"
       >
         <span aria-hidden className="relative">
           <BotAvatar
@@ -408,6 +426,18 @@ function ComputerPreview({
         >
           <Trans>Wake</Trans>
         </Button>
+        {onComputerRestarted && computer?.canErase ? (
+          <div className="absolute end-2 top-2 z-10">
+            <ComputerRestartButton
+              botId={bot.id}
+              computer={computer}
+              onChanged={onComputerRestarted}
+              variant="menu"
+              allowRestart={false}
+              className="bg-background/90 text-muted-foreground shadow-md ring-1 ring-foreground/10 hover:bg-background"
+            />
+          </div>
+        ) : null}
       </div>
     );
   }

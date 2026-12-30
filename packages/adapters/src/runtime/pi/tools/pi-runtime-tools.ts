@@ -45,8 +45,6 @@ import {
 import type { PiAgentRuntimeOptions } from "../pi-runtime.js";
 import type { RuntimeModelTarget } from "../pi-runtime-models.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "../usage/pi-telemetry.js";
-import type { RunChecklist } from "./checklist.js";
-import { checklistTool } from "./checklist.tool-definition.js";
 import { codeModeAgentTool, codeModeRuntime } from "./code-mode/code-mode.js";
 import { codeModeTool } from "./code-mode/code-mode.tool-definition.js";
 import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
@@ -99,13 +97,24 @@ export function maxToolCallsPerTurn(env: NodeJS.ProcessEnv = process.env): numbe
   return Number(raw);
 }
 
+// Built-in tools with no way to read on from a shortened result. Running a paid one again costs more.
+const RECOVERABLE_BUILTINS: ReadonlySet<string> = new Set([
+  "collections",
+  "list_files",
+  "list_reminders",
+  "paid_request",
+  "read_mac_mail",
+  "read_mac_messages",
+  "read_note",
+  "read_phone_call",
+  "save_page",
+  "scratchpad_list",
+  "service_call",
+  "task_catalog",
+]);
+
 function supportsResultRecovery(tool: ConnectorTool) {
-  return (
-    !!tool.route ||
-    tool.name === "read_note" ||
-    tool.name === "read_mac_mail" ||
-    tool.name === "read_mac_messages"
-  );
+  return !!tool.route || RECOVERABLE_BUILTINS.has(tool.name);
 }
 
 export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost): AgentTool[] {
@@ -117,11 +126,6 @@ export function prepareAgentTools(toolDefs: readonly ConnectorTool[], host: Tool
   if (toolDefs.some(supportsResultRecovery))
     host.toolResultRecovery = new ToolResultRecovery(host.request.secrets);
   const named = namedAgentTools(listed, deferred, host.request.botId);
-  if (host.checklist) {
-    if ([...named, ...deferred].some((tool) => tool.name === checklistTool.name))
-      host.checklist = undefined;
-    else named.push({ tool: checklistTool, name: checklistTool.name });
-  }
   return {
     tools: bindAgentTools(host, listed, deferred, named),
     definitions: definitionMap(deferred, named),
@@ -143,12 +147,7 @@ function bindAgentTools(
   if (!bridge && code < 0) return tools;
   const runnable = new Map(
     [...tools, ...deferred.map((tool) => toAgentTool(tool, host, tool.name, { viaUseTool: true }))]
-      .filter(
-        (tool) =>
-          tool !== tools[code] &&
-          !(host.checklist && tool.name === checklistTool.name) &&
-          isBridgeTarget(tool.name),
-      )
+      .filter((tool) => tool !== tools[code] && isBridgeTarget(tool.name))
       .map((tool) => [tool.name, tool]),
   );
   // A connector's held-back tools run through its catalog, as find_tool found them.
@@ -337,6 +336,9 @@ function toAgentTool(
             : toolCallBudgetRefusal(host.toolCallBudget.limit);
           return { content: [{ type: "text", text }], details: { skipped: true } };
         }
+        // Pi reports the outer use_tool name. Only the dispatcher knows a catalog's target.
+        const liveToolNames = host.scriptExecution ? undefined : host.liveToolNames;
+        if (tool.route?.toolName !== CATALOG_EXECUTE) liveToolNames?.set(toolCallId, tool.name);
         host.queue.push({
           type: "tool",
           name: tool.name,
@@ -352,14 +354,6 @@ function toAgentTool(
         let failure: unknown;
         try {
           result = await (async () => {
-            if (tool === checklistTool && host.checklist) {
-              const details = host.checklist.update(
-                args,
-                host.request.secrets ?? [],
-                host.toolCallBudget.count,
-              );
-              return { content: [{ type: "text", text: JSON.stringify(details) }], details };
-            }
             if (tool.name === READ_TOOL_RESULT && !tool.route && host.toolResultRecovery) {
               return {
                 content: [{ type: "text", text: host.toolResultRecovery.read(args) }],
@@ -475,6 +469,7 @@ function toAgentTool(
                 args,
                 host.request.unavailableToolReasons,
               );
+              host.findToolCalls = (host.findToolCalls ?? 0) + 1;
               for (const hit of hits) {
                 if (!hit.connectorId) continue;
                 host.foundConnectorTools ??= new Map();
@@ -486,13 +481,15 @@ function toAgentTool(
               };
             }
             if (host.request.executeTool) {
-              if (!tool.readOnly) host.checklist?.recordAction(exposedName);
               const result = await host.request.executeTool(
                 tool.name,
                 args,
                 executionId,
                 tool.route,
                 {
+                  ...(liveToolNames && {
+                    onConnectorToolResolved: (name: string) => liveToolNames.set(toolCallId, name),
+                  }),
                   onShellStillRunning: (completion) => {
                     host.pendingShells.push(completion);
                   },
@@ -597,7 +594,7 @@ function toAgentTool(
         }
       },
     );
-  const sequential = tool === checklistTool || runsInOrder(tool);
+  const sequential = runsInOrder(tool);
   if (!sequential && !viaUseTool && tool.name !== "message_user") {
     host.batchCoordinator?.registerTool(exposedName, executeDirect);
   }
@@ -784,7 +781,6 @@ export interface EventQueue {
 }
 
 export interface ToolHost {
-  checklist?: RunChecklist;
   context?: Partial<AdapterContext>;
   modelFetch?: typeof globalThis.fetch;
   onContextDecision?: PiAgentRuntimeOptions["onContextDecision"];
@@ -801,6 +797,8 @@ export interface ToolHost {
   toolCallSeq: { value: number };
   /** Transcript tool call ids renamed for uniqueness, mapped to the id the provider sent. */
   providerToolCallIds: Map<string, string>;
+  /** Executed names for the current batch, keyed by Pi's unique transcript call IDs. */
+  liveToolNames?: Map<string, string>;
   abortTurn(): void;
   signal: AbortSignal;
   agentNamespace?: string;
@@ -817,6 +815,8 @@ export interface ToolHost {
   foundConnectorTools?: Map<string, string>;
   /** Coordinates partial-parallel tool execution in mixed batches containing sequential tools. */
   batchCoordinator?: PartialParallelToolBatchCoordinator;
+  /** Read-only find_tool calls this turn; code_mode discounts them when checking if it ran first. */
+  findToolCalls?: number;
   /** The latest message_user call, which the next one waits for. */
   messageOrder?: Promise<void>;
   /** The runtime warns the model of a nearly spent budget itself, outside tool results. */

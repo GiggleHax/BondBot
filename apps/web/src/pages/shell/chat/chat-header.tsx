@@ -56,6 +56,7 @@ export function ChatHeader({
   activeGroup,
   activeSnapshot,
   panelOpen,
+  onBack,
   onOpenNavigation,
   onTogglePanel,
   vpn,
@@ -69,6 +70,7 @@ export function ChatHeader({
   activeGroup: Group | undefined;
   activeSnapshot: ThreadSnapshot | null;
   panelOpen: boolean;
+  onBack?: () => void;
   onOpenNavigation: () => void;
   onTogglePanel: () => void;
   vpn?: ComputerVpnController;
@@ -113,9 +115,9 @@ export function ChatHeader({
           variant="floating"
           size="icon-lg"
           data-navigation-trigger=""
-          aria-label={t`Open navigation`}
-          onClick={onOpenNavigation}
-          className="app-no-drag md:hidden"
+          aria-label={onBack ? t`Back` : t`Open navigation`}
+          onClick={onBack ?? onOpenNavigation}
+          className={onBack ? "app-no-drag" : "app-no-drag md:hidden"}
         >
           <ChevronLeft strokeWidth={1.75} className="size-5" />
         </Button>
@@ -173,6 +175,7 @@ export function ChatHeader({
             ) : active ? (
               <AvatarDownloadMenu name={active.name}>
                 <BotAvatar
+                  isPrimary={active.isPrimary}
                   avatarSet={active.avatarSet}
                   color={active.color}
                   identity={active.id}
@@ -189,6 +192,9 @@ export function ChatHeader({
                   : active?.name}
               </span>
             </span>
+            {onBack ? (
+              <span className="shrink-0 text-label text-muted-foreground">{t`Thread`}</span>
+            ) : null}
             {asleep ? <AsleepMoon /> : null}
           </Button>
         ) : null}

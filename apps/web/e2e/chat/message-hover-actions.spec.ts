@@ -350,6 +350,8 @@ test("message hover shows beside-bubble actions; reply links to parent", async (
 
   await parentPreview.click();
   await expect(parentRow).toBeInViewport();
+  await page.getByTestId("chat-header").getByRole("button", { name: "Back", exact: true }).click();
+  await expect(parentPreview).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await botRow.scrollIntoViewIfNeeded();
@@ -424,7 +426,7 @@ test.describe("touch message actions", () => {
     await completeOnboarding(page);
     await page
       .getByTestId("bots-sidebar")
-      .getByRole("button", { name: /^Chief\b/ })
+      .getByRole("button", { name: /^BondBot\b/ })
       .tap();
     expect(
       await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches),

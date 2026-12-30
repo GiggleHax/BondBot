@@ -3,10 +3,10 @@ import { switchableAccountsSchema } from "@rakazo/contracts";
 import { readBoundedJsonResponse } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
-  endCallBeforeSignOutLazy as endCallBeforeSignOut,
+  endCallBeforeSignOut,
   forgetSignedInUser,
   sessionChangedUnderPage,
-} from "../calls/call-runtime-store";
+} from "../calls/call-runtime-hooks";
 import { clearComposerDrafts } from "../composer/composer-draft";
 import { clearSpaceSelection } from "../query/rpc";
 import { cancelSsoFlow } from "./sso-flow";

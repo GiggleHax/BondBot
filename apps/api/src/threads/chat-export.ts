@@ -192,6 +192,8 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   // BondBot UI-only blocks: model change markers and hidden reasoning traces.
   model_switch: omitted,
   reasoning: omitted,
+  // Inline billing prompt to end a free trial early: setup, not conversation.
+  trial_upgrade: omitted,
 };
 
 function blockParts<K extends MessageBlock["kind"]>(block: Block<K>): string[] {

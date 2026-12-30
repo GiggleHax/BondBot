@@ -16,6 +16,7 @@ import type { useThreadState } from "./chat/use-thread-state";
 import type { useComposerActions } from "./composer/use-composer-actions";
 import type { PendingVpnChoice } from "./computer-vpn-control";
 import type { useComputerControls, useComputerState } from "./computers/use-computer";
+import type { useComputerChat } from "./computers/use-computer-chat";
 import type { useFleetShell } from "./fleet/FleetShellHost";
 import type { Panel } from "./right-panel-state";
 import type { ShellDialogs as ShellDialogsType } from "./shell-dialogs";
@@ -125,6 +126,7 @@ export function ShellModalsHost({
   composerModelPicker,
   computerState,
   computerControls,
+  computerChatProps,
   inGroup,
   multiviewOpen,
   recordingSkill,
@@ -187,6 +189,8 @@ export function ShellModalsHost({
   composerModelPicker: boolean;
   computerState: ReturnType<typeof useComputerState>;
   computerControls: ReturnType<typeof useComputerControls>;
+  /** Shows the open chat beside the full screen, where both fit. */
+  computerChatProps: ReturnType<typeof useComputerChat>["overlayProps"];
   inGroup: boolean;
   multiviewOpen: boolean;
   recordingSkill: ComponentProps<typeof ShellComputerOverlay>["recordingSkill"];
@@ -398,6 +402,7 @@ export function ShellModalsHost({
             ownsChat={computerBot.id === active?.id || (inGroup && !multiviewOpen)}
             refreshBots={refreshBots}
             {...computerControls.screenProps}
+            {...computerChatProps}
             screenBotId={computerState.screenBotId ?? null}
             bot={computerBot}
             computerViewport={computerState.computerViewport}

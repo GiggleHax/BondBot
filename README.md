@@ -3,6 +3,8 @@
 BondBot is a self-hosted crew of AI teammates. Each one has its own memory, routines, apps and
 computer. It runs on your own machine, with your own model keys.
 
+Looking for the experimental clients? See [BloodBot](https://github.com/rakazobot/bloodbot) (pre-alpha) or [ExactBot](https://github.com/rakazobot/exactbot) (alpha).
+
 ## Features
 
 - **A computer for every bot.** Browser, terminal, files and a full desktop. Watch it work, take

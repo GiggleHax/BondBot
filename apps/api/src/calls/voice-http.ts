@@ -59,8 +59,8 @@ export function mountVoiceHttpRoutes(
         headers: {
           "content-type": clip.mimeType,
           "cache-control": "no-store",
-          // Set only when the provider spoke with a voice other than the one asked for.
-          ...(clip.voiceId ? { "x-voice-id": clip.voiceId } : {}),
+          // Set only when another voice spoke than the one asked for, and a header can carry its id.
+          ...(clip.voiceId && /^[ -~]+$/.test(clip.voiceId) ? { "x-voice-id": clip.voiceId } : {}),
         },
       });
     } catch (error) {

@@ -8,14 +8,13 @@ import {
   contentSecurityPolicyFor,
 } from "@rakazo/contracts/content-security-policy";
 import { parseBondbotChangelog } from "@rakazo/core/bondbot-update";
-import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
 import { wuyingScreenAssets } from "../../packages/adapters/src/providers/computer/wuying/wuying-screen-assets.ts";
 import { wuyingScreenPolicy } from "../../packages/adapters/src/providers/computer/wuying/wuying-screen-policy.ts";
 import { createServiceLogger } from "../../packages/logging/src/env.ts";
-import { apiProxy } from "./server/api-proxy.js";
+import { apiProxy, forwardsToApi } from "./server/api-proxy.js";
 import { withInstanceThemeLink } from "./server/instance-theme.js";
 import {
   attachDesktopStackProbe,
@@ -45,6 +44,7 @@ export default defineConfig(({ command, mode }) => {
   const changelogReleases = existsSync(changelogPath)
     ? parseBondbotChangelog(readFileSync(changelogPath, "utf8"))
     : [];
+  const e2ePreview = process.env.E2E_PREVIEW === "1";
   // Set by the server built from this config; reusing one config object for two servers would
   // leave the last one's list.
   let proxyHosts: readonly string[] | true = [];
@@ -54,13 +54,28 @@ export default defineConfig(({ command, mode }) => {
       // Shared workspace packages (notably @rakazo/i18n) must share the app's singletons.
       dedupe: ["@lingui/core", "@lingui/react", "react", "react-dom", "@tanstack/react-query"],
     },
+    optimizeDeps: {
+      // Shell, settings, and markdown are lazy-loaded; crawling them at dev startup prevents
+      // mid-navigation dep re-optimization (504 Outdated Optimize Dep) in dev and E2E runs.
+      entries: ["index.html", "src/pages/Shell.tsx", "src/pages/settings/SettingsOverlay.tsx"],
+    },
     build: {
-      sourcemap: true,
+      sourcemap: !e2ePreview,
       // Sounds are fetched, and the page's content security policy refuses to fetch a data: URL,
       // so a small one must stay a file.
       assetsInlineLimit: (file: string) =>
         /\.(m4a|wav)$/.test(file) || file.includes("/flag-icons/") ? false : undefined,
+      // Keep `:dir(rtl)`/`:dir(ltr)` intact instead of LightningCSS lowering them to `:lang(...)`.
+      cssTarget: ["chrome120", "edge120", "firefox120", "safari16.4"],
       rolldownOptions: {
+        ...(e2ePreview
+          ? {
+              input: {
+                main: path.resolve(import.meta.dirname, "index.html"),
+                "mixed-arabic": path.resolve(import.meta.dirname, "e2e/fixtures/mixed-arabic.html"),
+              },
+            }
+          : {}),
         output: {
           codeSplitting: {
             // Shared chunks that build schemas run before the entry chunk's body, so the Zod
@@ -94,8 +109,7 @@ export default defineConfig(({ command, mode }) => {
         },
       },
       react(),
-      babel({ plugins: ["@lingui/babel-plugin-lingui-macro"] }),
-      lingui(),
+      lingui({ macroTransform: true }),
       tailwindcss(),
       rakazoPwa(buildId),
       {
@@ -129,6 +143,16 @@ export default defineConfig(({ command, mode }) => {
           });
           server.middlewares.use(sharedPageHeaders);
           attachHostStats(server, settings);
+          const devApiDelayMs = Number(
+            process.env.RAKAZO_DEV_API_DELAY_MS ?? rootEnv.RAKAZO_DEV_API_DELAY_MS ?? 0,
+          );
+          if (Number.isFinite(devApiDelayMs) && devApiDelayMs > 0) {
+            server.middlewares.use((req, res, next) => {
+              if (!forwardsToApi(req.url)) return next();
+              const timer = setTimeout(next, devApiDelayMs);
+              res.once("close", () => clearTimeout(timer));
+            });
+          }
           if (instanceTheme) server.middlewares.use(instanceTheme);
           attachDesktopStackProbe(server, settings);
           // The hosts the running server allows, as Vite resolved them, for proxied upgrades.

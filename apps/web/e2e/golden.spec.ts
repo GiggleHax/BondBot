@@ -7,6 +7,7 @@ import {
   captureScreenshot,
   chooseOption,
   completeOnboarding,
+  createBotFromPicker,
   openBotPanel,
   openComputerFullScreen,
   openEmailSignIn,
@@ -21,8 +22,6 @@ function sidebarBotButton(page: Page, name: RegExp | string) {
     has: page.locator("[data-roster-bot-name]").filter({ hasText: name }),
   });
 }
-
-test.describe.configure({ mode: "serial" });
 
 test("takeover, routine, plugins, and export are reachable", async ({ page }, testInfo) => {
   const stamp = Date.now();
@@ -397,19 +396,17 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
 
   await page.getByRole("button", { name: "Close integrations" }).click();
 
-  await page.getByText("Chief").first().click();
+  await sidebarBotButton(page, /^BondBot/).click();
   await openBotPanel(page);
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Export" }).click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toMatch(/chief-export\.json/i);
+  expect(download.suggestedFilename()).toMatch(/rakazo-export\.json/i);
   await page.getByRole("button", { name: "Close panel" }).click();
 
-  await page.locator("aside").first().getByRole("button", { name: /Chief/ }).first().click({
-    button: "right",
-  });
-  const botMenu = page.getByRole("menu", { name: "Actions for Chief" });
+  await sidebarBotButton(page, /^BondBot$/).click({ button: "right" });
+  const botMenu = page.getByRole("menu", { name: "Actions for BondBot" });
   await expect(botMenu.getByRole("menuitem", { name: "Archive" })).toBeVisible();
   await botMenu.getByRole("menuitem", { name: "Delete" }).click();
   await expect(page.getByRole("radio", { name: /Keep memories/ })).toBeChecked();
@@ -430,7 +427,8 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     if (message.type() === "error") browserErrors.push(message.text());
   });
   page.on("requestfailed", (request) => {
-    // Leaving a page closes its live streams and can cancel a voice status read the shell starts again.
+    // Switching bots closes the previous thread stream. Leaving the page also closes
+    // notification streams and can cancel a voice status read the shell starts again.
     // Refetching can replace in-flight account and skill reads, and the message box's model
     // picker (on by default in BondBot) re-reads models the same way, and a new usage record
     // replaces an in-flight read of the chat header's session usage, and a computer update signal
@@ -441,14 +439,16 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
     if (
       (pathname === "/rpc/messaging/installations/list" ||
         pathname === "/rpc/models/credentials" ||
-        pathname === "/rpc/routines/list") &&
+        pathname === "/rpc/routines/list" ||
+        pathname === "/rpc/collections/list") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
     ) {
       abortedLookups.add(pathname);
       return;
     }
     if (
-      (pathname === "/rpc/notifications/subscribe" ||
+      (pathname === "/rpc/threads/subscribe" ||
+        pathname === "/rpc/notifications/subscribe" ||
         pathname === "/rpc/notifications/subscribeCalls" ||
         pathname === "/rpc/me" ||
         pathname === "/rpc/agentSkills/list" ||
@@ -470,6 +470,9 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   const email = `shell-${stamp}@rakazo.test`;
   await signup(page, email, "password12", "Shell");
   await completeOnboarding(page);
+  // Stay in the shell so a full navigation cannot cancel onboarding requests.
+  await createBotFromPicker(page, { name: "Coordinator" });
+  await expect(page.getByPlaceholder("Message Coordinator")).toBeEditable();
   await page.evaluate(() => {
     Object.defineProperty(globalThis.crypto, "randomUUID", {
       value: undefined,
@@ -490,14 +493,15 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
 
   await page
     .locator("[data-sidebar-group]")
-    .getByRole("button", { name: /^Chief/ })
+    .getByRole("button", { name: /^BondBot/ })
     .click();
+  await expect(composer).toHaveAttribute("placeholder", "Message BondBot");
   await composer.fill("keep working until I stop you");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible({
     timeout: 30_000,
   });
-  await expect(composer).toHaveAttribute("placeholder", "Message Chief");
+  await expect(composer).toHaveAttribute("placeholder", "Message BondBot");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
   const recordNote = page
     .getByTestId("composer-bar")
@@ -525,7 +529,7 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   await captureScreenshot(page, testInfo, "14-active-bot-work");
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
-  await expect(composer).toHaveAttribute("placeholder", "Message Chief");
+  await expect(composer).toHaveAttribute("placeholder", "Message BondBot");
   await captureScreenshot(page, testInfo, "14-active-bot-work-mobile");
   await page.setViewportSize({ width: 1280, height: 720 });
   expect(browserErrors).toEqual([]);
@@ -559,7 +563,7 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
   await page.getByPlaceholder("Password").fill("password12");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL(/\/app/, { timeout: 20_000 });
-  await expect(sidebarBotButton(page, /^Chief/)).toBeVisible();
+  await expect(sidebarBotButton(page, /^BondBot/)).toBeVisible();
   await expect(sidebarBotButton(page, /Scout/)).toBeVisible();
   await captureScreenshot(page, testInfo, "15-restored-session");
 });

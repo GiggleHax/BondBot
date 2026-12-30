@@ -78,6 +78,16 @@ export const desktopPendingUpdateFromPreference = createStoredPreference<string 
   serialize: normalizeVersion,
 });
 
+/**
+ * Records the running version on a browser's first ever visit, before the app saves anything of its
+ * own: later, those saved settings make a new browser look like one coming from an older build.
+ */
+export function recordFirstVisitVersion(current: string): void {
+  if (bondbotLastSeenVersionPreference.get() === null && !hasPriorBondbotLocalState()) {
+    bondbotLastSeenVersionPreference.set(current);
+  }
+}
+
 type VersionChannelEvaluation =
   | { action: "none" }
   | { action: "sync" }

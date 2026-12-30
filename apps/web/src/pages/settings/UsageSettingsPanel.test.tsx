@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { i18n } from "@lingui/core";
 import type { UsageBreakdown, UsageDateRange } from "@rakazo/contracts";
@@ -664,6 +664,30 @@ it("marks a cost that leaves unpriced calls out", async () => {
   try {
     expect(panel.totals()).toEqual(["3", "467", "$0.04+"]);
     expect(panel.container.textContent).not.toContain("Subscription calls");
+  } finally {
+    await panel.unmount();
+  }
+});
+
+it("splits a model's usage rows by billing source", async () => {
+  const panel = await renderPanel([
+    { provider: "openai", id: "gpt-5.4", label: "GPT-5.4", providerName: "OpenAI" },
+  ]);
+  try {
+    breakdown.fetch.mockImplementation(async (input: Input) => ({
+      ...usageFor(input),
+      modelOptions: [{ provider: "openai", model: "gpt-5.4" }],
+      models: [
+        { provider: "openai", model: "gpt-5.4", billing: "subscription", ...point(4, 1200, 0) },
+        { provider: "openai", model: "gpt-5.4", billing: "credits", ...point(2, 600, 0.03) },
+      ],
+    }));
+    await panel.pick("7 days");
+    expect(
+      [...panel.container.querySelectorAll("tbody tr")].map(
+        (row) => row.querySelector("td")?.textContent,
+      ),
+    ).toEqual(["GPT-5.4OpenAISubscription", "GPT-5.4OpenAICredits"]);
   } finally {
     await panel.unmount();
   }

@@ -20,11 +20,11 @@ import { Notice } from "../Notice";
 import { SettingsPageHeader } from "../settings/SettingsPageHeader";
 import type { VaultAuth } from "./kinds";
 import { useVaultKindLabels, VaultTile } from "./kinds";
-import { REVEAL_MS } from "./reveal-timeout";
 import { useVaultBots } from "./VaultItemAccess";
 import { VaultItemActivity, VaultItemUses } from "./VaultItemActivity";
+import { REVEAL_MS } from "./vault-constants";
 
-export { REVEAL_MS };
+export { REVEAL_MS } from "./vault-constants";
 
 const MASK = "••••••••";
 

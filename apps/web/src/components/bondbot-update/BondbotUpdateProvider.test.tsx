@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
 import type { BondbotUpdateAvailability, BondbotUpdateJob } from "@rakazo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConnectionMonitor, connectionMonitor } from "../../lib/connection-status";
 import type { BondbotUpdateContextValue } from "./BondbotUpdateProvider";
-import { BondbotUpdateProvider, useBondbotUpdate } from "./BondbotUpdateProvider";
+import {
+  BondbotUpdateProvider,
+  BondbotUpdateRuntimeBridge,
+  useBondbotUpdate,
+} from "./BondbotUpdateProvider";
 import { UpdateProgress } from "./UpdateProgress";
 
 const { apply, progress, resetApply, status } = vi.hoisted(() => ({
@@ -483,4 +487,45 @@ it("omits Reloading text in UpdateProgress when restartRequired is true", async 
   } finally {
     await act(async () => root.unmount());
   }
+});
+
+it("settles once the server reports its version, instead of re-rendering the shell forever", async () => {
+  status.mockResolvedValue({
+    canManage: true,
+    canApply: true,
+    updateAvailable: false,
+    currentUiVersion: "0.28.2",
+    currentApiVersion: "1.30.2",
+    latestUiVersion: "0.28.2",
+    latestApiVersion: "1.30.2",
+    serverUiVersion: "0.28.2",
+  });
+  progress.mockResolvedValue(job({ running: false, phase: "idle", progress: 0 }));
+  let renders = 0;
+  // The shell keeps the bridge's value in state, so a new value on every render loops.
+  function Shell() {
+    const [value, setValue] = useState<BondbotUpdateContextValue | null>(null);
+    renders += 1;
+    if (renders > 200) throw new Error("the update value never settles");
+    return (
+      <>
+        <BondbotUpdateRuntimeBridge onChange={setValue} />
+        {value?.availability?.serverUiVersion}
+      </>
+    );
+  }
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Shell />
+      </QueryClientProvider>,
+    ),
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  expect(container.textContent).toBe("0.28.2");
+  expect(renders).toBeLessThan(10);
+  expect(progress.mock.calls.length).toBeLessThan(5);
+  await act(async () => root.unmount());
 });

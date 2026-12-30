@@ -8,18 +8,22 @@ import {
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ComponentProps, RefObject } from "react";
 import { Suspense, useDeferredValue, useEffect, useState } from "react";
-import { ErrorBoundary } from "../../components/ErrorBoundary";
+import { ErrorBoundary, lazyOverlay } from "../../components/ErrorBoundary";
+import { forgetClearedThread } from "../../lib/chat/preload-chats";
 import { forgetBotDrafts, forgetUnsavedDrafts } from "../../lib/composer/composer-draft";
 import { PAGE_PARAM } from "../../lib/pages/pages";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
-import { useSpaceQueries } from "../../lib/query/query";
+import { useQueryUserId, useSpaceQueries } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
 import { selectSpace } from "../../lib/query/rpc";
 import { SpaceRpcProvider, useBoundSpaceId } from "../../lib/query/space-rpc";
 import type { CreateBotDialogInput } from "./bots/create-bot-dialog";
+import type { Panel } from "./right-panel-state";
 import type { SettingsSection, ShellOverlay } from "./shell-overlay-url";
+import type { ComputerVpnController } from "./use-computer-vpn";
 import { usePaletteActions } from "./use-palette-actions";
 import { usePaletteSearch } from "./use-palette-search";
+import type { ShellDialogsState } from "./use-shell-dialogs";
 import { searchHitRoute } from "./use-shell-navigation";
 
 const CreateBotDialog = lazyComponent(() =>
@@ -32,18 +36,18 @@ const KeyboardShortcutsDialog = lazyComponent(() =>
   import("./keyboard-shortcuts-dialog").then((module) => module.KeyboardShortcutsDialog),
 );
 
-import {
-  ClearConversationDialog,
-  DeleteBotDialog,
-  DeleteItemDialog,
-  NewBotSectionDialog,
-  NewSpaceDialog,
-  RenameBotSectionDialog,
-  RenameChatDialog,
-} from "./create-delete-dialogs";
-import type { Panel } from "./right-panel-state";
-import type { ComputerVpnController } from "./use-computer-vpn";
-import type { ShellDialogsState } from "./use-shell-dialogs";
+const loadDialogs = () => import("./create-delete-dialogs");
+const ClearConversationDialog = lazyOverlay(() =>
+  loadDialogs().then((m) => m.ClearConversationDialog),
+);
+const DeleteBotDialog = lazyOverlay(() => loadDialogs().then((m) => m.DeleteBotDialog));
+const DeleteItemDialog = lazyOverlay(() => loadDialogs().then((m) => m.DeleteItemDialog));
+const NewBotSectionDialog = lazyOverlay(() => loadDialogs().then((m) => m.NewBotSectionDialog));
+const NewSpaceDialog = lazyOverlay(() => loadDialogs().then((m) => m.NewSpaceDialog));
+const RenameBotSectionDialog = lazyOverlay(() =>
+  loadDialogs().then((m) => m.RenameBotSectionDialog),
+);
+const RenameChatDialog = lazyOverlay(() => loadDialogs().then((m) => m.RenameChatDialog));
 
 export type { ShellDialogsState } from "./use-shell-dialogs";
 export { useShellDialogs } from "./use-shell-dialogs";
@@ -112,6 +116,7 @@ export function ShellDialogs({
   openSettings: (section: SettingsSection) => void;
 }) {
   const shellSpaceId = useBoundSpaceId();
+  const userId = useQueryUserId();
   const {
     deleteTarget,
     setDeleteTarget,
@@ -385,6 +390,13 @@ export function ShellDialogs({
             ) {
               clearOpenThread();
             }
+            void forgetClearedThread(
+              userId,
+              clearTarget.chat.spaceId,
+              clearTarget.kind === "bot"
+                ? { botId: clearTarget.chat.id }
+                : { groupId: clearTarget.chat.id },
+            );
             setClearTarget(null);
             await refreshBots();
           }}

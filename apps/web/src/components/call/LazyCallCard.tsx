@@ -1,30 +1,41 @@
-import { Suspense } from "react";
-import { useCallSession } from "../../lib/calls/call-runtime-store";
+import type { ComponentProps } from "react";
+import { Suspense, useSyncExternalStore } from "react";
+import { hasActiveCall, subscribeActiveCall } from "../../lib/calls/call-runtime-hooks";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
+import { ErrorBoundary } from "../ErrorBoundary";
+import type { CallCard } from "./CallCard";
 
-const CallCard = lazyComponent(() => import("./CallCard").then((module) => module.CallCard));
-const CallReturnBar = lazyComponent(() =>
+const CallCardOverlay = lazyComponent(() => import("./CallCard").then((module) => module.CallCard));
+const CallReturnBarOverlay = lazyComponent(() =>
   import("./CallCard").then((module) => module.CallReturnBar),
 );
 
-/** Loads and renders the floating call window only while a call is active and expanded. */
-export function LazyCallCard({ onSettings }: { onSettings: () => void }) {
-  const call = useCallSession();
-  if (!call || call.minimized) return null;
+function useHasActiveCall(): boolean {
+  return useSyncExternalStore(subscribeActiveCall, hasActiveCall, hasActiveCall);
+}
+
+/**
+ * Loads `CallCard` only once a call is active, keeping voice and card dependencies off the initial
+ * entry graph.
+ */
+export function LazyCallCard(props: ComponentProps<typeof CallCard>) {
+  if (!useHasActiveCall()) return null;
   return (
-    <Suspense fallback={null}>
-      <CallCard onSettings={onSettings} />
-    </Suspense>
+    <ErrorBoundary fallback={null}>
+      <Suspense fallback={null}>
+        <CallCardOverlay {...props} />
+      </Suspense>
+    </ErrorBoundary>
   );
 }
 
-/** Loads and renders the minimized return-to-call bar only while a call is minimized. */
 export function LazyCallReturnBar() {
-  const call = useCallSession();
-  if (!call?.minimized) return null;
+  if (!useHasActiveCall()) return null;
   return (
-    <Suspense fallback={null}>
-      <CallReturnBar />
-    </Suspense>
+    <ErrorBoundary fallback={null}>
+      <Suspense fallback={null}>
+        <CallReturnBarOverlay />
+      </Suspense>
+    </ErrorBoundary>
   );
 }

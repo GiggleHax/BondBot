@@ -14,6 +14,7 @@ import {
   newClientId,
   newestPageCards,
   resolvePersonaColorDef,
+  runErrorDisplay,
   displayName as safeDisplayName,
   shownBotThreadId,
   workingRoutineName,
@@ -27,6 +28,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import {
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -64,6 +66,7 @@ import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useInboxBot } from "../../lib/search/search-inbox";
 import { displayedFrontierSeq } from "../../lib/thread/displayed-frontier";
+import { ThreadColumnLayoutContext } from "../../lib/thread/scroll/thread-column";
 import {
   THREAD_HEADER_PILL_BOTTOM_INSET,
   threadColumnPadding,
@@ -102,6 +105,7 @@ import {
 import { liveEndRunError } from "../../lib/thread/thread-window";
 import { RunErrorSheet } from "../cards/run-error-sheet";
 import { ThreadComposer } from "../composer/thread-composer";
+import { PendingVideoCard } from "../media/pending-video-card";
 import { SelectTextSheet } from "../messages/select-text-sheet";
 import { FailedSendBubble } from "./failed-send-bubble";
 import { createThreadHeaderStyles } from "./header/thread-header-styles";
@@ -119,6 +123,7 @@ import { ThreadMessageList } from "./thread-message-list";
 import { useThreadPins } from "./thread-pins";
 import { useLatestRowActions, useThreadRows } from "./thread-rows";
 import { useThreadRunError } from "./thread-run-error";
+import { useMobileReplies } from "./use-mobile-replies";
 
 function isActiveStatus(status: string | undefined): boolean {
   return isRunWorking(status) || isRunWaitingOnUser(status);
@@ -132,6 +137,7 @@ const emptyWorkingBots: ReadonlyArray<{
   avatarSet?: BotAvatarSet;
   status?: string;
 }> = [];
+const MemoThreadComposer = memo(ThreadComposer);
 
 /**
  * The chat screen. Hook order is effect order: the snapshot, scroll, sync and send hooks run their
@@ -155,12 +161,17 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     headerHeight + (call && Platform.OS === "ios" ? 88 : 0),
   );
   const insets = useSafeAreaInsets();
+  const paneInsets = {
+    left: inboxShown && !I18nManager.isRTL ? 0 : insets.left,
+    right: inboxShown && I18nManager.isRTL ? 0 : insets.right,
+  };
   // An unfolded or tablet window keeps messages and the composer in a centred reading column.
-  const columnInsets = readableGutters(windowWidth, {
-    left: inboxShown ? 0 : insets.left,
-    right: insets.right,
-  });
+  const columnInsets = readableGutters(windowWidth, paneInsets);
   const columnWidth = windowWidth - columnInsets.left - columnInsets.right;
+  const columnLayout = useMemo(
+    () => ({ columnWidth, insets: paneInsets }),
+    [columnWidth, paneInsets.left, paneInsets.right],
+  );
   const columnPadding = useMemo(
     () => threadColumnPadding(columnInsets, I18nManager.isRTL),
     [columnInsets.left, columnInsets.right],
@@ -169,6 +180,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     botId,
     groupId,
     name,
+    chainId,
     messageId,
     threadId,
     sideThreadId,
@@ -178,6 +190,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     botId?: string;
     groupId?: string;
     name?: string;
+    chainId?: string;
     messageId?: string;
     threadId?: string;
     sideThreadId?: string;
@@ -250,7 +263,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     focused,
     readOnly,
     displayedSeq,
-    snapshotReady: snap !== null,
+    // A filtered view cannot acknowledge the whole chat.
+    snapshotReady: snap !== null && !chainId,
     hasNewerMessages: pinnedNewerCursor !== null,
   });
   const markCaughtUp = () => setReadBoundary({ visit: readVisit.current.visit, seq: null });
@@ -312,7 +326,16 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const { error, errorFromFetch, setError } = feedback;
   const setFetchError = (value: string | null) => setError(value, { fetch: true });
   const [selectableText, setSelectableText] = useState<string | null>(null);
-  const transcript = useThreadTranscript(snap?.messages, inGroup, pinnedNewerCursor, userId);
+  const chain = useMobileReplies(
+    { ...(groupId ? { groupId } : { botId, sideThreadId }), messageId: chainId ?? "" },
+    snap?.messages,
+  );
+  const transcript = useThreadTranscript(
+    chain?.messages ?? snap?.messages,
+    inGroup,
+    pinnedNewerCursor,
+    userId,
+  );
   const { reactionView, peerTranscript, setExpandedPeerMarkers } = transcript;
   const visibleMessages = transcript.visibleMessages;
   const selection = useThreadSelection({ threadKey, focused, messages: visibleMessages });
@@ -475,6 +498,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     visibleMessages,
   );
   const composer = useThreadSend({
+    chainReplyId: chain?.replyId,
     startSideChat: sideChats.start,
     sideThreadId,
     botId,
@@ -551,6 +575,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   // Event actions read the latest committed screen state without invalidating settled rows.
   const jump = useCallback(
     (id: string) => {
+      if (chainId) router.setParams({ chainId: undefined });
       void bestEffort(
         "jump to thread message",
         applyMessageJump({
@@ -560,7 +585,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         }),
       );
     },
-    [applyMessageJump, botId, groupId, reactionView.foldedInto],
+    [applyMessageJump, botId, chainId, groupId, reactionView.foldedInto, router],
   );
   const pins = useThreadPins({
     target: groupId ? { groupId } : { botId, sideThreadId },
@@ -619,6 +644,21 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     onFailed: (error) => Alert.alert(imageSkipFailedLabel(), errorText(error, t`Try again.`)),
   });
   const rowActions = useLatestRowActions({
+    viewReplies: chain
+      ? undefined
+      : (id) =>
+          router.push({
+            pathname: "/thread",
+            params: {
+              botId,
+              groupId,
+              name,
+              threadId,
+              sideThreadId,
+              readOnly: readOnlyParam,
+              chainId: id,
+            },
+          }),
     sharePage: (id, hasChart) =>
       Alert.alert(t`Create a private page?`, replyPageDescription(hasChart), [
         { text: t`Cancel`, style: "cancel" },
@@ -689,6 +729,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     pinnedIds: pins.ids,
     botId,
     groupId,
+    sideThreadId,
     inGroup,
     readOnly,
     onCall,
@@ -733,39 +774,51 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     return emptyWorkingBots;
   }, [inGroup, titleBot, currentBotStatus, hasLiveProgress, retryLabel, workingGroupBots]);
   const workingFooterLabel = activityLine ?? workingFallback(snap?.messages ?? [], workingRoutine);
+  const pendingVideos = chain ? undefined : snap?.pendingVideos;
   const workingFooter = useMemo(() => {
-    if (workingBots.length === 0) return null;
+    if (workingBots.length === 0 && !pendingVideos?.length) return null;
     const composingIds = composingBots.split(",");
     return (
-      <ThreadWorkingFooter
-        bots={workingBots.map((bot) => ({
-          ...bot,
-          composing: composingIds.includes(bot.id),
-        }))}
-        atBottom={!scroll.state.detached}
-        label={workingFooterLabel}
-      />
+      <>
+        {pendingVideos?.length ? (
+          <View style={{ gap: 8 }}>
+            {pendingVideos.map((video) => (
+              <PendingVideoCard key={video.id} />
+            ))}
+          </View>
+        ) : null}
+        <ThreadWorkingFooter
+          bots={workingBots.map((bot) => ({
+            ...bot,
+            composing: composingIds.includes(bot.id),
+          }))}
+          atBottom={!scroll.state.detached}
+          label={workingFooterLabel}
+        />
+      </>
     );
-  }, [workingBots, composingBots, scroll.state.detached, workingFooterLabel]);
+  }, [workingBots, pendingVideos, composingBots, scroll.state.detached, workingFooterLabel]);
 
-  const loadOlderRef = useRef(paging.loadOlderMessages);
+  const loadOlder = chain ? chain.onLoadOlder : paging.loadOlderMessages;
+  const loadOlderRef = useRef(loadOlder);
   const retrySendRef = useRef(composer.retry);
   const discardSendRef = useRef(feedback.discard);
   useLayoutEffect(() => {
-    loadOlderRef.current = paging.loadOlderMessages;
+    loadOlderRef.current = loadOlder;
     retrySendRef.current = composer.retry;
     discardSendRef.current = feedback.discard;
   });
   const handleLoadEarlier = useCallback(() => {
     void loadOlderRef.current();
   }, []);
-  const hasOlderMessages = snap?.olderCursor != null;
+  const hasOlderMessages = (chain ?? snap)?.olderCursor != null;
+  const loadingOlder = chain?.loadingOlder ?? paging.loadingOlder;
   const loadEarlierControl = useMemo(
     () =>
       hasOlderMessages ? (
-        <LoadEarlierButton loading={paging.loadingOlder} onPress={handleLoadEarlier} />
+        <LoadEarlierButton loading={loadingOlder} onPress={handleLoadEarlier} />
       ) : null,
-    [hasOlderMessages, paging.loadingOlder, handleLoadEarlier],
+    [hasOlderMessages, loadingOlder, handleLoadEarlier],
   );
 
   const failedSendBubbles = useMemo(
@@ -787,11 +840,13 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
 
   // Fetch failures stay visible at either paging edge; provider recovery belongs to the live end.
   const visibleRunError = liveEndRunError(normalizedRunError, scroll.pinnedNewerCursor);
+  const visibleRunErrorDisplay = runErrorDisplay(visibleRunError);
   const visibleRetry = visibleRunError && !readOnly ? retry : null;
   const handleOpenErrorDetails = useCallback(() => setDetailsOpen(true), [setDetailsOpen]);
   const visibleExpiringSignIn =
     !visibleRunError && !scroll.pinnedNewerCursor && !readOnly ? expiringSignIn : null;
-  const visibleRunErrorSummary = visibleRunError?.summary ?? null;
+  const visibleRunErrorSummary = visibleRunErrorDisplay?.headline ?? null;
+  const visibleRunErrorHasDetails = Boolean(visibleRunErrorDisplay?.hasMoreDetails);
   const visibleRunErrorResetAt =
     visibleRunError?.kind === "rate" ? undefined : visibleRunError?.resetAt;
   const visibleRunErrorAction = visibleRunError ? runErrorAction : null;
@@ -846,7 +901,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
           error={null}
           summary={visibleRunErrorSummary}
           resetAt={visibleRunErrorResetAt}
-          onDetails={handleOpenErrorDetails}
+          onDetails={visibleRunErrorHasDetails ? handleOpenErrorDetails : undefined}
           action={visibleRunErrorAction}
           retry={visibleRetry}
         />
@@ -861,6 +916,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     [
       visibleRunErrorSummary,
       visibleRunErrorResetAt,
+      visibleRunErrorHasDetails,
       handleOpenErrorDetails,
       visibleRunErrorAction,
       visibleRetry,
@@ -869,41 +925,145 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     ],
   );
 
+  const snapMembers = snap?.members;
+  const authorOf = useCallback(
+    (message: Parameters<typeof messageAuthorName>[0] | null | undefined) =>
+      messageAuthorName(
+        message ?? {},
+        userId,
+        (replyBotId) => botDisplayName(snapMembers, mentionBots, replyBotId) ?? displayName,
+        { you: t`You`, bot: t`Bot` },
+      ),
+    [userId, snapMembers, mentionBots, displayName, t],
+  );
+  const onDismissReply = useCallback(() => replyToMessage(null), [replyToMessage]);
+  const onRemoveAttachment = useCallback(
+    (id: string) =>
+      attachments.setPendingAttachments((current) => current.filter((item) => item.id !== id)),
+    [attachments.setPendingAttachments],
+  );
+  const showRetry = errorFromFetch && (showingSaved || !snap);
+  const dockNotice = useMemo(
+    () => (
+      <>
+        {currentBotPaused ? (
+          <View
+            style={{
+              marginBottom: 8,
+              paddingHorizontal: 14,
+              paddingVertical: 10,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: tokens.border,
+              backgroundColor: tokens.card,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+            }}
+          >
+            <Text style={{ flex: 1, color: tokens.foreground, fontSize: 13 }}>
+              Bot is paused — messages and triggers are blocked.
+            </Text>
+            <Pressable onPress={resumePausedBot} hitSlop={8}>
+              <Text style={{ color: tokens.primary, fontSize: 14, fontWeight: "600" }}>Resume</Text>
+            </Pressable>
+          </View>
+        ) : null}
+        <ThreadFetchErrorNotice
+          error={error}
+          showingSaved={showingSaved && errorFromFetch}
+          retry={
+            showRetry ? { onPress: () => retryRefresh.run(), busy: retryRefresh.pending } : undefined
+          }
+        />
+      </>
+    ),
+    [
+      currentBotPaused,
+      resumePausedBot,
+      tokens,
+      error,
+      showingSaved,
+      errorFromFetch,
+      showRetry,
+      retryRefresh.run,
+      retryRefresh.pending,
+    ],
+  );
+  const canDeleteMessages = Boolean(!readOnly && !inGroup && !sideThreadId && botId);
+  const dockSelectionBar = useMemo(
+    () =>
+      selection.ids ? (
+        <SelectionBar
+          count={selection.count}
+          onCancel={selection.cancel}
+          onCopy={() => void selection.copy()}
+          onDelete={canDeleteMessages ? deleteSelectedMessages : undefined}
+        />
+      ) : undefined,
+    [
+      selection.ids,
+      selection.count,
+      selection.cancel,
+      selection.copy,
+      canDeleteMessages,
+      deleteSelectedMessages,
+    ],
+  );
+  const composerReplyQuotes = useMemo(
+    () =>
+      replyQuotes.map(({ message, text, comment }) =>
+        comment ? { messageId: message.id, text, comment } : { messageId: message.id, text },
+      ),
+    [replyQuotes],
+  );
+  const composerAttachmentIds = useMemo(
+    () => attachments.activePendingAttachments.map((a) => a.id),
+    [attachments.activePendingAttachments],
+  );
+
   return (
     <ThreadCartContext value={cart.context}>
       <Animated.View style={[{ flex: 1, backgroundColor: tokens.background }, keyboardPadding]}>
         <Stack.Screen
           options={
             sideThreadId
-              ? { title: t`Side chat`, headerRight: () => null, headerBackVisible: true }
+              ? {
+                  title: chain ? t`Thread` : t`Side chat`,
+                  headerRight: () => null,
+                  headerBackVisible: true,
+                }
               : headerOptions
           }
         />
         {/* The keyboard's padding shrinks this, so the floating composer rides above it. */}
         <View style={{ flex: 1 }}>
-          <ComposerOfferContext value={composer.offerText}>
-            <NewestPageCards.Provider value={newestPages}>
-              <ThreadMessageList
-                scroll={scroll}
-                pinnedListHandlers={paging.pinnedListHandlers}
-                threadKey={threadKey}
-                headerClearance={headerClearance}
-                bottomInset={bottomInset}
-                columnPadding={columnPadding}
-                visibleMessages={visibleMessages}
-                liveItems={liveItems}
-                renderItem={renderItem}
-                renderMessageRow={renderMessageRow}
-                extraData={listExtraData}
-                loadEarlierControl={loadEarlierControl}
-                failedSendBubbles={failedSendBubbles}
-                errorNotice={errorNotice}
-                workingFooter={workingFooter}
-                loadingNewer={paging.loadingNewer}
-                showLatest={showLatest}
-              />
-            </NewestPageCards.Provider>
-          </ComposerOfferContext>
+          <ThreadColumnLayoutContext.Provider value={columnLayout}>
+            <ComposerOfferContext value={composer.offerText}>
+              <NewestPageCards.Provider value={newestPages}>
+                <ThreadMessageList
+                  scroll={scroll}
+                  pinnedListHandlers={paging.pinnedListHandlers}
+                  threadKey={threadKey}
+                  headerClearance={headerClearance}
+                  bottomInset={bottomInset}
+                  columnPadding={columnPadding}
+                  visibleMessages={visibleMessages}
+                  liveItems={liveItems}
+                  renderItem={renderItem}
+                  renderMessageRow={renderMessageRow}
+                  extraData={listExtraData}
+                  loadEarlierControl={loadEarlierControl}
+                  failedSendBubbles={failedSendBubbles}
+                  errorNotice={errorNotice}
+                  workingFooter={workingFooter}
+                  loadingNewer={paging.loadingNewer}
+                  showLatest={showLatest}
+                />
+              </NewestPageCards.Provider>
+            </ComposerOfferContext>
+          </ThreadColumnLayoutContext.Provider>
           {headerHeight > 0 ? (
             // Ends halfway down the floating header's 44pt pills.
             <ThreadEdgeFade
@@ -916,84 +1076,21 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             hidden={readOnly}
             keyboardProgress={keyboard.progress}
             columnPadding={columnPadding}
-            notice={
-              <>
-                {currentBotPaused ? (
-                  <View
-                    style={{
-                      marginBottom: 8,
-                      paddingHorizontal: 14,
-                      paddingVertical: 10,
-                      borderRadius: 12,
-                      borderWidth: 1,
-                      borderColor: tokens.border,
-                      backgroundColor: tokens.card,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 12,
-                    }}
-                  >
-                    <Text style={{ flex: 1, color: tokens.foreground, fontSize: 13 }}>
-                      Bot is paused — messages and triggers are blocked.
-                    </Text>
-                    <Pressable onPress={resumePausedBot} hitSlop={8}>
-                      <Text style={{ color: tokens.primary, fontSize: 14, fontWeight: "600" }}>
-                        Resume
-                      </Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-                <ThreadFetchErrorNotice
-                  error={error}
-                  showingSaved={showingSaved && errorFromFetch}
-                  retry={
-                    errorFromFetch && (showingSaved || !snap)
-                      ? { onPress: () => retryRefresh.run(), busy: retryRefresh.pending }
-                      : undefined
-                  }
-                />
-              </>
-            }
+            notice={dockNotice}
             onHeight={setDockHeight}
             replyTarget={replyTarget}
-            authorOf={(message) =>
-              messageAuthorName(
-                message ?? {},
-                userId,
-                (replyBotId) =>
-                  botDisplayName(snap?.members, mentionBots, replyBotId) ?? displayName,
-                { you: t`You`, bot: t`Bot` },
-              )
-            }
+            authorOf={authorOf}
             replyQuotes={replyQuotes}
             onRemoveQuote={composer.removeQuote}
             onCommentQuote={composer.setQuoteComment}
             threadTarget={artifactTarget}
-            onDismissReply={() => replyToMessage(null)}
+            onDismissReply={onDismissReply}
             attachmentNotice={attachments.attachmentNotice}
             attachments={attachments.activePendingAttachments}
-            selectionBar={
-              selection.ids ? (
-                <SelectionBar
-                  count={selection.count}
-                  onCancel={selection.cancel}
-                  onCopy={() => void selection.copy()}
-                  onDelete={
-                    !readOnly && !inGroup && !sideThreadId && botId
-                      ? deleteSelectedMessages
-                      : undefined
-                  }
-                />
-              ) : undefined
-            }
-            onRemoveAttachment={(id) =>
-              attachments.setPendingAttachments((current) =>
-                current.filter((item) => item.id !== id),
-              )
-            }
+            selectionBar={dockSelectionBar}
+            onRemoveAttachment={onRemoveAttachment}
           >
-            <ThreadComposer
+            <MemoThreadComposer
               key={shownThreadId ? `${threadKey}:${shownThreadId}` : threadKey}
               ref={composer.composerRef}
               draftScope={draftScope}
@@ -1002,14 +1099,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               onMentionRequested={handleMentionRequested}
               composerPrompt={composerPrompt}
               replyTargetId={replyTarget?.id}
-              replyQuotes={replyQuotes.map(({ message, text, comment }) => ({
-                messageId: message.id,
-                text,
-                ...(comment ? { comment } : {}),
-              }))}
-              attachmentIds={attachments.activePendingAttachments.map(
-                (attachment) => attachment.id,
-              )}
+              replyQuotes={composerReplyQuotes}
+              attachmentIds={composerAttachmentIds}
               botId={sideThreadId ? undefined : botId}
               onCall={call !== null}
               // Until the bot's chat is known, a send could land in a chat a mode switch replaced.
@@ -1025,6 +1116,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               onSlashAction={composer.runSlashAction}
               onEmptied={composer.composerEmptied}
               model={composerModel}
+              userBubble={userBubble}
             />
           </ThreadComposerDock>
         </View>

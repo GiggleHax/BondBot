@@ -31,6 +31,7 @@ import { createApiCors, isTrustedOrigin } from "../auth/trusted-origins.js";
 import type { DeviceStore } from "../auth/user-devices.js";
 import { mountUserDeviceRoutes } from "../auth/user-devices.js";
 import { mountBillingRoutes } from "../billing/billing-webhook.js";
+import { mountPublicPlans } from "../billing/public-plans.js";
 import type { prepareMcpAuthorization } from "../bot-access/public-api-routes.js";
 import { mountBotAccess } from "../bot-access/public-api-routes.js";
 import { mountBotAvatarFiles } from "../bots/bot-avatar-file.js";
@@ -228,6 +229,7 @@ export async function mountAppHttp(params: MountAppHttpParams) {
       afterSpaceDeparture({ ...departureDeps, meetingCalendar, appTriggers }, actor, departure),
   });
   mountAuthCapabilities(app, { env, auth, email, billing, prisma });
+  mountPublicPlans(app);
   app.on(["GET", "POST"], "/api/auth/*", async (c) => {
     const path = new URL(c.req.url).pathname.replace("/api/auth", "");
     if (isBlockedAuthPath(path)) {

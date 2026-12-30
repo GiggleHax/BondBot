@@ -10,6 +10,7 @@ import type {
 import {
   mcpServerConnection,
   mcpServerNeedsSignIn,
+  mcpServerSignInUnsupported,
   PLUGIN_CATEGORIES,
   PluginPartSchema,
   PluginPreviewSchema,
@@ -734,6 +735,8 @@ export function pluginServerSetup(
     showSetup: manageable && (needsClient || editingOAuthId === server.id),
     showSignIn:
       manageable && !needsClient && !noAuth.has(server.id) && mcpServerNeedsSignIn(server),
+    /** Why it cannot be connected at all. */
+    blocked: mcpServerSignInUnsupported(server) ? server.health.message : null,
     authorizationServer:
       server.oauthAuthorizationServer ??
       preview?.mcpServers.find((entry) => entry.endpoint === server.endpoint)

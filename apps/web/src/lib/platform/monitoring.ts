@@ -81,12 +81,15 @@ export async function startMonitoring(fetchImpl: typeof fetch = fetch): Promise<
   }
 }
 
+let startupConfigPromise: Promise<MonitoringConfig | undefined> | undefined;
+
 /** Follow sign-in and sign-out so reports count affected users without naming them. */
 export async function identifyMonitoringUser(
   signedIn: boolean,
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
   const current = ++identifications;
+  const isInitialIdentification = signedInState === undefined;
   signedInState = signedIn;
   userId = undefined;
   if (!signedIn) return;
@@ -102,9 +105,16 @@ export async function identifyMonitoringUser(
   if (explicitlyDisabled) return;
   if (userId !== undefined) return;
   try {
-    const response = await fetchImpl("/api/monitoring/config");
-    if (!response.ok) return;
-    const { userId: id } = (await response.json()) as MonitoringConfig;
+    let id: unknown;
+    if (isInitialIdentification && fetchImpl === fetch && startupConfigPromise) {
+      const config = await startupConfigPromise;
+      startupConfigPromise = undefined;
+      id = config?.userId;
+    } else {
+      const response = await fetchImpl("/api/monitoring/config");
+      if (!response.ok) return;
+      id = ((await response.json()) as MonitoringConfig).userId;
+    }
     // A sign-out or another account that arrived meanwhile wins.
     if (current === identifications && isMonitoringUserId(id)) userId = id;
   } catch {
@@ -113,15 +123,19 @@ export async function identifyMonitoringUser(
 }
 
 async function loadSentry(fetchImpl: typeof fetch): Promise<typeof SentryReact | undefined> {
-  let config: MonitoringConfig;
-  try {
-    const response = await fetchImpl("/api/monitoring/config");
-    if (!response.ok) return undefined;
-    config = (await response.json()) as MonitoringConfig;
-  } catch {
-    // The API is unreachable; the app shows its own connection error.
-    return undefined;
-  }
+  const configPromise = (async (): Promise<MonitoringConfig | undefined> => {
+    try {
+      const response = await fetchImpl("/api/monitoring/config");
+      if (!response.ok) return undefined;
+      return (await response.json()) as MonitoringConfig;
+    } catch {
+      // The API is unreachable; the app shows its own connection error.
+      return undefined;
+    }
+  })();
+  if (fetchImpl === fetch) startupConfigPromise = configPromise;
+  const config = await configPromise;
+  if (!config) return undefined;
   const desktopReports = await desktopBridge()
     ?.monitoring?.enabled()
     .catch(() => false);

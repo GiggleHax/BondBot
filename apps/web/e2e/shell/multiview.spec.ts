@@ -56,7 +56,7 @@ test("Multiview resizes its chats and offers chat columns without reloading scre
   // The screen keeps a usable height however far the divider is pulled.
   await expect.poll(height).toBeLessThan(120);
   expect(await height()).toBeGreaterThanOrEqual(96);
-  await expect(workspace.getByRole("textbox", { name: "Message Chief" })).toBeInViewport();
+  await expect(workspace.getByRole("textbox", { name: "Message BondBot" })).toBeInViewport();
   await captureScreenshot(page, testInfo, "multiview-screens-chat-tall");
 
   await workspace.getByRole("button", { name: "Large chats" }).click();
@@ -75,7 +75,7 @@ test("Multiview resizes its chats and offers chat columns without reloading scre
   // Text only closes every screen and leaves the chats.
   await workspace.getByRole("button", { name: "Text only" }).click();
   await expect(workspace.locator("iframe")).toHaveCount(0);
-  await expect(workspace.getByRole("textbox", { name: "Message Chief" })).toBeInViewport();
+  await expect(workspace.getByRole("textbox", { name: "Message BondBot" })).toBeInViewport();
   await captureScreenshot(page, testInfo, "multiview-text-phone");
   await page.setViewportSize({ width: 1280, height: 800 });
   await captureScreenshot(page, testInfo, "multiview-text");
@@ -83,14 +83,14 @@ test("Multiview resizes its chats and offers chat columns without reloading scre
   // One screen can also be closed on its own, and stays closed.
   await workspace.getByRole("button", { name: "Large screens" }).click();
   await expect(frame).toBeVisible({ timeout: 30_000 });
-  await workspace.getByRole("button", { name: "Close screen of Chief" }).click();
+  await workspace.getByRole("button", { name: "Close screen of BondBot" }).click();
   await expect(screen).toHaveCount(0);
   await expect(workspace.getByTestId(`multiview-divider-${chiefId}`)).toHaveCount(0);
   await captureScreenshot(page, testInfo, "multiview-one-screen-closed");
   await page.reload();
-  await expect(workspace.getByRole("textbox", { name: "Message Chief" })).toBeVisible();
+  await expect(workspace.getByRole("textbox", { name: "Message BondBot" })).toBeVisible();
   await expect(screen).toHaveCount(0);
-  await workspace.getByRole("button", { name: "Show screen of Chief" }).click();
+  await workspace.getByRole("button", { name: "Show screen of BondBot" }).click();
   await expect(frame).toBeVisible({ timeout: 30_000 });
 });
 
@@ -119,7 +119,7 @@ test("four large screens sit in columns, each above a chat that sets how much sc
   expect(tileBox.width).toBeLessThan(1600 / 3);
   expect(Math.abs(screenBox.width - tileBox.width)).toBeLessThan(4);
   expect(Math.abs(screenBox.height - screenBox.width / 1.6)).toBeLessThan(4);
-  await expect(workspace.getByRole("textbox", { name: "Message Chief" })).toBeInViewport();
+  await expect(workspace.getByRole("textbox", { name: "Message BondBot" })).toBeInViewport();
   await captureScreenshot(page, testInfo, "multiview-four-columns");
 
   // Pulling the divider up leaves less screen and more chat.

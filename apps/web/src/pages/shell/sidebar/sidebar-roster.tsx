@@ -2,6 +2,7 @@ import { i18n } from "@lingui/core";
 import { plural, t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, BotSection, Group, Me, Space, ThreadSnapshot } from "@rakazo/contracts";
+
 import { formatShortHistoryDate, inboxFilterPicker } from "@rakazo/core";
 import type { RosterDropAction, RosterDropTarget } from "@rakazo/core/bot-sections";
 import {
@@ -53,6 +54,7 @@ import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-d
 import type { ChatTarget } from "../../../lib/query/query";
 import { useQueryUserId, useSpaceQueries } from "../../../lib/query/query";
 import { useSpaceRpc } from "../../../lib/query/space-rpc";
+import { useEventListener } from "../../../lib/use-event-listener";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import { ChatMenu } from "../chat/chat-context-menu";
 import { useRedrawAtMidnight } from "../chat/use-redraw-at-midnight";
@@ -190,17 +192,58 @@ export function SidebarRoster({
   const queries = useSpaceQueries();
   const rpc = useSpaceRpc();
   const currentSpaceId = bootstrapMe?.spaceId ?? null;
-  const preloadTargets = currentSpaceId
-    ? sidebarGroups.flatMap((group) =>
-        group.bots.flatMap((item): ChatTarget[] => {
-          if (item.chat.spaceId !== currentSpaceId) return [];
-          if (item.kind === "bot") {
-            return !inGroup && active?.id === item.chat.id ? [] : [{ botId: item.chat.id }];
-          }
-          return inGroup && activeGroup?.id === item.chat.id ? [] : [{ groupId: item.chat.id }];
-        }),
-      )
-    : [];
+  const pointerOpenedRef = useRef<{ key: string; target: EventTarget } | null>(null);
+  const clearPointerOpened = () => {
+    pointerOpenedRef.current = null;
+  };
+  useEventListener(window, "pointerup", (event) => {
+    const pending = pointerOpenedRef.current;
+    if (!pending) return;
+    if (
+      !(pending.target instanceof Node) ||
+      !(event.target instanceof Node) ||
+      !pending.target.contains(event.target)
+    ) {
+      pointerOpenedRef.current = null;
+    }
+  });
+  useEventListener(window, "pointercancel", clearPointerOpened);
+  useEventListener(window, "dragstart", clearPointerOpened);
+  useEventListener(window, "blur", clearPointerOpened);
+  const currentSpaceUnreadTargets: Array<{ target: ChatTarget; spaceId: string; stamp: string }> =
+    [];
+  const crossSpaceUnreadTargets: Array<{ target: ChatTarget; spaceId: string; stamp: string }> = [];
+  const otherPreloadTargets: ChatTarget[] = [];
+  if (currentSpaceId) {
+    for (const group of sidebarGroups) {
+      for (const item of group.bots) {
+        const isCurrentSpace = item.chat.spaceId === currentSpaceId;
+        const isCurrent =
+          isCurrentSpace &&
+          (item.kind === "bot"
+            ? !inGroup && active?.id === item.chat.id
+            : inGroup && activeGroup?.id === item.chat.id);
+        if (isCurrent) continue;
+        const target: ChatTarget =
+          item.kind === "bot" ? { botId: item.chat.id } : { groupId: item.chat.id };
+        if (item.chat.unread) {
+          const entry = {
+            target,
+            spaceId: item.chat.spaceId,
+            stamp: `${item.chat.updatedAt ?? ""}:${item.chat.preview ?? ""}`,
+          };
+          if (isCurrentSpace) currentSpaceUnreadTargets.push(entry);
+          else if (crossSpaceUnreadTargets.length < 6) crossSpaceUnreadTargets.push(entry);
+        } else if (isCurrentSpace) {
+          otherPreloadTargets.push(target);
+        }
+      }
+    }
+  }
+  const unreadPreloadTargets = [...currentSpaceUnreadTargets, ...crossSpaceUnreadTargets];
+  // Unread chats are warmed by the dedicated unread queue; only warm non-unread chats here so
+  // current-Space unread threads are not fetched twice on startup.
+  const preloadTargets: ChatTarget[] = otherPreloadTargets;
   const onPrefetchChat = useChatPreload({
     ready: Boolean(activeSnapshot),
     userId: userId ?? undefined,
@@ -208,6 +251,7 @@ export function SidebarRoster({
     queries,
     rpc,
     targets: preloadTargets,
+    unreadTargets: unreadPreloadTargets,
   });
   const renderGroups = (groups: typeof sidebarGroups) => (
     <>
@@ -215,12 +259,16 @@ export function SidebarRoster({
         const title = group.showLock ? group.subtitle : group.title;
         const collapsed = !searching && Boolean(title) && collapsedSidebarSections.has(group.key);
         const canReorderGroup = !inbox.labels.size || group.key !== "recent";
-        const spaceGroupBotIds = (spaceId: string) =>
-          canReorderGroup
-            ? group.bots.flatMap((entry) =>
-                entry.kind === "bot" && entry.chat.spaceId === spaceId ? [entry.chat.id] : [],
-              )
-            : [];
+        const botIdsBySpace = new Map<string, string[]>();
+        if (canReorderGroup) {
+          for (const entry of group.bots) {
+            if (entry.kind !== "bot") continue;
+            const list = botIdsBySpace.get(entry.chat.spaceId);
+            if (list) list.push(entry.chat.id);
+            else botIdsBySpace.set(entry.chat.spaceId, [entry.chat.id]);
+          }
+        }
+        const spaceGroupBotIds = (spaceId: string) => botIdsBySpace.get(spaceId) ?? [];
         const settingsLabel =
           !group.showLock && group.canOpenSpaceSettings ? t`Settings for ${group.spaceName}` : null;
         const chatCount = collapsed ? group.bots.length : 0;
@@ -428,6 +476,7 @@ export function SidebarRoster({
                 const avatar =
                   item.kind === "bot" ? (
                     <BotAvatar
+                      isPrimary={item.chat.isPrimary}
                       avatarSet={item.chat.avatarSet}
                       color={item.chat.color}
                       identity={item.chat.id}
@@ -556,16 +605,37 @@ export function SidebarRoster({
                                 : { groupId: item.chat.id },
                             )
                     }
-                    onMouseDown={
+                    onPointerDown={
                       selected
                         ? undefined
-                        : () =>
+                        : (event) => {
+                            if (
+                              event.pointerType === "mouse" &&
+                              event.button === 0 &&
+                              !event.metaKey &&
+                              !event.ctrlKey &&
+                              !event.shiftKey &&
+                              !event.altKey &&
+                              item.chat.spaceId === currentSpaceId
+                            ) {
+                              const path =
+                                item.kind === "bot"
+                                  ? `/app/${item.chat.id}`
+                                  : `/app/g/${item.chat.id}`;
+                              pointerOpenedRef.current = {
+                                key: `${item.chat.spaceId}:${path}`,
+                                target: event.currentTarget,
+                              };
+                              openSpaceChat(item.chat.spaceId, path);
+                              return;
+                            }
                             onPrefetchChat?.(
                               item.chat.spaceId,
                               item.kind === "bot"
                                 ? { botId: item.chat.id }
                                 : { groupId: item.chat.id },
-                            )
+                            );
+                          }
                     }
                     onFocus={
                       selected
@@ -579,6 +649,12 @@ export function SidebarRoster({
                             )
                     }
                     onClick={(event) => {
+                      const path =
+                        item.kind === "bot" ? `/app/${item.chat.id}` : `/app/g/${item.chat.id}`;
+                      const suppressed =
+                        event.detail > 0 &&
+                        pointerOpenedRef.current?.key === `${item.chat.spaceId}:${path}`;
+                      pointerOpenedRef.current = null;
                       if (
                         item.kind === "bot" &&
                         bulk?.handleBotClick(item.chat.id, event, active?.id)
@@ -586,10 +662,8 @@ export function SidebarRoster({
                         return;
                       }
                       if (bulk?.consumeSuppressedClick()) return;
-                      openSpaceChat(
-                        item.chat.spaceId,
-                        item.kind === "bot" ? `/app/${item.chat.id}` : `/app/g/${item.chat.id}`,
-                      );
+                      if (suppressed) return;
+                      openSpaceChat(item.chat.spaceId, path);
                     }}
                     // Focus the row so closing the menu returns focus here.
                     onContextMenu={(event) => {
@@ -602,7 +676,7 @@ export function SidebarRoster({
                         : mini
                           ? "mx-auto size-12 justify-center rounded-xl"
                           : compact
-                            ? `w-full min-h-11 gap-2 rounded-xl py-1.5 ps-2.5 ${hasVpn ? "pe-11" : "pe-2.5"}`
+                            ? `w-full min-h-11 gap-2 rounded-xl py-1 ps-2.5 ${hasVpn ? "pe-11" : "pe-2.5"}`
                             : `w-full gap-3 rounded-xl py-[10px] ps-2.5 max-md:py-3 ${hasVpn ? "pe-11" : "pe-2.5"}`
                     } text-start ${
                       bulkSelected
@@ -626,7 +700,7 @@ export function SidebarRoster({
                         {rowError ? (
                           <span
                             aria-hidden="true"
-                            className="absolute -end-0.5 bottom-0 size-2 rounded-full bg-destructive ring-2 ring-sidebar"
+                            className={`absolute bottom-0 size-2 rounded-full bg-destructive ring-2 ring-sidebar ${item.chat.isPrimary ? "-left-0.5" : "-end-0.5"}`}
                           />
                         ) : null}
                         {accessibleStatusLabel ? (
@@ -857,6 +931,7 @@ export function SidebarRoster({
                             <span className="flex min-w-0 items-center gap-2">
                               {item.kind === "bot" ? (
                                 <BotAvatar
+                                  isPrimary={item.chat.isPrimary}
                                   avatarSet={item.chat.avatarSet}
                                   color={item.chat.color}
                                   identity={item.chat.id}

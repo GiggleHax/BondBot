@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import type { DesktopUpdateState, WorkspaceAppDescriptor } from "@rakazo/contracts";
 import { CHANGELOG_URL, WORKSPACE_APPS } from "@rakazo/contracts";
 import { Toaster } from "@rakazo/ui-web";
@@ -174,9 +174,9 @@ it("keeps the account actions and links, with no apps pill beside them", async (
     "Settings",
     "Skills",
     "Artifacts",
+    "Dashboard",
     "Mail",
     "Calendar",
-    "Tasks",
     "Lists",
     "Download Windows app",
     "Docs",

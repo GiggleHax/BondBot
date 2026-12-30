@@ -73,9 +73,11 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const skippedVersion = bondbotSkippedVersionPreference.use();
   const dismissedUpstream = rakazoUpstreamDismissedPreference.use();
-  const statusQueryKey = queries.bondbotUpdate.status.queryKey({
-    input: { uiVersion: BONDBOT_VERSION },
-  });
+  // Stable across renders: the progress effects below run again whenever this changes.
+  const statusQueryKey = useMemo(
+    () => queries.bondbotUpdate.status.queryKey({ input: { uiVersion: BONDBOT_VERSION } }),
+    [queries.bondbotUpdate.status],
+  );
 
   const [checking, setChecking] = useState(false);
   const [job, setJob] = useState<BondbotUpdateJob | null>(null);
@@ -129,14 +131,15 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
         })
       : status.updateAvailable
     : false;
-  const availability = status
-    ? status.serverUiVersion
-      ? {
-          ...status,
-          updateAvailable: status.updateAvailable && serverHasUpdate,
-        }
-      : status
-    : null;
+  // Stable across renders: the shell keeps the context value in state, so a new object on every
+  // render would make it render again without end.
+  const availability = useMemo(
+    () =>
+      status?.serverUiVersion
+        ? { ...status, updateAvailable: status.updateAvailable && serverHasUpdate }
+        : status,
+    [serverHasUpdate, status],
+  );
   const targetVersion = availability?.latestUiVersion ?? availability?.latestApiVersion ?? null;
   const updateAvailable = Boolean(availability?.canManage && availability.updateAvailable);
   const isSkipped = Boolean(targetVersion && skippedVersion && targetVersion === skippedVersion);

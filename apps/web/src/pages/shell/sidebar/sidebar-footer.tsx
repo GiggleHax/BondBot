@@ -26,6 +26,7 @@ import {
   FolderOpen,
   Gauge,
   History,
+  LayoutDashboard,
   LayoutTemplate,
   Link2,
   LogOut,
@@ -39,7 +40,6 @@ import {
   ScrollText,
   Server,
   Settings,
-  SquareKanban,
   Table2,
   UserPlus,
   UserRound,
@@ -357,8 +357,8 @@ export function SidebarFooter({
                           <Mail className="text-muted-foreground" strokeWidth={1.75} />
                         ) : id === "calendar" ? (
                           <Calendar className="text-muted-foreground" strokeWidth={1.75} />
-                        ) : id === "board" ? (
-                          <SquareKanban className="text-muted-foreground" strokeWidth={1.75} />
+                        ) : id === "dashboard" ? (
+                          <LayoutDashboard className="text-muted-foreground" strokeWidth={1.75} />
                         ) : (
                           <Table2 className="text-muted-foreground" strokeWidth={1.75} />
                         )}
