@@ -46,9 +46,11 @@ export interface SandboxProviderOptions {
   kubernetesComputerImage?: string;
   kubernetesCpuLimit?: string;
   kubernetesMemoryLimit?: string;
+  kubernetesEphemeralStorageLimit?: string;
   kubernetesPodAnnotations?: KubernetesSandboxOptions["podAnnotations"];
   kubernetesPodLabels?: KubernetesSandboxOptions["podLabels"];
   kubernetesReadyTimeoutMs?: number;
+  kubernetesNetworkCheck?: string;
   kubernetesHomeClaim?: string;
   kubernetesHomeColocateNamespace?: string;
   kubernetesHomeColocateLabels?: KubernetesSandboxOptions["homeColocateLabels"];

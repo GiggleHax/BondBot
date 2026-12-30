@@ -370,7 +370,7 @@ export function mountBondbotRoutes(
 
         const envText = await deps.readEnvFile();
         const tagState = readTagState(envText);
-        const imageRepo = readEnvAssignment(envText, "RAKAZO_IMAGE") ?? deps.config.image;
+        const imageRepo = readEnvAssignment(envText, "RAKAZO_IMAGE") || deps.config.image;
         const imageRef = `${imageRepo}:${tagState.currentTag}`;
         const backupRef = `${imageRepo}:pre-bondbot-update`;
 

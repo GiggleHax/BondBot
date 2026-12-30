@@ -13,6 +13,24 @@ const INCOMING_CALL_POLL_MS = 3_000;
 const MAX_TRANSIENT_NOTIFY_BYTES = 7_200;
 const MAX_TRANSIENT_QUEUE_SIZE = 500;
 
+export async function notifyAppendedEvent(
+  prisma: PrismaClient,
+  realtime: RealtimeFanout | undefined,
+  input: { threadId: string; runId?: string; type: string },
+  event: { seq: number; firstResponse: boolean },
+) {
+  const notification = notifyCommittedEvent(
+    prisma,
+    realtime,
+    input.threadId,
+    event.seq,
+    event.firstResponse ? input.runId : undefined,
+  );
+  // A start event is already durable. Cursors only wake readers, which replay in sequence.
+  if (input.type === "run.started") void notification;
+  else await notification;
+}
+
 /**
  * Timing metadata is returned by the transaction that recorded first output. Never rejects: the
  * event is committed, so a failed publish is only logged and the timing read falls back to none.
@@ -189,6 +207,14 @@ export function observeThreadChanges(
       }
     },
     subscribe: (topic, onMessage) => realtime.subscribe(topic, onMessage),
+    ...(realtime.changeCursor ? { changeCursor: () => realtime.changeCursor?.() } : {}),
+    ...(realtime.changesSince ? { changesSince: (cursor) => realtime.changesSince?.(cursor) } : {}),
+    ...(realtime.changeHistoryStats
+      ? { changeHistoryStats: () => realtime.changeHistoryStats!() }
+      : {}),
+    ...(realtime.watchConnection
+      ? { watchConnection: (listener) => realtime.watchConnection!(listener) }
+      : {}),
     close: () => realtime.close(),
   };
 }

@@ -1,18 +1,23 @@
 import { ClientError } from "@rakazo/core";
-import { getSnapshot, subscribe } from "./call-session";
-import { dictation } from "./dictation";
+import { registerCallRuntimeHooks } from "./call-runtime-hooks";
+import { getSnapshot, subscribe } from "./call-runtime-store";
+import {
+  isDictationActive,
+  isDictationRecordingOrStarting,
+  subscribeDictationActivity,
+} from "./dictation-activity";
 
 let answering = 0;
 let meeting: (() => void) | undefined;
 
 export function beginMeetingCapture(interrupt: () => void, signal: AbortSignal) {
-  if (callOrMeetingActive() || dictation.recordingOrStarting)
+  if (callOrMeetingActive() || isDictationRecordingOrStarting())
     throw new ClientError("CONFLICT", "Microphone in use", "MICROPHONE_BUSY");
   meeting = interrupt;
   const unsubscribe = subscribe(() => {
     if (getSnapshot()) interrupt();
   });
-  const stopListening = dictation.subscribe(({ status }) => {
+  const stopListening = subscribeDictationActivity(({ status }) => {
     if (status === "listening") interrupt();
   });
   signal.addEventListener(
@@ -31,7 +36,7 @@ function callOrMeetingActive() {
 }
 
 export function voiceWorkInProgress(): boolean {
-  return callOrMeetingActive() || dictation.state.status !== "idle";
+  return callOrMeetingActive() || isDictationActive();
 }
 
 // An answer can commit on the server before the local call session exists.
@@ -42,3 +47,5 @@ export function beginCallAnswer() {
     answering--;
   };
 }
+
+registerCallRuntimeHooks({ voiceWorkInProgress });

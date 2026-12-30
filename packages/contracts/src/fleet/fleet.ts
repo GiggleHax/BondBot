@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
 import { ComputerVpnRuntimeStateSchema } from "../computers/computer.js";
 import { Id } from "../ids.js";
 import { ToolQuestionValueSchema } from "../integrations/tool-question.js";
@@ -69,7 +70,13 @@ const FleetInboxItemSchema = z.object({
   spaceName: z.string(),
   botId: Id.nullable(),
   botName: z.string().nullable(),
+  botColor: z.string().nullish(),
+  botAvatarSet: BotAvatarSetSchema.nullish(),
   threadId: Id.nullable(),
+  /** Where a group's, team chat's or side chat's question is asked; empty for a bot's own chat. */
+  groupId: Id.nullish(),
+  externalConversationId: Id.nullish(),
+  sideThreadId: Id.nullish(),
   runId: Id.nullable(),
   messageId: Id.nullable(),
   promptId: Id.nullable(),
@@ -77,6 +84,8 @@ const FleetInboxItemSchema = z.object({
   detail: z.string().nullable(),
   createdAt: z.string(),
   actions: z.array(FleetInboxActionSchema),
+  /** The chat shows more than this item can, or takes more than one press, so answer it there. */
+  answerInChat: z.boolean().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
 export type FleetInboxItem = z.infer<typeof FleetInboxItemSchema>;

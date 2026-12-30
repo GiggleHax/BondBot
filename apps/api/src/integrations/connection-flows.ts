@@ -30,6 +30,7 @@ import { spaceToolKey } from "@rakazo/contracts";
 import {
   ClientError,
   connectionLabelFrom,
+  deadlineSignal,
   isAbortError,
   isTimeoutError,
   matchFeaturedConnectorId,
@@ -54,7 +55,11 @@ import {
   requireConnectionOrganization,
   throwConnectionNameConflict,
 } from "./connection-ownership.js";
-import { recordToolConnected } from "./tool-connect-analytics.js";
+import {
+  recordToolConnected,
+  recordToolConnectStarted,
+  recordToolDisconnected,
+} from "./tool-connect-analytics.js";
 
 function isAmbiguousRemoteRevokeFailure(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -235,6 +240,12 @@ export async function beginConnection(
     : deps.connectors.managed(input.connectorId);
   if (!connector)
     throw new ClientError("BAD_REQUEST", `Connector ${input.connectorId} is not configured`);
+  recordToolConnectStarted(
+    deps.analytics,
+    context.actor.userId,
+    input.provider,
+    Boolean(reconnecting),
+  );
   // The row belongs to this attempt until a revoke takes it or a later begin reuses it.
   const attempt = randomUUID();
   const startedAt = Date.now();
@@ -571,7 +582,7 @@ export async function revokeConnection(
     snapshot
       ? providerScopeKey(owner, snapshot.connectorId, snapshot.provider)
       : `connection:${input.connectionId}`,
-    async (tx): Promise<{ uncertain?: unknown }> => {
+    async (tx): Promise<{ uncertain?: unknown; disconnectedProvider?: string }> => {
       const startedAt = Date.now();
       if (snapshot && organizationId)
         await lockProviderConnectionScope(tx, owner, snapshot.connectorId, snapshot.provider);
@@ -582,6 +593,7 @@ export async function revokeConnection(
         },
       });
       if (!row) return {};
+      const disconnectedProvider = row.status === "connected" ? row.provider : undefined;
       if (organizationId) await requireConnectionOrganization(tx, context.actor, organizationId);
 
       // Advisory lock covers inserts as well as existing rows. SELECT FOR UPDATE
@@ -655,14 +667,16 @@ export async function revokeConnection(
       const connectionRef = row.providerRef || row.provider;
       const accountSpecific = Boolean(row.providerRef && row.providerRef !== row.provider);
       // Revoking a legacy slug removes all remote accounts for the app.
-      if (!accountSpecific && remaining > 0) return {};
+      if (!accountSpecific && remaining > 0) return { disconnectedProvider };
       const scope = {
         ...owner,
         connectorId: row.connectorId,
         provider: row.provider,
       };
       // Another active row saved the same account: it keeps it, and this row only lets go.
-      if (accountSpecific && (await authorizationInUse(tx, scope, connectionRef))) return {};
+      if (accountSpecific && (await authorizationInUse(tx, scope, connectionRef))) {
+        return { disconnectedProvider };
+      }
 
       // The provider call runs before commit, still holding the begin/revoke lock: a slug-only
       // delete is provider-wide and must not wipe an authorization created meanwhile, and no
@@ -685,9 +699,7 @@ export async function revokeConnection(
       const callMs = REVOKE_CALL_ENDS_BY_MS - (Date.now() - startedAt);
       if (callMs < MIN_REVOKE_CALL_MS) throw new ProviderTransactionBusyError();
       try {
-        const signals = [AbortSignal.timeout(callMs)];
-        if (context.signal) signals.unshift(context.signal);
-        const revokeSignal = signals.length === 1 ? signals[0]! : AbortSignal.any(signals);
+        const revokeSignal = deadlineSignal(callMs, context.signal);
         await connector.revoke(
           connectionRef,
           connectionContext(owner, "connections.revoke", revokeSignal),
@@ -705,13 +717,16 @@ export async function revokeConnection(
           connectionId: input.connectionId,
           connectorId: row.connectorId,
         });
-        return { uncertain: error };
+        return { uncertain: error, disconnectedProvider };
       }
-      return {};
+      return { disconnectedProvider };
     },
   );
 
   if (snapshot) await publishConnectionChange(deps, context.actor, organizationId);
+  if (outcome.disconnectedProvider) {
+    recordToolDisconnected(deps.analytics, context.actor.userId, outcome.disconnectedProvider);
+  }
   if ("uncertain" in outcome) throw outcome.uncertain;
   return { ok: true as const };
 }

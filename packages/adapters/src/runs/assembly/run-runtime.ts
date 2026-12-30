@@ -15,6 +15,7 @@ import type { LabFeature } from "@rakazo/contracts";
 import {
   attachmentCountFromEnv,
   availableChatApps,
+  filterCatalogResultsForOrigin,
   largeUploadSizeFromEnv,
   mcpSourcePresetsFor,
   messagingProviderName,
@@ -30,7 +31,6 @@ import {
   createChatHistoryPruner,
   createRetentionPruner,
   createSecurityEventPruner,
-  pruneRoutineItems,
   securityEventRetentionDays,
 } from "@rakazo/db";
 import { cliModelRuntime } from "../../cli-models/runtime.js";
@@ -78,6 +78,7 @@ import {
 import type { DigitalOceanEnvironmentValues } from "../../providers/integration/digitalocean/digitalocean-connector.js";
 import {
   DigitalOceanConnector,
+  digitalOceanActionGatewayTokenFromEnv,
   digitalOceanConfigFromEnv,
   isDigitalOceanEnabled,
 } from "../../providers/integration/digitalocean/digitalocean-connector.js";
@@ -125,6 +126,7 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues, DigitalOceanE
   mcpOAuthDefaultClients: McpOAuthDefaultClients;
   deploymentLabs: LabFeature[];
   phoneCallsEnabled: boolean;
+  browserSyncEnabled?: boolean;
   phoneCallRingSeconds: number;
   phoneCallCooldownMinutes: number;
   maxUploadSizeBytes: number;
@@ -167,9 +169,10 @@ export function runRuntimeEnvFromProcess(source: NodeJS.ProcessEnv): RunRuntimeE
     pipedreamClientSecret: source.PIPEDREAM_CLIENT_SECRET,
     pipedreamProjectId: source.PIPEDREAM_PROJECT_ID,
     pipedreamEnvironment: source.PIPEDREAM_ENVIRONMENT,
-    digitaloceanActionGatewayToken: source.DIGITALOCEAN_ACTION_GATEWAY_TOKEN,
+    digitaloceanActionGatewayToken: digitalOceanActionGatewayTokenFromEnv(source),
     deploymentLabs: deploymentLabsFromEnv(source),
     ...phoneCallSettings(source),
+    browserSyncEnabled: source.BROWSER_SYNC_ENABLED === "true",
     maxUploadSizeBytes: uploadSizeFromEnv(source),
     maxLargeUploadSizeBytes: largeUploadSizeFromEnv(source),
     maxAttachmentsPerMessage: attachmentCountFromEnv(source),
@@ -302,6 +305,7 @@ type SetByRunRuntime =
   | "dataDir"
   | "deploymentLabs"
   | "phoneCallsEnabled"
+  | "browserSyncEnabled"
   | "phoneCallRingSeconds"
   | "phoneCallCooldownMinutes"
   | "inboundEmailDomain"
@@ -397,13 +401,16 @@ export function createRunRuntime(
       defaultListsServer(await connectors.mcpOAuthDefaults.load(), endpoint),
     searchPublicMcpCatalog:
       executorDeps.searchPublicMcpCatalog ??
-      ((query, signal) =>
-        searchIntegrationCatalog({
-          baseUrl: env.integrationsCatalogUrl ?? PUBLIC_INTEGRATION_CATALOG_URL,
-          query,
-          signal,
-          fetch: connectors.networkFetch,
-        })),
+      (async (query, signal) =>
+        filterCatalogResultsForOrigin(
+          await searchIntegrationCatalog({
+            baseUrl: env.integrationsCatalogUrl ?? PUBLIC_INTEGRATION_CATALOG_URL,
+            query,
+            signal,
+            fetch: connectors.networkFetch,
+          }),
+          env.webOrigin,
+        )),
     mcpEvents: connectors.mcpEvents,
     userCloudAgents: connectors.userCloudAgents,
     listConnectedPlugins: (userId) => connectors.integrationSettings.listConnectedPlugins(userId),
@@ -420,6 +427,7 @@ export function createRunRuntime(
     dataDir: env.dataDir,
     deploymentLabs: env.deploymentLabs,
     phoneCallsEnabled: env.phoneCallsEnabled,
+    browserSyncEnabled: env.browserSyncEnabled,
     phoneCallRingSeconds: env.phoneCallRingSeconds,
     phoneCallCooldownMinutes: env.phoneCallCooldownMinutes,
     inboundEmailDomain: env.inboundEmailDomain,
@@ -486,6 +494,7 @@ type JobReconcilerDeps = Parameters<typeof createJobReconciler>[0];
 export function createRunReconciler(
   deps: Pick<
     ExecutorDeps,
+    | "analytics"
     | "phoneCalls"
     | "prisma"
     | "jobs"
@@ -507,6 +516,8 @@ export function createRunReconciler(
     | "reconcileHomeCache"
     | "reconcileHomeStorage"
     | "reconcileDeadJobs"
+    | "reconcileAbandonedWorkers"
+    | "reconcileAppTriggers"
   > & { skipQueuedRunScan?: boolean } = {},
   chat: { messagingDelivery?: MessagingDelivery; teamChat?: TeamChat } = {},
 ) {
@@ -532,6 +543,7 @@ export function createRunReconciler(
             }
           : undefined,
       reconcileModelCredits: createModelCreditReconciler({
+        analytics: deps.analytics,
         prisma,
         lookup: deploymentModelUsageLookup(),
         lookupForOffering: (offering) => modelCreditUsageLookup(prisma, deps.secretStore, offering),
@@ -552,23 +564,15 @@ export function createRunReconciler(
         securityEventRetentionDays(),
       ),
       reconcileAuditLog: createAuditLogReconciler(prisma, auditLogConfig()),
-      reconcileChatHistoryRetention:
-        chatHistoryDays === null
-          ? undefined
-          : createChatHistoryPruner(prisma, chatHistoryDays, {
-              onPinsRemoved: (spaceId) => deps.events.publishSpaceChange?.(spaceId, "messagePins"),
-            }),
+      reconcileChatHistoryRetention: createChatHistoryPruner(prisma, chatHistoryDays, {
+        onChange: (spaceId, kind) => deps.events.publishSpaceChange?.(spaceId, kind),
+      }),
       reconcileNativeCalendarRetention: createRetentionPruner(
         "native_calendar_requests",
         (now) => pruneExpiredNativeCalendarRequests(prisma, now),
         { intervalMs: 60_000 },
       ),
-      reconcileRoutineItemRetention: createRetentionPruner(
-        "routine_items",
-        (now) => pruneRoutineItems(prisma, now),
-        { intervalMs: 60_000 },
-      ),
-      reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs }),
+      reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs, events: deps.events }),
       reconcileRunningComputers: deps.sandbox
         ? async () => {
             await reconcileRunningComputers({

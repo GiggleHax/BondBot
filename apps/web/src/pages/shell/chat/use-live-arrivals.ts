@@ -11,7 +11,10 @@ const LIVE_PREFIX = "progress:";
  */
 export function useLiveArrivals(messages: readonly ThreadMessage[]): ReadonlySet<string> {
   const [historySeq] = useState(() =>
-    messages.reduce((last, message) => Math.max(last, message.seq), 0),
+    messages.reduce(
+      (last, message) => (typeof message.seq === "number" ? Math.max(last, message.seq) : last),
+      0,
+    ),
   );
   const [streamedRuns] = useState(() => new Set<string>());
   return useMemo(() => {
@@ -27,7 +30,8 @@ export function useLiveArrivals(messages: readonly ThreadMessage[]): ReadonlySet
         .filter(
           (message) =>
             message.role === "bot" &&
-            message.seq > historySeq &&
+            // A live message has no seq until a refresh, and is by definition newer than history.
+            (typeof message.seq !== "number" || message.seq > historySeq) &&
             !message.id.startsWith(LIVE_PREFIX) &&
             !(message.runId && streamedRuns.has(message.runId)),
         )

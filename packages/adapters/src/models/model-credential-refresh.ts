@@ -4,6 +4,7 @@ import type {
   ModelCredentialRetireReason,
   SecretStore,
 } from "@rakazo/adapter-kit";
+import { deadlineSignal } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { Prisma, retireModelCredential } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -208,7 +209,7 @@ export async function resolveStoredModelAuth(
         async (tx) => {
           const row = await tx.secret.findUnique({
             where: { id: secretId },
-            select: { ciphertext: true },
+            select: { ciphertext: true, createdAt: true },
           });
           // A disconnect removed the sign-in meanwhile: never spend its old token.
           if (!row) throw new Error("Connect that model provider again.");
@@ -218,12 +219,12 @@ export async function resolveStoredModelAuth(
             secretId,
             "refresh",
           );
-          const timeout = AbortSignal.timeout(REFRESH_REQUEST_TIMEOUT_MS);
-          const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+          const signal = deadlineSignal(REFRESH_REQUEST_TIMEOUT_MS, opts.signal);
           let saved = false;
           // A failure after the save still commits it: the provider spent the old token.
           return resolveModelAuth(stored, provider, {
             ...opts,
+            ...(row.createdAt instanceof Date ? { signedInAt: row.createdAt } : {}),
             signal,
             persist: async (next) => {
               await persistStoredModelSecret(tx, secretStore, scope, secretId)(next);
@@ -403,7 +404,16 @@ export function persistRefreshedModelCredential(
         )
           return null;
       }
-      return { kind: "oauth", credential: toOAuthCredential(next), ...keptModelSettings(current) };
+      const signInExpiresAt =
+        current.kind === "oauth" && !current.reconnectRequired
+          ? current.signInExpiresAt
+          : undefined;
+      return {
+        kind: "oauth",
+        credential: toOAuthCredential(next),
+        ...(signInExpiresAt !== undefined ? { signInExpiresAt } : {}),
+        ...keptModelSettings(current),
+      };
     });
   };
 }

@@ -53,6 +53,7 @@ export function BotsSidebarLayout({
     }
   }, []);
   const { width, resizing, handleProps } = useSidebarResize({
+    disabled: computerOpen,
     userId,
     collapsed,
     onCollapsedChange: sidebar.setCollapsedPref,

@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type {
   Bot,
+  CardAnswer,
   ComputerStatus,
   LoginFieldInput,
   Me,
@@ -369,13 +370,10 @@ export function useMultiviewTile({
     onSaved: (sent, input) => {
       input.onSent?.();
       if (botIdRef.current !== bot.id) return;
-      if (sent) {
+      if (sent?.runId && sent.taskId) {
+        const receipt = { botId: bot.id, runId: sent.runId, taskId: sent.taskId };
         updateSnapshot((current) =>
-          applyThreadSendReceipt(
-            current,
-            { botId: bot.id, runId: sent.runId, taskId: sent.taskId },
-            terminalRunReceipts.current,
-          ),
+          applyThreadSendReceipt(current, receipt, terminalRunReceipts.current),
         );
       }
       setFollowRequest((n) => n + 1);
@@ -396,7 +394,7 @@ export function useMultiviewTile({
   const answerMessage = useCallback(
     async (
       message: ThreadMessage,
-      text: string,
+      text: CardAnswer["answer"],
       fields?: LoginFieldInput[],
       dismiss?: boolean,
       remember?: false,

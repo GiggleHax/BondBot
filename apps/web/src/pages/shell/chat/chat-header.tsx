@@ -15,7 +15,6 @@ import { ChevronLeft, Ellipsis, Gift, LayoutGrid, Monitor, Video } from "lucide-
 import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
-import { ConnectionBars } from "../../../components/ConnectionBars";
 import { AsleepMoon } from "../../../components/computers/AsleepMoon";
 import { lazyOverlay } from "../../../components/ErrorBoundary";
 import { IconTooltip } from "../../../components/IconTooltip";
@@ -24,17 +23,28 @@ import { ASLEEP_AVATAR_CLASS, ASLEEP_LABEL, isBotAsleep } from "../../../lib/com
 import { fadeIn } from "../../../lib/motion/quiet-motion";
 import { useOnChange } from "../../../lib/motion/use-motion";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
-import { usePreloadRecoveryState } from "../../../lib/platform/preload-recovery";
+import { lazyComponent, usePreloadRecoveryState } from "../../../lib/platform/preload-recovery";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import { AvatarDownloadMenu } from "../bots/avatar-download-menu";
 import { ComputerVpnFlagChip, ComputerVpnPopover } from "../computer-vpn-control";
-import { InviteDialog } from "../organization-dialogs";
 import { ShowSidebarButton } from "../sidebar/show-sidebar-button";
 import type { ComputerVpnController } from "../use-computer-vpn";
 import { hasBotVpn } from "../use-computer-vpn";
+import { ChatCartButton } from "./chat-cart";
 import { MessagePinsMenu } from "./message-pins";
-import { ContextRing, SessionUsagePopover } from "./session-usage-control";
 
+const ConnectionBars = lazyComponent(() =>
+  import("../../../components/ConnectionBars").then((module) => module.ConnectionBars),
+);
+const InviteDialog = lazyComponent(() =>
+  import("../organization-dialogs").then((module) => module.InviteDialog),
+);
+const SessionUsagePopover = lazyComponent(() =>
+  import("./session-usage-control").then((module) => module.SessionUsagePopover),
+);
+const MobileSessionUsageRow = lazyComponent(() =>
+  import("./session-usage-control").then((module) => module.MobileSessionUsageRow),
+);
 const MeetingsDialog = lazyOverlay(() =>
   import("../meetings/meetings-dialog").then((module) => module.default),
 );
@@ -46,6 +56,7 @@ export function ChatHeader({
   activeGroup,
   activeSnapshot,
   panelOpen,
+  onBack,
   onOpenNavigation,
   onTogglePanel,
   vpn,
@@ -59,6 +70,7 @@ export function ChatHeader({
   activeGroup: Group | undefined;
   activeSnapshot: ThreadSnapshot | null;
   panelOpen: boolean;
+  onBack?: () => void;
   onOpenNavigation: () => void;
   onTogglePanel: () => void;
   vpn?: ComputerVpnController;
@@ -73,6 +85,7 @@ export function ChatHeader({
   const isMobile = useIsMobile();
   const referral = useBilling().status?.referral;
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [meetingsOpenRequest, setMeetingsOpenRequest] = useState(0);
   const macChrome = windowChromeKind(desktopBridge()) === "darwin";
   const connectionBarsEnabled = bondbotFeatures.connectionBars.use();
   const sessionUsageEnabled = bondbotFeatures.sessionUsage.use();
@@ -102,9 +115,9 @@ export function ChatHeader({
           variant="floating"
           size="icon-lg"
           data-navigation-trigger=""
-          aria-label={t`Open navigation`}
-          onClick={onOpenNavigation}
-          className="app-no-drag md:hidden"
+          aria-label={onBack ? t`Back` : t`Open navigation`}
+          onClick={onBack ?? onOpenNavigation}
+          className={onBack ? "app-no-drag" : "app-no-drag md:hidden"}
         >
           <ChevronLeft strokeWidth={1.75} className="size-5" />
         </Button>
@@ -162,6 +175,7 @@ export function ChatHeader({
             ) : active ? (
               <AvatarDownloadMenu name={active.name}>
                 <BotAvatar
+                  isPrimary={active.isPrimary}
                   avatarSet={active.avatarSet}
                   color={active.color}
                   identity={active.id}
@@ -178,25 +192,37 @@ export function ChatHeader({
                   : active?.name}
               </span>
             </span>
+            {onBack ? (
+              <span className="shrink-0 text-label text-muted-foreground">{t`Thread`}</span>
+            ) : null}
             {asleep ? <AsleepMoon /> : null}
           </Button>
         ) : null}
         {sessionUsageEnabled && !isMobile && !inGroup && active ? (
-          <SessionUsagePopover botId={active.id} modelSignature={modelSignature} />
+          <Suspense fallback={null}>
+            <SessionUsagePopover botId={active.id} modelSignature={modelSignature} />
+          </Suspense>
         ) : null}
       </div>
       <div className="flex items-center justify-self-end gap-2">
-        {connectionBarsEnabled ? <ConnectionBars /> : null}
+        <ChatCartButton />
+        {connectionBarsEnabled ? (
+          <Suspense fallback={null}>
+            <ConnectionBars />
+          </Suspense>
+        ) : null}
         <MobileHeaderMenu
           inGroup={inGroup}
           active={active}
-          activeSnapshot={activeSnapshot}
           vpn={vpn}
           sessionUsageEnabled={sessionUsageEnabled}
           modelSignature={modelSignature}
           onToggleMultiview={onToggleMultiview}
           screenDocked={screenDocked}
           onToggleScreenDock={onToggleScreenDock}
+          onOpenMeetings={
+            !inGroup && active ? () => setMeetingsOpenRequest((count) => count + 1) : undefined
+          }
           hasInvite={Boolean(referral)}
           onInvite={() => setInviteOpen(true)}
         />
@@ -246,6 +272,16 @@ export function ChatHeader({
           ) : null}
         </div>
       </div>
+      {!inGroup && active ? (
+        <MeetingsDialogHost
+          key={active.id}
+          bot={meetingDestination(
+            active,
+            shownBotThreadId(active.id, activeSnapshot, active.threadId),
+          )}
+          openRequest={meetingsOpenRequest}
+        />
+      ) : null}
       {referral && inviteOpen ? (
         <Suspense>
           <InviteDialog referral={referral} onClose={() => setInviteOpen(false)} />
@@ -255,15 +291,14 @@ export function ChatHeader({
   );
 }
 
-function MeetingsControl({
+function MeetingsDialogHost({
   bot,
-  row = false,
+  openRequest,
 }: {
   bot: ReturnType<typeof meetingDestination>;
-  row?: boolean;
+  openRequest: number;
 }) {
   const botId = bot.id;
-  const { t } = useLingui();
   const { botId: routeBotId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const returningToCalendar =
@@ -272,46 +307,30 @@ function MeetingsControl({
     `meetings:${botId}`,
     returningToCalendar ? "calendar" : "closed",
   );
+  const lastHandledRequest = useRef(openRequest);
+  useEffect(() => {
+    if (openRequest !== lastHandledRequest.current) {
+      lastHandledRequest.current = openRequest;
+      setView("meetings");
+    }
+  }, [openRequest, setView]);
   useEffect(() => {
     if (!returningToCalendar) return;
+    setView("calendar");
     const next = new URLSearchParams(searchParams);
     next.delete(MEETING_CALENDAR_RETURN_PARAM);
     setSearchParams(next, { replace: true });
-  }, [returningToCalendar, searchParams, setSearchParams]);
+  }, [returningToCalendar, searchParams, setSearchParams, setView]);
+  if (view === "closed") return null;
   return (
-    <>
-      {row ? (
-        <button
-          type="button"
-          onClick={() => setView("meetings")}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-start text-body text-foreground hover:bg-accent"
-        >
-          <Video strokeWidth={1.75} className="size-5" />
-          Meetings
-        </button>
-      ) : (
-        <IconTooltip label={t`Meetings`}>
-          <Button
-            variant="floating"
-            size="icon-lg"
-            aria-label={t`Meetings`}
-            onClick={() => setView("meetings")}
-            className="app-no-drag"
-          >
-            <Video strokeWidth={1.75} className="size-4.5" />
-          </Button>
-        </IconTooltip>
-      )}
-      {view !== "closed" ? (
-        <Suspense>
-          <MeetingsDialog
-            bot={bot}
-            showCalendar={view === "calendar"}
-            onClose={() => setView("closed")}
-          />
-        </Suspense>
-      ) : null}
-    </>
+    <Suspense>
+      <MeetingsDialog
+        bot={bot}
+        showCalendar={view === "calendar"}
+        onToggleCalendar={() => setView(view === "calendar" ? "meetings" : "calendar")}
+        onClose={() => setView("closed")}
+      />
+    </Suspense>
   );
 }
 
@@ -319,25 +338,25 @@ function MeetingsControl({
 function MobileHeaderMenu({
   inGroup,
   active,
-  activeSnapshot,
   vpn,
   sessionUsageEnabled,
   modelSignature,
   onToggleMultiview,
   screenDocked,
   onToggleScreenDock,
+  onOpenMeetings,
   hasInvite,
   onInvite,
 }: {
   inGroup: boolean;
   active: Bot | undefined;
-  activeSnapshot: ThreadSnapshot | null;
   vpn?: ComputerVpnController;
   sessionUsageEnabled: boolean;
   modelSignature: string;
   onToggleMultiview?: () => void;
   screenDocked: boolean;
   onToggleScreenDock?: () => void;
+  onOpenMeetings?: () => void;
   hasInvite: boolean;
   onInvite: () => void;
 }) {
@@ -380,22 +399,13 @@ function MobileHeaderMenu({
           />
         ) : null}
         {sessionUsageEnabled && !inGroup && active ? (
-          <SessionUsagePopover
-            botId={active.id}
-            modelSignature={modelSignature}
-            side="bottom"
-            align="end"
-            trigger={({ data, tokensText, costText }) => (
-              <button type="button" className={row}>
-                <ContextRing percent={data.contextPercent} />
-                <span>Session usage</span>
-                <span className="ms-auto text-body-sm text-muted-foreground tabular-nums">
-                  {tokensText}
-                  {costText ? <span className="ms-2">{costText}</span> : null}
-                </span>
-              </button>
-            )}
-          />
+          <Suspense fallback={null}>
+            <MobileSessionUsageRow
+              botId={active.id}
+              modelSignature={modelSignature}
+              rowClassName={row}
+            />
+          </Suspense>
         ) : null}
         {onToggleMultiview ? (
           <button type="button" className={row} onClick={run(onToggleMultiview)}>
@@ -409,15 +419,11 @@ function MobileHeaderMenu({
             {screenDocked ? "Hide screen" : "Show screen"}
           </button>
         ) : null}
-        {!inGroup && active ? (
-          <MeetingsControl
-            key={active.id}
-            bot={meetingDestination(
-              active,
-              shownBotThreadId(active.id, activeSnapshot, active.threadId),
-            )}
-            row
-          />
+        {onOpenMeetings ? (
+          <button type="button" className={row} onClick={run(onOpenMeetings)}>
+            <Video strokeWidth={1.75} className="size-5" />
+            Meetings
+          </button>
         ) : null}
         {hasInvite && !inGroup && active ? (
           <button type="button" className={row} onClick={run(onInvite)}>

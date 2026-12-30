@@ -2,34 +2,30 @@ import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type {
-  BotAvatarSet,
+  CardAnswer,
   ComputerReleaseReason,
   LoginFieldInput,
   MessageReaction,
+  PendingVideo,
   ThreadMessage,
 } from "@rakazo/contracts";
 import type { ChildBotBlock, FoldedTranscript } from "@rakazo/core";
 import {
   continuedSenderMessageIds,
   expandPeerReplies,
-  groupVoiceChats,
+  isComposingProgress,
+  isOwnMessage,
   isPeerReceiptBlocks,
   liveActivityLine,
-  liveMessageComposing,
-  otherAuthor,
-  peerExchangeLines,
-  previousMessageTimes,
   projectBotMentions,
   projectMessageReactions,
-  separateAskAnswers,
-  timeSeparatorIds,
-  unreadDividerMessageId,
   voiceChatHoldsMessage,
 } from "@rakazo/core";
 import { modelRetryLabel } from "@rakazo/i18n/run-error";
+import { workingFallback } from "@rakazo/i18n/working-label";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
-import { Button, Checkbox, Spinner } from "@rakazo/ui-web";
-import { ArrowDown, Reply, Trash2, X } from "lucide-react";
+import { Button, Spinner } from "@rakazo/ui-web";
+import { Check, Reply, Trash2, X } from "lucide-react";
 import type { CSSProperties, RefObject } from "react";
 import {
   Fragment,
@@ -44,7 +40,8 @@ import {
   useState,
 } from "react";
 import { ActiveBotGlyph } from "../../../components/ai/CollaborationMarker";
-import { VoiceChatCard } from "../../../components/call/VoiceChatCard";
+import { LazyVoiceChatCard } from "../../../components/call/LazyVoiceChatCard";
+import { PendingVideoCards } from "../../../components/messages/PendingVideoCard";
 import {
   hasWork,
   replyUnderway,
@@ -57,9 +54,9 @@ import {
   lastSelectedText,
   quoteDraftForSelection,
 } from "../../../lib/chat/quote-selection";
-import { messageHasVisibleBlocks } from "../../../lib/chat/tool-activity-view";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../../lib/chat/transcript-layout";
 import {
+  firstReplyRow,
   firstVisibleTranscriptRow,
   replyStartScrollTop,
   transcriptIsNearEnd,
@@ -74,8 +71,11 @@ import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { isEditableTarget } from "../shell-shortcuts";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
+import { helperRowKey } from "./helper-details";
 import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
+import { JumpToLatest, useUnseenReplies } from "./jump/JumpToLatest";
+import { isHandoff, messageFrame, stabilizeReactionMaps, useTranscriptRows } from "./message-frame";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { OwnSenderLabel } from "./own-sender-label";
@@ -101,6 +101,8 @@ const PAGE_PREVIEW_SCROLL = "[data-page-preview-scroll]";
 
 export const Transcript = memo(function Transcript({
   scrollRef,
+  floatingHeader = false,
+  besideComputer = false,
   scrollRequest,
   onScrollRequestHandled,
   followRequest,
@@ -116,12 +118,16 @@ export const Transcript = memo(function Transcript({
   running,
   workingBots,
   workingRoutine,
+  pendingVideos,
   userBubble,
   botBubble,
   onCallBack,
   onLoadOlder,
+  onLoadNewer,
+  onShowLatest,
   onOpenBot,
   onAnswer,
+  onViewReplies,
   onReply,
   onMarkUnread,
   markedUnreadMessageId,
@@ -129,8 +135,10 @@ export const Transcript = memo(function Transcript({
   onQuoteShortcutChange,
   onReact,
   onJumpToMessage,
+  sideChats,
   onOpenPeerMessages,
   memberName,
+  mentionTargets,
   peerBot,
   onRefresh,
   onBotChanged,
@@ -157,6 +165,9 @@ export const Transcript = memo(function Transcript({
   deletingMessages = false,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
+  floatingHeader?: boolean;
+  /** The chat is in its narrower place beside the fullscreen computer. */
+  besideComputer?: boolean;
   scrollRequest: { messageId: string; nonce: number } | null;
   onScrollRequestHandled: () => void;
   /** Changes when you send: the view moves to the end and follows the reply. */
@@ -174,33 +185,37 @@ export const Transcript = memo(function Transcript({
   running: boolean;
   workingBots: GroupAvatarMember[];
   workingRoutine?: string;
+  pendingVideos?: readonly PendingVideo[];
   /** Universal or chosen colors for your own bubbles. */
   userBubble?: { background: string; foreground: string };
   /** Chosen colors for the bot's bubbles, distinct from userBubble. */
   botBubble?: { background: string; foreground: string };
   /** Calls the bot back from a missed call in the transcript. */
   onCallBack?: () => void;
+  onLoadNewer?: () => Promise<void>;
+  onShowLatest?: () => readonly ThreadMessage[] | undefined;
   onLoadOlder: () => void | Promise<void>;
   onOpenBot: (botId: string) => void;
   onAnswer: (
     message: ThreadMessage,
-    text: string,
+    text: CardAnswer["answer"],
     fields?: LoginFieldInput[],
     dismiss?: boolean,
     remember?: false,
   ) => Promise<void>;
+  onViewReplies?: (id: string) => void;
   onReply: (message: ThreadMessage) => void;
-  onMarkUnread: (message: ThreadMessage) => void;
+  onMarkUnread?: (message: ThreadMessage) => void;
   markedUnreadMessageId?: string;
   onQuote: (message: ThreadMessage, quote: string) => void;
   onQuoteShortcutChange?: (handler: (() => boolean) | null) => void;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
   onJumpToMessage: (messageId: string) => void;
+  sideChats?: ReadonlyMap<string, React.ReactNode[]>;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
-  memberName?: (botId: string | undefined) => string | undefined;
-  peerBot: (
-    botId: string,
-  ) => { name?: string; color: string; status?: string; avatarSet?: BotAvatarSet } | undefined;
+  mentionTargets?: React.ComponentProps<typeof MessageView>["mentionTargets"];
+  memberName?: React.ComponentProps<typeof MessageView>["memberName"];
+  peerBot: React.ComponentProps<typeof MessageView>["peerBot"];
   onRefresh: () => Promise<void>;
   onBotChanged: () => Promise<void>;
   onAddRoutine: (name: string, prompt: string) => void;
@@ -231,7 +246,10 @@ export const Transcript = memo(function Transcript({
 }) {
   const { t } = useLingui();
   const replySwipe = useReplySwipe(scrollRef, onReply);
-  const [atEnd, setAtEnd] = useState(true);
+  const [nearLatest, setAtEnd] = useState(true);
+  const atEnd = nearLatest && !onLoadNewer;
+  const atEndRef = useRef(atEnd);
+  atEndRef.current = atEnd;
   const following = useRef(true);
   // The messages loaded when the reader last sent: following stops at the first reply row after them.
   const messagesBeforeReply = useRef<ReadonlySet<string> | null>(null);
@@ -240,6 +258,7 @@ export const Transcript = memo(function Transcript({
   const jumpScrolling = useRef(false);
   const autoScrolling = useRef(false);
   const touchScrollTop = useRef<number | null>(null);
+  const lastWidth = useRef(0);
   const lastScrollTop = useRef<number | null>(null);
   // Where the chat stood when an upward wheel started over a Page preview, until we know which
   // of the two it scrolled.
@@ -299,15 +318,7 @@ export const Transcript = memo(function Transcript({
   const committedMentions = useRef(new Map<string, ChildBotBlock[]>());
   const mentionView = useMemo(() => {
     const view = projectBotMentions(messages);
-    for (const [id, mentions] of view.mentions) {
-      const previous = committedMentions.current.get(id);
-      if (
-        previous?.length === mentions.length &&
-        mentions.every((block, index) => block === previous[index])
-      ) {
-        view.mentions.set(id, previous);
-      }
-    }
+    reuseUnchangedLists(view.mentions, committedMentions.current);
     return view;
   }, [messages]);
   const committedPages = useRef<ReturnType<typeof projectPageCards> | null>(null);
@@ -315,18 +326,16 @@ export const Transcript = memo(function Transcript({
     const view = projectPageCards(mentionView.visibleMessages);
     const committed = committedPages.current;
     if (!committed) return view;
-    for (const [id, pages] of view.pages) {
-      const previous = committed.pages.get(id);
-      if (
-        previous?.length === pages.length &&
-        pages.every((block, index) => block === previous[index])
-      ) {
-        view.pages.set(id, previous);
-      }
-    }
+    reuseUnchangedLists(view.pages, committed.pages);
     if (committed.cardsKey === view.cardsKey) view.isSuperseded = committed.isSuperseded;
     return view;
   }, [mentionView]);
+  const committedReactions = useRef(new Map<string, Map<MessageReaction, number>>());
+  const reactionView = useMemo(() => {
+    const view = projectMessageReactions(pageView.visibleMessages);
+    stabilizeReactionMaps(view.reactions, committedReactions.current);
+    return view;
+  }, [pageView]);
   // A progress tick rebuilds these views. The jump still reads the latest folds, without a new
   // callback that would rerender every memoized message.
   const foldViews = useRef({ mentionView, pageView });
@@ -334,7 +343,8 @@ export const Transcript = memo(function Transcript({
     foldViews.current = { mentionView, pageView };
     committedMentions.current = mentionView.mentions;
     committedPages.current = pageView;
-  }, [mentionView, pageView]);
+    committedReactions.current = reactionView.reactions;
+  }, [mentionView, pageView, reactionView]);
   const jumpToMessage = useCallback(
     (messageId: string) => {
       const views = foldViews.current;
@@ -343,91 +353,26 @@ export const Transcript = memo(function Transcript({
     },
     [onJumpToMessage],
   );
-  const committedReactions = useRef(new Map<string, Map<MessageReaction, number>>());
-  const reactionView = useMemo(() => {
-    const view = projectMessageReactions(pageView.visibleMessages);
-    for (const [id, map] of view.reactions) {
-      const previous = committedReactions.current.get(id);
-      if (
-        previous &&
-        previous.size === map.size &&
-        [...map].every(([reaction, count]) => previous.get(reaction) === count)
-      ) {
-        view.reactions.set(id, previous);
-      }
-    }
-    return view;
-  }, [pageView]);
-  const committedSeparateAnswers = useRef<ReturnType<typeof separateAskAnswers>>(new Map());
-  const separateAnswers = useMemo(() => {
-    const map = separateAskAnswers(reactionView.visibleMessages);
-    for (const [id, set] of map) {
-      const previous = committedSeparateAnswers.current.get(id);
-      if (previous && previous.size === set.size && [...set].every((v) => previous.has(v))) {
-        map.set(id, previous);
-      }
-    }
-    return map;
-  }, [reactionView.visibleMessages]);
   const showReasoning = reasoningPreference.use();
-  // A reply made only of quotes has no blocks of its own to show.
-  const shown = useCallback(
-    (message: ThreadMessage) =>
-      messageHasVisibleBlocks(message.blocks, showToolActivity, showReasoning) ||
-      Boolean(message.replyQuotes),
-    [showToolActivity, showReasoning],
-  );
-  const { visibleReceipts, items } = useMemo(() => {
-    const visibleReceipts = reactionView.visibleMessages.filter(shown);
-    const items = groupVoiceChats(reactionView.visibleMessages).filter(
-      (item) => item.kind === "voiceChat" || shown(item.message),
-    );
-    return { visibleReceipts, items };
-  }, [reactionView.visibleMessages, shown]);
-  const committedExchanges = useRef(
-    new Map<
-      string,
-      ReturnType<typeof peerExchangeLines>["lines"] extends Map<string, infer V> ? V : never
-    >(),
-  );
-  const exchanges = useMemo(() => {
-    const view = peerExchangeLines({ ...transcript, messages: visibleReceipts });
-    for (const [id, line] of view.lines) {
-      const previous = committedExchanges.current.get(id);
-      if (
-        previous &&
-        previous.peerBotId === line.peerBotId &&
-        previous.peerBotName === line.peerBotName &&
-        previous.count === line.count
-      ) {
-        view.lines.set(id, previous);
-      }
-    }
-    return view;
-  }, [transcript, visibleReceipts]);
-  useLayoutEffect(() => {
-    committedReactions.current = reactionView.reactions;
-    committedSeparateAnswers.current = separateAnswers;
-    committedExchanges.current = exchanges.lines;
-  }, [reactionView, separateAnswers, exchanges]);
-  const shownMessages = useMemo(
-    () =>
-      visibleReceipts.filter(
-        (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
-      ),
-    [visibleReceipts, exchanges],
-  );
   const pointPanel = use(PointPanelContext);
-  const separatorIds = useMemo(
-    () => (pointPanel ? new Set<string>() : timeSeparatorIds(shownMessages)),
-    [pointPanel, shownMessages],
-  );
-  const previousAtById = useMemo(() => previousMessageTimes(shownMessages), [shownMessages]);
-  const unreadDividerId = useMemo(
-    () =>
-      pointPanel ? null : unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId),
-    [pointPanel, shownMessages, unreadAfterSeq, olderCursor, meId],
-  );
+  const {
+    separateAnswers,
+    items,
+    visibleReceipts,
+    exchanges,
+    separatorIds,
+    previousAtById,
+    unreadDividerId,
+  } = useTranscriptRows({
+    visibleMessages: reactionView.visibleMessages,
+    showToolActivity,
+    showReasoning,
+    transcript,
+    hideDividers: Boolean(pointPanel),
+    unreadAfterSeq,
+    olderCursor,
+    meId,
+  });
   // Remounted per chat, so each opened chat paints its latest rows before the full history.
   const [tailOnly, setTailOnly] = useState(true);
   const [windowRows, setWindowRows] = useState(WINDOW_INITIAL_ROWS);
@@ -469,8 +414,13 @@ export const Transcript = memo(function Transcript({
               pointPanel.inExchange(message, pointPanel.since),
             ),
           )
-        : items,
-    [items, pointPanel],
+        : items.filter(
+            (item) =>
+              item.kind === "voiceChat" ||
+              !exchanges.lineOf.has(item.message.id) ||
+              exchanges.lines.has(item.message.id),
+          ),
+    [items, exchanges, pointPanel],
   );
   // Expand the DOM window when jumping to an earlier message.
   if (scrollRequest && windowRows < exchangeItems.length) setWindowRows(exchangeItems.length);
@@ -480,8 +430,28 @@ export const Transcript = memo(function Transcript({
     () => (hiddenWindowCount > 0 ? exchangeItems.slice(-effectiveRowLimit) : exchangeItems),
     [exchangeItems, hiddenWindowCount, effectiveRowLimit],
   );
+  const visibleSelectableIds = useMemo(
+    () =>
+      selectMode
+        ? shownItems
+            .filter(
+              (row): row is Extract<typeof row, { kind: "message" }> =>
+                row.kind === "message" &&
+                !isPeerReceiptBlocks(row.message.blocks) &&
+                !row.message.id.startsWith("progress:"),
+            )
+            .map((row) => row.message.id)
+        : [],
+    [selectMode, shownItems],
+  );
   const continuedSenderIds = useMemo(
-    () => continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId),
+    () =>
+      continuedSenderMessageIds(
+        shownItems,
+        separatorIds,
+        unreadDividerId,
+        (message) => !isHandoff(message),
+      ),
     [shownItems, separatorIds, unreadDividerId],
   );
   // My own messages carry no author in a solo chat, so group the consecutive ones here:
@@ -494,7 +464,7 @@ export const Transcript = memo(function Transcript({
         previousOwn = false;
         continue;
       }
-      const own = item.message.role === "user" && !otherAuthor(item.message.author, meId);
+      const own = isOwnMessage(item.message, meId);
       if (
         own &&
         previousOwn &&
@@ -526,9 +496,8 @@ export const Transcript = memo(function Transcript({
   }, [messages, showToolActivity, showReasoning, workingBots]);
   const activity = liveActivityLine(messages);
   const retrying = activity?.modelRetry;
-  const activityLine = retrying ? modelRetryLabel() : activity?.text.trim() || undefined;
-  const workingLabel =
-    activityLine ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
+  const activityLine = modelRetryLabel(activity) ?? (activity?.text.trim() || undefined);
+  const workingLabel = activityLine ?? workingFallback(messages, workingRoutine);
   const [quoteDraft, setQuoteDraft] = useState<{
     message: ThreadMessage;
     text: string;
@@ -543,7 +512,7 @@ export const Transcript = memo(function Transcript({
       !quoteDraft ||
       !selection ||
       selection.isCollapsed ||
-      !selection.rangeCount ||
+      selection.rangeCount !== 1 ||
       isDetachedRange(quoteDraft.range) ||
       quoteDraft.range.toString() !== quoteDraft.rangeText
     ) {
@@ -582,7 +551,7 @@ export const Transcript = memo(function Transcript({
 
   const evaluateSelection = useCallback(() => {
     const selection = window.getSelection();
-    if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+    if (!selection || selection.isCollapsed || selection.rangeCount !== 1) {
       setQuoteDraft(null);
       return;
     }
@@ -628,13 +597,14 @@ export const Transcript = memo(function Transcript({
     const element = scrollRef.current;
     if (
       element &&
+      !onLoadNewer &&
       !jumpScrolling.current &&
       !isHeld(element, heldAt.current) &&
       transcriptIsNearEnd(element)
     ) {
       following.current = true;
     }
-  }, [scrollRef]);
+  }, [scrollRef, onLoadNewer]);
 
   // Keyboard and assistive-tech selections never reach a mouseup, so the pill
   // lifecycle listens on selectionchange; the mouse flag keeps it hidden while
@@ -685,6 +655,7 @@ export const Transcript = memo(function Transcript({
   const jumpToLatest = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
+    onShowLatest?.();
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     previewWheelTop.current = null;
     following.current = true;
@@ -698,7 +669,7 @@ export const Transcript = memo(function Transcript({
     });
     // Fallback only: onScroll clears autoScrolling once near-end is reached.
     setAutoScrollFallback({ ms: reducedMotion ? 0 : 2_000 });
-  }, [scrollRef]);
+  }, [scrollRef, onShowLatest]);
   useTimeout(
     () => {
       autoScrolling.current = false;
@@ -720,7 +691,7 @@ export const Transcript = memo(function Transcript({
   // near-end follow re-arm only for the jump's own scroll events — scrollend
   // (or user input interrupting it, which also fires scrollend) ends the
   // suppression, with the timeout as fallback when no scroll happens.
-  useLayoutEffect(() => {
+  const scrollToRequestedMessage = useCallback(() => {
     if (!scrollRequest || scrolledJump.current === scrollRequest.nonce) return;
     const element = scrollRef.current;
     const row = element?.querySelector(
@@ -748,16 +719,30 @@ export const Transcript = memo(function Transcript({
       { duration: 1200 },
     );
     onScrollRequestHandled();
-  }, [messages, scrollRequest, scrollRef, onScrollRequestHandled, exchanges.lineOf]);
+  }, [scrollRequest, scrollRef, onScrollRequestHandled, exchanges.lineOf]);
+  useLayoutEffect(scrollToRequestedMessage, [messages, scrollToRequestedMessage]);
+
+  const pageNearEnd = useCallback(() => {
+    const element = scrollRef.current;
+    if (!element || !onLoadNewer || jumpScrolling.current || scrollRequest) return;
+    if (element.scrollHeight - element.scrollTop < 2 * element.clientHeight) {
+      following.current = false;
+      void onLoadNewer();
+    }
+  }, [scrollRef, onLoadNewer, scrollRequest]);
+  useEffect(() => {
+    if (jumpScroll === null) pageNearEnd();
+  }, [jumpScroll, pageNearEnd]);
 
   const followedRequest = useRef(followRequest);
   useLayoutEffect(() => {
     if (followedRequest.current === followRequest) return;
     followedRequest.current = followRequest;
-    messagesBeforeReply.current = new Set(messages.map((message) => message.id));
+    const before = onShowLatest?.() ?? messages;
+    messagesBeforeReply.current = new Set(before.map((message) => message.id));
     heldAt.current = null;
     snapToEnd();
-  }, [followRequest, messages, snapToEnd]);
+  }, [followRequest, messages, snapToEnd, onShowLatest]);
 
   const scrollPaddingTopRef = useRef<{
     element: HTMLDivElement;
@@ -815,11 +800,12 @@ export const Transcript = memo(function Transcript({
       if (replyRow && !running) messagesBeforeReply.current = null;
     }
     // Content can grow below a reader who is not following without any scroll event.
-    else if (element) {
+    // If the reader is already away from the end, growing content cannot move them closer.
+    else if (element && atEndRef.current) {
       setAtEnd(transcriptIsNearEnd(element) && !isHeld(element, heldAt.current));
     }
   }, [messages, running, scrollRef, showToolActivity, snapToEnd]);
-  useLayoutEffect(follow, [follow, showTail]);
+  useLayoutEffect(follow, [follow, showTail, besideComputer]);
 
   // The newest row also grows between messages: thinking types out and a step opens.
   const followRef = useRef(follow);
@@ -843,6 +829,8 @@ export const Transcript = memo(function Transcript({
       button.blur();
     }
   }, [atEnd]);
+
+  const { unseen, markSeen } = useUnseenReplies(visibleReceipts, atEnd, scrollRef, jumpButtonRef);
 
   const loadOlder = useCallback(() => {
     const wasFollowing = following.current;
@@ -926,6 +914,9 @@ export const Transcript = memo(function Transcript({
           }}
           onScroll={(event) => {
             const top = event.currentTarget.scrollTop;
+            // Text wrapping to a new width moves the scroll too; that is not the reader leaving.
+            const rewrapped = lastWidth.current !== event.currentTarget.clientWidth;
+            lastWidth.current = event.currentTarget.clientWidth;
             const scrolledDown = transcriptMovedDown(lastScrollTop.current, top);
             const wheelTop = previewWheelTop.current;
             if (wheelTop !== null && top < wheelTop) pauseFollowing(top);
@@ -939,16 +930,21 @@ export const Transcript = memo(function Transcript({
             }
             const held = isHeld(event.currentTarget, heldAt.current);
             setAtEnd(nearEnd && !held);
+            markSeen();
             // A jump scroll owns the viewport until its animation settles; its
             // own near-end crossings must not re-arm tail-following.
             if (jumpScrolling.current || held) return;
+            if (onLoadNewer) {
+              pageNearEnd();
+              return;
+            }
             if (nearEnd) {
               if (scrolledDown) following.current = true;
               if (autoScrolling.current) {
                 autoScrolling.current = false;
                 setAutoScrollFallback(null);
               }
-            } else if (!autoScrolling.current) {
+            } else if (!autoScrolling.current && !rewrapped) {
               following.current = false;
             }
           }}
@@ -999,24 +995,20 @@ export const Transcript = memo(function Transcript({
           ) : null}
           {shownItems.map((item) => {
             if (item.kind === "voiceChat") {
+              const first = item.messages[0];
+              const hasSep = Boolean(first && separatorIds.has(first.id));
               return (
                 <div key={item.key}>
-                  {item.messages[0] && separatorIds.has(item.messages[0].id) ? (
-                    <TimeSeparator
-                      createdAt={item.messages[0].createdAt}
-                      locale={i18n.locale || "en"}
-                    />
+                  {hasSep && first ? (
+                    <TimeSeparator createdAt={first.createdAt} locale={i18n.locale || "en"} />
                   ) : null}
                   {voiceChatHoldsMessage(item, unreadDividerId) ? (
-                    <UnreadDivider
-                      afterSeparator={Boolean(
-                        item.messages[0] && separatorIds.has(item.messages[0].id),
-                      )}
-                    />
+                    <UnreadDivider afterSeparator={hasSep} />
                   ) : null}
-                  <VoiceChatCard
+                  <LazyVoiceChatCard
                     group={item}
                     revealMessageId={scrollRequest?.messageId}
+                    onReveal={scrollToRequestedMessage}
                     onCallBack={onCallBack}
                   />
                 </div>
@@ -1026,16 +1018,6 @@ export const Transcript = memo(function Transcript({
             const peerReceipt = isPeerReceiptBlocks(message.blocks);
             const selectable = selectMode && !peerReceipt && !message.id.startsWith("progress:");
             const isSelected = Boolean(selectable && selectedMessageIds?.has(message.id));
-            const visibleSelectableIds = selectMode
-              ? shownItems
-                  .filter(
-                    (row): row is Extract<typeof row, { kind: "message" }> =>
-                      row.kind === "message" &&
-                      !isPeerReceiptBlocks(row.message.blocks) &&
-                      !row.message.id.startsWith("progress:"),
-                  )
-                  .map((row) => row.message.id)
-              : [];
             const promptCard = message.blocks.some(
               (block) =>
                 block.kind === "ask" ||
@@ -1044,9 +1026,13 @@ export const Transcript = memo(function Transcript({
             );
             const productCards = message.blocks.some((block) => block.kind === "products");
             const swipe = peerReceipt || selectMode ? undefined : replySwipe(message);
+            // A handoff and a routine event sit in upstream's own frames.
+            const framedAlone = message.blocks.some(
+              (block) => block.kind === "handoff" || block.kind === "routine_event",
+            );
             const messageReactions = reactionView.reactions.get(message.id);
             return (
-              <Fragment key={rowKey(message.id)}>
+              <Fragment key={rowKey(helperRowKey(message))}>
                 {separatorIds.has(message.id) ? (
                   <TimeSeparator createdAt={message.createdAt} locale={i18n.locale || "en"} />
                 ) : null}
@@ -1087,16 +1073,28 @@ export const Transcript = memo(function Transcript({
                     }
                   >
                     {selectable && onToggleSelectMessage ? (
+                      // biome-ignore lint/a11y/useSemanticElements: custom styled checkbox button preserves Shift-click range selection without nesting interactive controls
                       <button
                         type="button"
+                        role="checkbox"
+                        aria-checked={isSelected}
                         aria-label="Select message"
-                        className="mt-2 shrink-0"
+                        className={`relative mt-2 flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors outline-none after:absolute after:-inset-2.5 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 ${
+                          isSelected
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-input bg-transparent dark:bg-input/30"
+                        }`}
                         onClick={(event) => {
                           event.stopPropagation();
                           onToggleSelectMessage(message.id, event.shiftKey, visibleSelectableIds);
                         }}
                       >
-                        <Checkbox checked={isSelected} aria-hidden="true" tabIndex={-1} />
+                        <span
+                          aria-hidden="true"
+                          className="grid place-content-center text-current [&>svg]:size-3.5"
+                        >
+                          {isSelected ? <Check /> : null}
+                        </span>
                       </button>
                     ) : null}
                     <div
@@ -1109,26 +1107,27 @@ export const Transcript = memo(function Transcript({
                       className={
                         peerReceipt
                           ? undefined
-                          : promptCard
-                            ? "relative w-full min-w-0 max-w-[min(calc(100%_-_8rem),36rem)] [@media(hover:none)]:max-w-xl"
-                            : // Product cards scroll across the transcript, wider than a bubble, but
-                              // still leave room for the actions beside them.
-                              productCards
-                              ? "relative w-full min-w-0 max-w-[calc(100%_-_8rem)] [@media(hover:none)]:max-w-none"
-                              : `relative ${
-                                  message.blocks.some(
-                                    (block) =>
-                                      block.kind === "app_connect" ||
-                                      block.kind === "page" ||
-                                      block.kind === "computer" ||
-                                      block.kind === "phone_call" ||
-                                      block.kind === "routine_event",
-                                  ) ||
-                                  pageView.pages.has(message.id) ||
-                                  (showToolActivity && hasWork(message.blocks))
-                                    ? "w-full"
-                                    : "w-fit"
-                                } min-w-0 ${bubbleFrameWidth(message.role)}`
+                          : framedAlone
+                            ? messageFrame(message, pageView.pages.has(message.id), meId)
+                            : promptCard
+                              ? "relative w-full min-w-0 max-w-[min(calc(100%_-_8rem),36rem)] [@media(hover:none)]:max-w-xl"
+                              : // Product cards scroll across the transcript, wider than a bubble, but
+                                // still leave room for the actions beside them.
+                                productCards
+                                ? "relative w-full min-w-0 max-w-[calc(100%_-_8rem)] [@media(hover:none)]:max-w-none"
+                                : `relative ${
+                                    message.blocks.some(
+                                      (block) =>
+                                        block.kind === "app_connect" ||
+                                        block.kind === "page" ||
+                                        block.kind === "computer" ||
+                                        block.kind === "phone_call",
+                                    ) ||
+                                    pageView.pages.has(message.id) ||
+                                    (showToolActivity && hasWork(message.blocks))
+                                      ? "w-full"
+                                      : "w-fit"
+                                  } min-w-0 ${bubbleFrameWidth(message.role)}`
                       }
                     >
                       {swipe ? (
@@ -1154,7 +1153,9 @@ export const Transcript = memo(function Transcript({
                         onOpenPeerMessages={onOpenPeerMessages}
                         peerExchange={exchanges.lines.get(message.id)}
                         hideSenderLabel={
-                          continuedSenderIds.has(message.id) || ownContinuedIds.has(message.id)
+                          isHandoff(message) ||
+                          continuedSenderIds.has(message.id) ||
+                          ownContinuedIds.has(message.id)
                         }
                         onAnswer={onAnswer}
                         speakerName={
@@ -1166,6 +1167,7 @@ export const Transcript = memo(function Transcript({
                               : undefined
                         }
                         memberName={memberName}
+                        mentionTargets={mentionTargets}
                         peerBot={peerBot}
                         replyParent={
                           message.replyToMessageId
@@ -1189,6 +1191,7 @@ export const Transcript = memo(function Transcript({
                         onOpenApprovalSettings={onOpenApprovalSettings}
                         rpc={rpc}
                         showToolActivity={showToolActivity}
+                        onViewReplies={onViewReplies}
                         onReply={onReply}
                         onMarkUnread={onMarkUnread}
                         onReact={onReact}
@@ -1198,6 +1201,7 @@ export const Transcript = memo(function Transcript({
                       />
                     </div>
                   </div>
+                  {sideChats?.get(message.id)}
                   {!peerReceipt ? (
                     <MessageReactionChips reactions={messageReactions} align="start" />
                   ) : null}
@@ -1205,19 +1209,20 @@ export const Transcript = memo(function Transcript({
               </Fragment>
             );
           })}
+          <PendingVideoCards videos={pendingVideos} />
           <PendingVoiceNotes target={artifactTarget} />
           <PendingOutbox
             target={artifactTarget}
             senderLabel={lastIsOwn ? undefined : <OwnSenderLabel />}
             onConnectModel={onConnectModel}
           />
-          {running &&
-          (retrying ||
-            !messages.some(
-              (message) =>
-                message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
-            )) &&
-          (pointPanel || retrying || idleBots.length > 0 || workingBots.length === 0) ? (
+          {running && activity?.quotaRetryAt !== undefined ? (
+            <div role="status" className="px-1 text-body text-muted-foreground">
+              {activityLine}
+            </div>
+          ) : running &&
+            (retrying || !messages.some(isComposingProgress)) &&
+            (pointPanel || retrying || idleBots.length > 0 || workingBots.length === 0) ? (
             pointPanel ? (
               <pointPanel.Working
                 bots={workingBots}
@@ -1234,7 +1239,14 @@ export const Transcript = memo(function Transcript({
       <span role="status" data-testid="reply-announcement" className="sr-only">
         {announcement}
       </span>
-      {quoteDraft ? <QuoteSelectionButton range={quoteDraft.range} onQuote={applyQuote} /> : null}
+      {quoteDraft ? (
+        <QuoteSelectionButton
+          floatingHeader={floatingHeader}
+          range={quoteDraft.range}
+          scrollRef={scrollRef}
+          onQuote={applyQuote}
+        />
+      ) : null}
       {selectMode && onExitSelectMode && onDeleteSelectedMessages ? (
         <div
           data-testid="message-select-bar"
@@ -1260,46 +1272,20 @@ export const Transcript = memo(function Transcript({
           </Button>
         </div>
       ) : null}
-      <Button
-        ref={jumpButtonRef}
-        variant="floating"
-        size="icon-lg"
-        aria-label={t`Jump to latest`}
-        aria-hidden={atEnd}
-        tabIndex={atEnd ? -1 : 0}
-        onClick={jumpToLatest}
-        className={`absolute bottom-11 left-1/2 z-20 -translate-x-1/2 shadow-md transition-[opacity,transform,background-color] duration-200 ease-[cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none ${
-          atEnd ? "pointer-events-none translate-y-2 opacity-0" : "translate-y-0 opacity-100"
-        }`}
-      >
-        <ArrowDown strokeWidth={1.8} className="size-[17px]" />
-      </Button>
+      <JumpToLatest ref={jumpButtonRef} hidden={atEnd} unseen={unseen} onClick={jumpToLatest} />
     </div>
   );
 });
-
-/** The first reply row shown after the last of the messages in `before`; older history never counts. */
-function firstReplyRow(
-  element: HTMLElement,
-  messages: ThreadMessage[],
-  before: ReadonlySet<string> | null,
-): HTMLElement | null {
-  if (!before) return null;
-  const start = messages.findLastIndex((message) => before.has(message.id)) + 1;
-  for (const message of messages.slice(start)) {
-    if (message.role === "user") continue;
-    const row = element.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(message.id)}"]`);
-    if (row) return row;
-  }
-  return null;
-}
 
 function isHeld(element: HTMLElement, heldAt: number | null): boolean {
   return heldAt !== null && Math.abs(element.scrollTop - heldAt) < 1;
 }
 
-/**
- * Floating Quote action anchored to the selection's bounding rect. Measures
- * itself after mount so it can flip below the selection when there is no room
- * above and stay clamped inside the viewport; re-anchors on scroll/resize.
- */
+function reuseUnchangedLists<T>(next: Map<string, T[]>, previous?: Map<string, T[]>) {
+  if (!previous) return;
+  for (const [id, list] of next) {
+    const prior = previous.get(id);
+    if (prior?.length === list.length && list.every((item, i) => item === prior[i]))
+      next.set(id, prior);
+  }
+}

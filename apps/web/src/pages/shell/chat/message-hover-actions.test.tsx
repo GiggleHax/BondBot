@@ -1,6 +1,7 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { MessageReaction, ThreadMessage } from "@rakazo/contracts";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -37,6 +38,7 @@ function stubExecCommand(capture: (active: Element | null) => boolean) {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -56,6 +58,32 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   Reflect.deleteProperty(document, "execCommand");
+  Reflect.deleteProperty(navigator, "clipboard");
+});
+
+it("lets a chart-only reply open and cancel page creation from More", async () => {
+  act(() =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MessageHoverActions
+          message={{ ...message, blocks: [{ kind: "chart", name: "sales", spec: {}, data: [] }] }}
+          pageTarget={{ botId: "bot" }}
+          side="start"
+          onReply={vi.fn()}
+          onMarkUnread={vi.fn()}
+          onReact={vi.fn<() => Promise<void>>()}
+        />
+      </QueryClientProvider>,
+    ),
+  );
+  await click(document.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
+  await click(menuItem("Share as page"));
+  const dialog = document.querySelector('[role="alertdialog"]');
+  expect(dialog).not.toBeNull();
+  await click(
+    [...dialog!.querySelectorAll("button")].find((button) => button.textContent === "Cancel"),
+  );
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 });
 
 it("reports a copied message separately and keeps the same Copy button usable", async () => {
@@ -141,7 +169,9 @@ it("offers the text from the click when the message changes before the failure",
 
 it("drops the copied confirmation when the message changes before it ends", async () => {
   stubExecCommand(() => true);
-  const copyButton = document.querySelector<HTMLButtonElement>('[data-testid="message-copy-button"]');
+  const copyButton = document.querySelector<HTMLButtonElement>(
+    '[data-testid="message-copy-button"]',
+  );
   const status = container.querySelector('[role="status"]');
   await click(copyButton);
   expect(status?.textContent).toBe("Copied");

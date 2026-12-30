@@ -1,7 +1,7 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import type { AccountSecurity } from "@rakazo/contracts";
-import { localTimezone } from "@rakazo/core";
+import { APP_LOCALE_LABELS, localTimezone } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
@@ -135,8 +135,9 @@ vi.mock("../../components/DesktopUpdates", () => ({ DesktopUpdateSection: () => 
 vi.mock("../../lib/auth/auth", () => ({
   authClient: { changePassword: vi.fn(), updateUser: vi.fn() },
 }));
+const activeLanguage = vi.hoisted(() => ({ current: "en" }));
 vi.mock("../../lib/locale/i18n", () => ({
-  getActiveUiLocale: () => "en",
+  getActiveUiLocale: () => activeLanguage.current,
   setUiLocale: (locale: string) => Promise.resolve(locale),
 }));
 
@@ -151,6 +152,26 @@ import { GeneralSettingsPanels } from "./AccountSettingsOverlay";
 
 afterEach(() => {
   localStorage.clear();
+});
+
+it("tracks a language change that finishes after settings reopen", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const render = () => root.render(<GeneralSettingsPanels name="Test" />);
+  const picker = () => container.querySelector('[data-testid="ui-locale-select"]');
+  try {
+    await act(async () => render());
+    expect(picker()?.textContent).toBe(APP_LOCALE_LABELS.en);
+    activeLanguage.current = "de";
+    // Lingui renders the reopened panel when the earlier request activates.
+    await act(async () => render());
+    expect(picker()?.textContent).toBe(APP_LOCALE_LABELS.de);
+  } finally {
+    activeLanguage.current = "en";
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
 });
 
 it.each([undefined, null, "device", "different"])(
@@ -227,7 +248,7 @@ it("flips the stored tool activity preference from the settings toggle", async (
   }
 });
 
-it("turns loading web images on and off from the settings toggle", async () => {
+it("turns automatic web image loading off and back on from the settings toggle", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   document.body.append(container);
@@ -241,12 +262,6 @@ it("turns loading web images on and off from the settings toggle", async () => {
       '[data-testid="remote-images-toggle"]',
     );
     if (!toggle) throw new Error("Missing remote images toggle");
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(remoteImagesPreference.get()).toBe(false);
-
-    await act(async () => {
-      toggle.click();
-    });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(remoteImagesPreference.get()).toBe(true);
 
@@ -255,6 +270,12 @@ it("turns loading web images on and off from the settings toggle", async () => {
     });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(remoteImagesPreference.get()).toBe(false);
+
+    await act(async () => {
+      toggle.click();
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(remoteImagesPreference.get()).toBe(true);
   } finally {
     await act(async () => root.unmount());
     container.remove();

@@ -19,12 +19,21 @@ import {
   parseModelFallbackFailure,
   providerRejection,
 } from "../runs/run-error.js";
+import { clearQuotaWaitActivity } from "./live-activity.js";
 import type { LiveMessageUpdate } from "./live-tool-events.js";
 import { liveToolCalled, liveToolFinished, withCallFinished } from "./live-tool-events.js";
 import { payloadAuthor } from "./message-replies.js";
 import { isMidTurnCardMessage } from "./message-text.js";
 import type { SecretMatcher } from "./secret-matcher.js";
 import { coordinateValues, protectedMatcher, rangesAcrossBreaks } from "./secret-matcher.js";
+
+export {
+  clearQuotaWaitActivity,
+  isComposingProgress,
+  liveActivityLine,
+  liveMessageComposing,
+  MODEL_RETRY_ACTIVITY,
+} from "./live-activity.js";
 
 export function projectMessages(
   events: Array<{
@@ -122,6 +131,17 @@ export function projectMessages(
           message.blocks = message.blocks.map((old) =>
             old.kind === "cloud_agent" && old.agentId === block.agentId ? block : old,
           );
+      }
+      continue;
+    }
+    if (event.type === "run.started") {
+      if (event.runId) {
+        const id = progressMessageId(event);
+        const live = liveById.get(id);
+        if (live) {
+          live.blocks = clearQuotaWaitActivity(live.blocks);
+          if (live.blocks.length === 0) liveById.delete(id);
+        }
       }
       continue;
     }
@@ -322,7 +342,23 @@ export function needsThreadSnapshotAfterEvent(event: {
   return (
     isRunTerminalEvent(event) ||
     event.type === "run.waiting_input" ||
+    // Without the saved message sequence a live post cannot advance the reader's position.
+    (event.type === "thread.message.created" && typeof event.payload?.seq !== "number") ||
+    // A delivered video clears any pending-video skeleton tracked on the snapshot.
+    (event.type === "thread.message.created" && hasVideoFileBlock(event.payload?.blocks)) ||
     (event.type === "thread.meta" && event.payload?.retryQueued === true)
+  );
+}
+
+function hasVideoFileBlock(blocks: unknown): boolean {
+  if (!Array.isArray(blocks)) return false;
+  return blocks.some(
+    (block) =>
+      typeof block === "object" &&
+      block !== null &&
+      (block as { kind?: unknown }).kind === "file" &&
+      typeof (block as { mimeType?: unknown }).mimeType === "string" &&
+      (block as { mimeType: string }).mimeType.toLowerCase().startsWith("video/"),
   );
 }
 
@@ -451,6 +487,12 @@ function applyLiveUpdate(
         activity: true,
         ...(update.payload.note === true ? { note: true as const } : {}),
         ...(update.payload.modelRetry === true ? { modelRetry: true as const } : {}),
+        ...(typeof update.payload.quotaRetryAt === "number" &&
+        Number.isSafeInteger(update.payload.quotaRetryAt) &&
+        update.payload.quotaRetryAt > 0 &&
+        update.payload.quotaRetryAt <= 8_640_000_000_000_000
+          ? { quotaRetryAt: update.payload.quotaRetryAt }
+          : {}),
       });
     return blocks;
   }
@@ -502,37 +544,6 @@ function applyLiveUpdate(
   return blocks;
 }
 
-/**
- * Whether a live message is writing reply text right now: its newest block is the bot's
- * own narration, with no tool waiting to run. Tool status lines don't count.
- */
-export function liveMessageComposing(blocks: readonly MessageBlock[]): boolean {
-  const tail = blocks.at(-1);
-  return (
-    tail?.kind === "progress" &&
-    !tail.activity &&
-    !tail.pendingToolNames?.length &&
-    tail.text.trim().length > 0
-  );
-}
-
-export const MODEL_RETRY_ACTIVITY = "Retrying the model request…";
-
-/** A retry stays visible across concurrent runs. Otherwise only the newest run supplies activity. */
-export function liveActivityLine(
-  messages: readonly { id: string; blocks: readonly MessageBlock[] }[],
-) {
-  let newest: MessageBlock | undefined;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i];
-    if (!message?.id.startsWith("progress:")) continue;
-    const tail = message.blocks.at(-1);
-    if (tail?.kind === "progress" && tail.activity && tail.modelRetry) return tail;
-    newest ??= tail;
-  }
-  return newest?.kind === "progress" && newest.activity ? newest : undefined;
-}
-
 /** A narration message replaces streamed text, not the run's retained reasoning. */
 function reasoningAfterInterimMessage(
   live: readonly MessageBlock[],
@@ -576,6 +587,7 @@ export function withToolStepOutcomes(
     outcome: ToolStepOutcome | undefined;
     /** The tool the call ran, and what it kept, when the call shows as its own step. */
     tool?: string;
+    viaCodeMode?: true;
     call?: ToolStepCall;
     /** When the call started and ended (ISO), when recorded. */
     startedAt?: string;
@@ -623,6 +635,9 @@ export function withToolStepOutcomes(
         own.every((call) => call.tool === tool);
       steps.push({
         ...rest,
+        ...(own.some((call) => call.viaCodeMode || call.call?.viaCodeMode)
+          ? { viaCodeMode: true as const }
+          : {}),
         ...(replayable ? { tool, calls: kept } : {}),
         ...(Object.keys(outcomes).length > 0 ? { outcomes } : {}),
         ...(callTimes.some((times) => Object.keys(times).length > 0) ? { callTimes } : {}),

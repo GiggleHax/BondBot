@@ -1,5 +1,6 @@
 import type { Actor } from "@rakazo/contracts";
 import { GROUP_MEMBER_MIN } from "@rakazo/contracts";
+import { meetingTranscriptMessage } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { querySpaceSearch } from "./search.js";
@@ -287,14 +288,31 @@ describe("cancelled search", () => {
 it("finds text stored beside entries that are not blocks, in a bot chat and in a group", async () => {
   const { prisma } = fixture(0);
   const blocks = [{ text: "no kind" }, { kind: "text", text: "the quarterly report" }, null];
+  const createdAt = new Date("2026-01-01T10:00:00.000Z");
   prisma.$queryRaw.mockImplementation(async (sql: Prisma.Sql) => {
     if (sql.text.includes('b.id AS "botId"'))
       return [
-        { id: "message-1", threadId: "thread-1", seq: 3, blocks, botId: "bot-1", botName: "Bot" },
+        {
+          id: "message-1",
+          threadId: "thread-1",
+          seq: 3,
+          createdAt,
+          blocks,
+          botId: "bot-1",
+          botName: "Bot",
+        },
       ];
     if (sql.text.includes('g.id AS "groupId"'))
       return [
-        { id: "message-2", threadId: "thread-2", seq: 4, blocks, groupId: "g-1", groupName: "G" },
+        {
+          id: "message-2",
+          threadId: "thread-2",
+          seq: 4,
+          createdAt,
+          blocks,
+          groupId: "g-1",
+          groupName: "G",
+        },
       ];
     return [];
   });
@@ -302,9 +320,39 @@ it("finds text stored beside entries that are not blocks, in a bot chat and in a
   const hits = await querySpaceSearch(prisma as never, actor, "report");
 
   expect(hits).toMatchObject([
-    { kind: "message", botId: "bot-1", messageId: "message-1", seq: 3 },
+    {
+      kind: "message",
+      botId: "bot-1",
+      messageId: "message-1",
+      seq: 3,
+      createdAt: createdAt.toISOString(),
+    },
     { kind: "message", groupId: "g-1", messageId: "message-2", seq: 4 },
   ]);
+});
+
+it("finds a meeting transcript by its recorded words, not by the note around them", async () => {
+  const { prisma } = fixture(0);
+  prisma.artifact.findMany.mockResolvedValue([]);
+  prisma.$queryRaw.mockImplementation(async (sql: Prisma.Sql) =>
+    sql.text.includes('b.id AS "botId"')
+      ? [
+          {
+            id: "message-1",
+            threadId: "thread-1",
+            seq: 1,
+            botId: "bot-1",
+            botName: "Bot",
+            blocks: [{ kind: "text", text: meetingTranscriptMessage("R&D ships on Friday") }],
+            createdAt: new Date("2026-12-01T00:00:00.000Z"),
+          },
+        ]
+      : [],
+  );
+  const search = (query: string) =>
+    querySpaceSearch(prisma as unknown as PrismaClient, actor, query);
+  expect(await search("friday")).toMatchObject([{ snippet: "R&D ships on Friday" }]);
+  expect(await search("untrusted")).toEqual([]);
 });
 
 it("returns no hits without querying Postgres when the query contains a NUL byte", async () => {

@@ -13,7 +13,8 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, XIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { ComponentProps } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { PlanUsage } from "../../components/billing/PlanUsage";
 import {
   CloudComputerSizes,
@@ -53,6 +54,7 @@ import { MessagingSettingsPanel } from "./MessagingSettingsPanel";
 import type { OrganizationPage } from "./OrganizationSettingsPanel";
 import { OrganizationOptionsMenu, OrganizationSettingsPanel } from "./OrganizationSettingsPanel";
 import { PaymentWalletSettingsPanel } from "./PaymentWalletSettingsPanel";
+import { PointAskSettings } from "./PointAskSettings";
 import { SpaceSettingsPanel } from "./SpaceSettingsPanel";
 import { SpacesSettingsPanel } from "./SpacesSettingsPanel";
 import { useSettingsNavItems } from "./settings-nav";
@@ -78,6 +80,7 @@ export function SettingsOverlay({
   onSectionChange,
   activeBotId,
   onOpenMcp,
+  renderMcpForm,
   onOpenTemplates,
   onNameSaved,
   timezone,
@@ -122,6 +125,7 @@ export function SettingsOverlay({
   /** The chat Integrations acts for, and the dialogs it can hand over to. */
   activeBotId?: string;
   onOpenMcp?: () => void;
+  renderMcpForm?: ComponentProps<typeof PluginsOverlay>["renderMcpForm"];
   onOpenTemplates?: () => void;
   onNameSaved?: () => Promise<void>;
   timezone: string | null;
@@ -187,7 +191,7 @@ export function SettingsOverlay({
     plainHttp;
   const showUpdates = Boolean(desktopBridge()?.update);
   const showVpn = Boolean(vpn);
-  const { navItems, hasPhoneAccess } = useSettingsNavItems({
+  const { groups, navItems, hasPhoneAccess } = useSettingsNavItems({
     messaging: messagingEnabled,
     wallet: Boolean(paymentWalletProvider),
     computer: showComputer,
@@ -200,6 +204,7 @@ export function SettingsOverlay({
   const computerTab = navItems.find((item) => item.id === "computer");
   // A section that isn't available yet (billing before its flag loads) shows General until it is.
   const section =
+    (requestedSection === "live" && !desktopBridge()?.pointAskSettings) ||
     (requestedSection === "computer" && !computerTab) ||
     (requestedSection === "vpn" && !showVpn) ||
     (requestedSection === "billing" && !billingEnabled) ||
@@ -218,11 +223,11 @@ export function SettingsOverlay({
   );
   const panelBusy = memoryBusy || voiceBusy;
   // Settings are the account's, so they name no Space and the server reads the default one. Only
-  // a Space's own page names its Space; billing and the organization follow the one open.
+  // a Space's own page names its Space; billing, VPN, and the organization follow the one open.
   const spaceId =
     section === "space"
       ? (space?.id ?? null)
-      : section === "billing" || section === "organization"
+      : section === "billing" || section === "organization" || section === "vpn"
         ? undefined
         : null;
   const releaseComputerRecovery = useCallback(() => setRecoveryHold(null), []);
@@ -405,37 +410,50 @@ export function SettingsOverlay({
                 ) : null}
                 {search.visible.map(({ item, label }) => {
                   const Icon = item.icon;
+                  // Search mixes sections by match, so headings show only on the whole list.
+                  const heading = search.active
+                    ? undefined
+                    : groups.find((group) => group.items[0]?.id === item.id)?.label;
                   // A space's page is reached from Spaces, so Spaces stays marked.
                   const active =
                     !search.active && item.id === (section === "space" ? "spaces" : section);
                   return (
-                    <button
-                      key={JSON.stringify([item.id, label])}
-                      type="button"
-                      data-testid={label ? undefined : `settings-nav-${item.id}`}
-                      aria-current={active ? "page" : undefined}
-                      disabled={panelBusy}
-                      onClick={() => {
-                        if (item.id === "organization") setOrganizationPage("main");
-                        search.select(item.id, label);
-                        onSectionChange(item.id);
-                      }}
-                      className={`flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-body transition-colors disabled:pointer-events-none disabled:opacity-50 ${
-                        active
-                          ? "bg-accent text-accent-foreground"
-                          : "text-muted-foreground hover:bg-accent hover:text-foreground"
-                      }`}
-                    >
-                      <Icon className="size-4 shrink-0" strokeWidth={1.75} />
-                      <span className="min-w-0 whitespace-nowrap md:whitespace-normal">
-                        {label ?? item.label}
-                        {label ? (
-                          <span className="block text-caption text-muted-foreground">
-                            {item.label}
-                          </span>
-                        ) : null}
-                      </span>
-                    </button>
+                    <Fragment key={JSON.stringify([item.id, label])}>
+                      {heading ? (
+                        <span
+                          data-testid="settings-nav-heading"
+                          className="hidden px-2.5 pt-3 pb-0.5 text-label font-medium text-muted-foreground/80 first:pt-0 md:block"
+                        >
+                          {heading}
+                        </span>
+                      ) : null}
+                      <button
+                        type="button"
+                        data-testid={label ? undefined : `settings-nav-${item.id}`}
+                        aria-current={active ? "page" : undefined}
+                        disabled={panelBusy}
+                        onClick={() => {
+                          if (item.id === "organization") setOrganizationPage("main");
+                          search.select(item.id, label);
+                          onSectionChange(item.id);
+                        }}
+                        className={`flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-body transition-colors disabled:pointer-events-none disabled:opacity-50 ${
+                          active
+                            ? "bg-accent text-accent-foreground"
+                            : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                        }`}
+                      >
+                        <Icon className="size-4 shrink-0" strokeWidth={1.75} />
+                        <span className="min-w-0 whitespace-nowrap md:whitespace-normal">
+                          {label ?? item.label}
+                          {label ? (
+                            <span className="block text-caption text-muted-foreground">
+                              {item.label}
+                            </span>
+                          ) : null}
+                        </span>
+                      </button>
+                    </Fragment>
                   );
                 })}
                 <span
@@ -521,9 +539,11 @@ export function SettingsOverlay({
                       : SETTINGS_CONTENT_WIDTH
                   }
                 >
+                  {section === "live" ? (
+                    <PointAskSettings onSectionChange={onSectionChange} />
+                  ) : null}
                   {section === "general" ? (
                     <GeneralSettingsPanels
-                      onSectionChange={onSectionChange}
                       email={email}
                       name={name}
                       image={image}
@@ -637,6 +657,7 @@ export function SettingsOverlay({
                       onClose={requestClose}
                       activeBotId={activeBotId}
                       onOpenMcp={onOpenMcp}
+                      renderMcpForm={renderMcpForm}
                       onOpenTemplates={onOpenTemplates}
                       onOpenMessaging={
                         messagingEnabled ? () => onSectionChange("messaging") : undefined

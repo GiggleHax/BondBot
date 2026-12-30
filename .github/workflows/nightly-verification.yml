@@ -18,7 +18,8 @@ jobs:
     uses: ./.github/workflows/playwright.yml
     with:
       # The report dashboard needs its own bucket; without one the run still tests everything.
-      publish_report: ${{ vars.S3_BUCKET != '' }}
+      # A release branch dispatches this too; only main feeds the visual history.
+      publish_report: ${{ vars.S3_BUCKET != '' && github.ref == 'refs/heads/main' }}
       nightly: true
     secrets:
       S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}

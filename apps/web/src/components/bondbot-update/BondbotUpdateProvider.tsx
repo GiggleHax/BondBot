@@ -4,15 +4,7 @@ import { compareBondbotSemver, isBondbotVersionNewer } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BONDBOT_VERSION } from "../../lib/bondbot-version";
 import { connectionMonitor } from "../../lib/connection-status";
 import {
@@ -24,37 +16,34 @@ import {
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorCode } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
+import type { BondbotUpdateContextValue } from "./bondbot-update-context";
+import { BondbotUpdateContext, useBondbotUpdate } from "./bondbot-update-context";
 
-export interface BondbotUpdateContextValue {
-  availability: BondbotUpdateAvailability | null;
-  job: BondbotUpdateJob | null;
-  /** True while an update that has not been skipped is offered, or one is under way. */
-  showUpdate: boolean;
-  /** True when the Rakazo upstream base has moved significantly ahead and has not been dismissed. */
-  showUpstreamNotice: boolean;
-  /** True when a version update is offered (even if already started). */
-  canOpenPopover: boolean;
-  /** True when the server already updated past this tab's loaded version and a reload is needed. */
-  clientNeedsReload?: boolean;
-  isUpdating: boolean;
-  reconnecting: boolean;
-  reloading: boolean;
-  applyPending: boolean;
-  applyError: string | null;
-  checking: boolean;
-  skippedVersion: string | null;
-  checkNow: () => Promise<void>;
-  startUpdate: () => void;
-  skipCurrentUpdate: () => void;
-  dismissReloadNotice?: () => void;
-  dismissUpstreamNotice: () => void;
-  reloadApp: () => void;
+export type { BondbotUpdateContextValue } from "./bondbot-update-context";
+export { BondbotUpdateContext, useBondbotUpdate } from "./bondbot-update-context";
+
+export function BondbotUpdateRuntimeBridge({
+  onChange,
+}: {
+  onChange: (value: BondbotUpdateContextValue | null) => void;
+}) {
+  return (
+    <BondbotUpdateProvider>
+      <BondbotUpdateValueSync onChange={onChange} />
+    </BondbotUpdateProvider>
+  );
 }
 
-export const BondbotUpdateContext = createContext<BondbotUpdateContextValue | null>(null);
-
-export function useBondbotUpdate(): BondbotUpdateContextValue | null {
-  return useContext(BondbotUpdateContext);
+function BondbotUpdateValueSync({
+  onChange,
+}: {
+  onChange: (value: BondbotUpdateContextValue | null) => void;
+}) {
+  const value = useBondbotUpdate();
+  useEffect(() => {
+    onChange(value);
+  }, [onChange, value]);
+  return null;
 }
 
 const PROGRESS_POLL_INTERVAL_MS = 1_000;
@@ -84,9 +73,11 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const skippedVersion = bondbotSkippedVersionPreference.use();
   const dismissedUpstream = rakazoUpstreamDismissedPreference.use();
-  const statusQueryKey = queries.bondbotUpdate.status.queryKey({
-    input: { uiVersion: BONDBOT_VERSION },
-  });
+  // Stable across renders: the progress effects below run again whenever this changes.
+  const statusQueryKey = useMemo(
+    () => queries.bondbotUpdate.status.queryKey({ input: { uiVersion: BONDBOT_VERSION } }),
+    [queries.bondbotUpdate.status],
+  );
 
   const [checking, setChecking] = useState(false);
   const [job, setJob] = useState<BondbotUpdateJob | null>(null);
@@ -140,14 +131,15 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
         })
       : status.updateAvailable
     : false;
-  const availability = status
-    ? status.serverUiVersion
-      ? {
-          ...status,
-          updateAvailable: status.updateAvailable && serverHasUpdate,
-        }
-      : status
-    : null;
+  // Stable across renders: the shell keeps the context value in state, so a new object on every
+  // render would make it render again without end.
+  const availability = useMemo(
+    () =>
+      status?.serverUiVersion
+        ? { ...status, updateAvailable: status.updateAvailable && serverHasUpdate }
+        : status,
+    [serverHasUpdate, status],
+  );
   const targetVersion = availability?.latestUiVersion ?? availability?.latestApiVersion ?? null;
   const updateAvailable = Boolean(availability?.canManage && availability.updateAvailable);
   const isSkipped = Boolean(targetVersion && skippedVersion && targetVersion === skippedVersion);
@@ -385,8 +377,27 @@ export function BondbotUpdateProvider({ children }: { children: ReactNode }) {
         code === "UNAUTHORIZED" ||
         reconnectAttempts.current > RECONNECT_MAX_ATTEMPTS
       ) {
+        const authError = code === "FORBIDDEN" || code === "UNAUTHORIZED";
+        reconnectAttempts.current = 0;
         setPollingProgress(false);
         setReconnecting(false);
+        setJob((prev) =>
+          prev
+            ? {
+                ...prev,
+                running: false,
+                phase: "failed",
+                message: authError
+                  ? "Lost permission to check update progress"
+                  : "Timed out waiting for BondBot to come back",
+                error:
+                  prev.error ??
+                  (authError
+                    ? "Sign in again and refresh to check the update status."
+                    : "BondBot did not respond in time. Refresh the page or check the server logs."),
+              }
+            : prev,
+        );
         return;
       }
       setReconnecting(true);

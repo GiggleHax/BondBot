@@ -14,7 +14,7 @@ describe("connectedPluginsInstruction", () => {
         { displayName: "Code", connectorId: "apps", provider: "code" },
       ]),
     ).toBe(
-      "Connected plugins: Mail (apps:mail), Code (apps:code). Find and run their actions with each plugin's own tools; a connector search only covers the sources it lists. Prefer those plugin tools over the computer browser or web search when reading app data (repos, releases, mail, calendar, and similar).",
+      "Connected plugins: Code (apps:code), Mail (apps:mail). Find and run their actions with each plugin's own tools; a connector search only covers the sources it lists. Prefer those plugin tools over the computer browser or web search when reading app data (repos, releases, mail, calendar, and similar).",
     );
   });
 

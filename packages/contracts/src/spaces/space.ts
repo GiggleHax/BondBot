@@ -19,6 +19,7 @@ const SpaceBotSchema = ListedBotSchema.pick({
   color: true,
   avatarSet: true,
   notifyOnFinish: true,
+  muted: true,
   pinned: true,
   sectionId: true,
   pausedAt: true,
@@ -46,6 +47,7 @@ const SpaceBotSchema = ListedBotSchema.pick({
   access: true,
   canEdit: true,
   canManageAccess: true,
+  isPrimary: true,
 });
 export type SpaceBot = z.infer<typeof SpaceBotSchema>;
 
@@ -60,6 +62,8 @@ export const SpaceGroupSchema = GroupSchema.pick({
   unread: true,
   unreadCount: true,
   snoozedUntil: true,
+  muted: true,
+  canDelete: true,
   updatedAt: true,
 });
 export type SpaceGroup = z.infer<typeof SpaceGroupSchema>;
@@ -169,6 +173,7 @@ export type SpaceMemoryConfig = z.infer<typeof SpaceMemoryConfigSchema>;
 export const SpaceChangeKind = z.enum([
   "computerUpdates",
   "browserRouting",
+  "browserSync",
   "capabilities",
   "deploymentModel",
   "signedOutAccess",
@@ -188,6 +193,7 @@ export const SpaceChangeKind = z.enum([
   "voiceNotes",
   "memory",
   "messagePins",
+  "cart",
   "integrations",
   "integrationInventory",
   "vault",
@@ -203,5 +209,6 @@ export const CAPABILITY_READ_PATHS = [
   "agentSkills/list",
   "agentSkills/get",
   "mcp/servers/list",
+  "mcp/servers/spaceAccess",
   "spacePolicy/get",
 ] as const;

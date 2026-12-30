@@ -32,7 +32,7 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
     content: `# Memory\n\n${retiredContent}\n`,
   });
   const savedFact = `Printing jobs go to Clyde ${stamp}`;
-  const setupComposer = page.getByRole("combobox", { name: "Message Chief" });
+  const setupComposer = page.getByRole("combobox", { name: "Message BondBot" });
   await setupComposer.fill(`save shared memory with: ${savedFact}`);
   await setupComposer.press("Enter");
   await expect
@@ -101,6 +101,7 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   await docEditor.fill("Unsaved draft");
   const latestMarker = `Latest shared memory ${stamp}`;
   await rpc(page, "memory/update", { documentId: sharedDocument.id, content: latestMarker });
+  // A concurrent writer must not be overwritten by this open editor.
   await spaceDocs.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
     spaceDocs.getByText("Document changed. Reopen to edit the latest version.", { exact: true }),
@@ -159,7 +160,7 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   });
   await rpc(page, "memory/update", {
     documentId: seededDocs[0]!.id,
-    content: "# Chief\n\nA remembered preference.\n",
+    content: "# BondBot\n\nA remembered preference.\n",
   });
   await openBotSettings(page);
   const settings = page.getByTestId("bot-settings");
@@ -169,9 +170,9 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   await expect(botMemoryRow).toBeVisible();
   await botMemoryRow.click();
   const botDocEditor = botMemory.locator("textarea");
-  await expect(botDocEditor).toHaveValue(/# Chief/);
+  await expect(botDocEditor).toHaveValue(/# BondBot/);
   const botMarker = `Bot memory e2e ${stamp}`;
-  await botDocEditor.fill(`# Chief\n\n${botMarker}\n`);
+  await botDocEditor.fill(`# BondBot\n\n${botMarker}\n`);
   await botMemory.getByRole("button", { name: "Save", exact: true }).scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "80-knowledge-bot-memory");
   const botMemorySaved = page.waitForResponse(
@@ -184,7 +185,9 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
       botId: activeBotId(page),
       scope: "bot",
     }),
-  ).toContainEqual(expect.objectContaining({ content: `# Chief\n\n${botMarker}\n`, revision: 3 }));
+  ).toContainEqual(
+    expect.objectContaining({ content: `# BondBot\n\n${botMarker}\n`, revision: 3 }),
+  );
   await botMemoryRow.click();
   await expect(botDocEditor).toHaveValue(new RegExp(botMarker));
   await botMemory.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -203,7 +206,7 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   const builtinSkill = knowledge.getByRole("button", { name: /Grill Me/ });
   await expect(builtinSkill).toBeVisible();
   await expect(builtinSkill.getByText("Built-in", { exact: true })).toBeVisible();
-  const composer = page.getByRole("combobox", { name: "Message Chief", exact: true });
+  const composer = page.getByRole("combobox", { name: "Message BondBot", exact: true });
   await knowledge.getByRole("button", { name: "New skill", exact: true }).click();
   await expect(skillsDialog).toBeHidden();
   await expect(composer).toHaveValue(/^Help me create a new skill for/);
@@ -275,14 +278,11 @@ test("memory and skills are readable and editable in the app", async ({ page }, 
   const skillRefreshGate = new Promise<void>((resolve) => {
     releaseSkillRefresh = resolve;
   });
-  await page.route(
-    "**/rpc/agentSkills/list",
-    async (route) => {
-      await skillRefreshGate;
-      await route.continue();
-    },
-    { times: 1 },
-  );
+  // A save can refresh the list more than once, so hold every read.
+  await page.route("**/rpc/agentSkills/list", async (route) => {
+    await skillRefreshGate;
+    await route.continue();
+  });
   await knowledge.getByRole("button", { name: "Save", exact: true }).click();
   try {
     await expect(editor).toBeHidden();

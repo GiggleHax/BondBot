@@ -14,6 +14,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { currentApiBase } from "../../lib/api/api";
 import { mobileTokens } from "../../lib/appearance/appearance";
+import { trackOnboardingChecklist } from "../../lib/native/analytics-surface";
 import { hapticSelection } from "../../lib/native/haptics";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { queryClient, rpcQuery } from "../../lib/query/query";
@@ -126,27 +127,39 @@ export function useOnboardingChecklist({
   const expanded = Boolean(userPrefs?.expanded);
   const queryEnabled = Boolean(userId && enabled && loaded && !dismissed);
 
+  const checklistRead = rpcQuery("onboarding/checklist");
   const checklist = useQuery(
     {
-      ...rpcQuery("onboarding/checklist"),
+      ...checklistRead,
       enabled: queryEnabled,
       staleTime: 30_000,
     },
     queryClient,
   );
   const { refetch } = checklist;
+  const refetchIfStale = useCallback(() => {
+    const state = queryClient.getQueryState(checklistRead.queryKey);
+    if (
+      state?.data !== undefined &&
+      !state.isInvalidated &&
+      Date.now() - state.dataUpdatedAt < 30_000
+    ) {
+      return;
+    }
+    void refetch();
+  }, [checklistRead.queryKey, refetch]);
 
   // Refresh whenever the inbox returns to focus so milestones completed in chat,
-  // integrations, routines or new-bot immediately check off and grant rewards.
+  // integrations, routines or new-bot check off without hammering the server on rapid bounces.
   useFocusEffect(
     useCallback(() => {
       if (!queryEnabled) return;
-      void refetch();
-    }, [queryEnabled, refetch]),
+      refetchIfStale();
+    }, [queryEnabled, refetchIfStale]),
   );
 
   // In split view the inbox stays mounted beside the active route, so route or bot
-  // switches in the adjacent pane also refresh checklist progress.
+  // switches in the adjacent pane also refresh checklist progress when stale.
   const pathname = usePathname();
   const { botId } = useGlobalSearchParams<{ botId?: string }>();
   const routeKey = `${pathname}:${typeof botId === "string" ? botId : ""}`;
@@ -154,9 +167,9 @@ export function useOnboardingChecklist({
   useEffect(() => {
     if (previousRouteKey.current !== routeKey) {
       previousRouteKey.current = routeKey;
-      if (queryEnabled) void refetch();
+      if (queryEnabled) refetchIfStale();
     }
-  }, [routeKey, queryEnabled, refetch]);
+  }, [routeKey, queryEnabled, refetchIfStale]);
 
   const refresh = useCallback(async () => {
     if (!queryEnabled) return;
@@ -165,6 +178,12 @@ export function useOnboardingChecklist({
 
   const data = checklist.data;
   const visible = Boolean(queryEnabled && data?.eligible && data.steps.length > 0);
+  const viewedUserRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!visible || !userId || viewedUserRef.current === userId) return;
+    viewedUserRef.current = userId;
+    trackOnboardingChecklist("viewed");
+  }, [visible, userId]);
   const layoutKey = visible
     ? `${expanded ? "open" : "closed"}:${data?.steps.length ?? 0}`
     : undefined;
@@ -173,12 +192,15 @@ export function useOnboardingChecklist({
     if (!userId) return;
     hapticSelection();
     setPrefsMap(saveChecklistPrefs(userId, { dismissed: true, expanded }));
+    trackOnboardingChecklist("dismissed");
   }, [userId, expanded]);
 
   const toggleExpanded = useCallback(() => {
     if (!userId) return;
     hapticSelection();
-    setPrefsMap(saveChecklistPrefs(userId, { dismissed: false, expanded: !expanded }));
+    const nextExpanded = !expanded;
+    setPrefsMap(saveChecklistPrefs(userId, { dismissed: false, expanded: nextExpanded }));
+    trackOnboardingChecklist(nextExpanded ? "expanded" : "collapsed");
   }, [userId, expanded]);
 
   return { visible, data, expanded, layoutKey, refresh, toggleExpanded, dismiss };
@@ -218,6 +240,7 @@ export function OnboardingChecklist({
 
   function handleStepPress(stepId: OnboardingChecklistStepId) {
     hapticSelection();
+    trackOnboardingChecklist("step_clicked", stepId);
     if (stepId === "first_message") onWriteMessage();
     else if (stepId === "connect_app") onOpenIntegrations();
     else if (stepId === "create_routine") onOpenRoutines();

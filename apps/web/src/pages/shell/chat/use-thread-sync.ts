@@ -9,12 +9,13 @@ import type {
 } from "@rakazo/contracts";
 import {
   activeThreadRuns,
+  appendNewerThreadPage,
   createRefreshCoalescer,
-  historyConnects,
+  forwardProbeAfterPage,
   isRunTerminalEvent,
   isRunWorking,
   isThreadSnapshotEvent,
-  messageUnreadFor,
+  leaveThreadWindow,
   needsThreadSnapshotAfterEvent,
   reconcileRefreshedThread,
   reduceThreadSnapshot,
@@ -30,6 +31,8 @@ import {
   openLogoAvatarActivityFeed,
   webLogoAvatarActivity,
 } from "../../../lib/bots/logo-avatar-activity.js";
+import { localCache } from "../../../lib/cache/local-cache";
+import { firstFrameThread } from "../../../lib/chat/first-frame";
 import { noteThreadCached, takeInflightThread } from "../../../lib/chat/preload-chats";
 import {
   firstVisibleTranscriptRow,
@@ -38,15 +41,16 @@ import {
 } from "../../../lib/chat/transcript-scroll";
 import { relistPagesForBlocks } from "../../../lib/pages/page-actions";
 import { markOnce } from "../../../lib/platform/performance";
+import { endReply } from "../../../lib/platform/reply-timing";
 import type { SpaceQueries } from "../../../lib/query/query";
-import { queryClient } from "../../../lib/query/query";
+import { queryClient, scopeIdsFromQueryKey } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import {
   isComputerStatusEvent,
   prependThreadMessagePage,
   reduceComputerStatus,
 } from "../../../lib/query/thread-events";
-import { chatSounds } from "../../../lib/sounds/chat-sounds";
+import { chatSounds } from "../../../lib/sounds/lazy-chat-sounds";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { ComputerState } from "../computers/use-computer";
 import type { useBrowserNotifications } from "../use-browser-notifications";
@@ -86,8 +90,6 @@ export function useThreadSync({
   searchParamsRef,
   refreshBots,
   notifyBrowserForEvent,
-  markBotReadIfVisible,
-  markGroupReadOnReply,
   meId,
   enabled = true,
 }: {
@@ -106,10 +108,8 @@ export function useThreadSync({
   searchParamsRef: RefObject<URLSearchParams>;
   refreshBots: (includeArchived?: boolean) => Promise<void>;
   notifyBrowserForEvent: ReturnType<typeof useBrowserNotifications>["notifyBrowserForEvent"];
-  markBotReadIfVisible: (botId: string) => void;
-  markGroupReadOnReply: (groupId: string) => void;
   /** The signed-in person: another member's message is new to them, their own is not. */
-  meId: string | undefined;
+  meId?: string;
   /** Pauses live SSE subscriptions while Multiview owns the threads. */
   enabled?: boolean;
 }) {
@@ -193,29 +193,28 @@ export function useThreadSync({
 
   function reconcileLatestPage(snap: ThreadSnapshot) {
     const pin = pinnedAroundRef.current;
-    // Compare the original search page. A live message appended later cannot bridge a gap.
-    const preserveHistory =
-      readingHistory(snap.threadId) &&
-      (pin?.threadId !== snap.threadId || historyConnects(pin.messages, snap.messages));
-    const reconciled = reconcileRefreshedThread(
+    if (pin && pin.threadId !== snap.threadId) pinnedAroundRef.current = null;
+    return reconcileRefreshedThread(
       snapshotRef.current,
       snap,
       computerRef.current,
-      preserveHistory,
+      readingHistory(snap.threadId),
+      pin?.threadId === snap.threadId ? pin.newerCursor : null,
     );
-    // An accepted latest page includes the tail even when it overlaps loaded history.
-    // A stale response that only hydrated a run still leaves the search window in place.
-    if (pin?.threadId === snap.threadId && reconciled.snapshot.cursor === snap.cursor) {
-      pinnedAroundRef.current = null;
-    }
-    return reconciled;
   }
 
   function cacheLatestThread(threadKey: ReturnType<typeof cachedThreadKey>, value: ThreadSnapshot) {
-    // A search window carries the latest cursor even when it omits the latest messages.
+    // A search window can have a gap before the live tail.
     if (pinnedAroundRef.current?.threadId === value.threadId) return;
     queryClient.setQueryData(threadKey, value);
     noteThreadCached(threadKey);
+    const { userId, spaceId } = scopeIdsFromQueryKey(threadKey);
+    const target = value.groupId
+      ? { groupId: value.groupId }
+      : value.botId
+        ? { botId: value.botId }
+        : null;
+    if (target) void localCache.persistThread(userId, spaceId, target, value);
   }
 
   function snapTranscriptToEndAfterFrame() {
@@ -246,6 +245,18 @@ export function useThreadSync({
       }
     });
     pendingSnaps.current.add(frame);
+  }
+
+  /** The first load brings everything the chat shows but these, which say if a skill is being recorded. */
+  function loadTaughtSkills(id: string) {
+    void bestEffort(
+      "load bot skills",
+      fetchFresh(queryClient, queries.skills.list.queryOptions({ input: { botId: id } })),
+    ).then((skills) => {
+      if (!skills || activeBotId.current !== id) return;
+      setTaughtSkills(skills);
+      setTaughtSkillsBotId(id);
+    });
   }
 
   function loadBotSideData(
@@ -329,7 +340,7 @@ export function useThreadSync({
     markOnce("rk:renderer:thread-response");
     if (
       (group ? activeGroupId : activeBotId).current !== id ||
-      (!group && epoch !== historyEpoch.current) ||
+      epoch !== historyEpoch.current ||
       request !== generation.current
     ) {
       return snap;
@@ -377,6 +388,65 @@ export function useThreadSync({
         ) ?? false,
     });
   }
+
+  const pendingNewer = useRef<typeof pinnedAroundRef.current>(null);
+  const pin = pinnedAroundRef.current;
+  const loadNewer = useCallback(async () => {
+    if (!pin || pinnedAroundRef.current !== pin || pendingNewer.current === pin) return;
+    const epoch = historyEpoch.current;
+    const probe = pin.probeSeq ?? pin.newerCursor + 1;
+    pendingNewer.current = pin;
+    try {
+      const page = await bestEffort(
+        "load newer messages",
+        rpc.threads.messages({
+          ...(pin.groupId ? { groupId: pin.groupId } : { botId: pin.botId! }),
+          around: { seq: probe },
+        }),
+      );
+      const current = snapshotRef.current;
+      if (
+        !page ||
+        epoch !== historyEpoch.current ||
+        page.threadId !== pin.threadId ||
+        current?.threadId !== pin.threadId ||
+        pinnedAroundRef.current !== pin
+      )
+        return;
+      const next = appendNewerThreadPage(current, pin.newerCursor, page, page.coveredThroughSeq);
+      const step = forwardProbeAfterPage({
+        probe,
+        newerCursor: pin.newerCursor,
+        nextCursor: next.newerCursor,
+        reportedCoverage: page.coveredThroughSeq ?? null,
+        carriedCoverage: pin.coveredThroughSeq,
+      });
+      if (step.stalled) return;
+      pinnedAroundRef.current =
+        next.newerCursor === null
+          ? null
+          : {
+              ...pin,
+              newerCursor: next.newerCursor,
+              probeSeq: step.probe,
+              coveredThroughSeq: step.coverage,
+            };
+      // A page of hidden messages can advance the probe without changing the rows.
+      commitSnapshot({ ...next.snapshot });
+    } finally {
+      if (pendingNewer.current === pin) pendingNewer.current = null;
+    }
+  }, [pin, rpc]);
+
+  const showLatest = useCallback(() => {
+    const pin = pinnedAroundRef.current;
+    const current = snapshotRef.current;
+    if (!pin || current?.threadId !== pin.threadId) return;
+    resetHistory();
+    commitSnapshot(leaveThreadWindow(current, pin.newerCursor));
+    // Both the outgoing window and the live tail predate a send that leaves history.
+    return current.messages;
+  }, []);
 
   async function loadOlderMessages() {
     const targetBotId = inGroup ? undefined : active?.id;
@@ -452,20 +522,9 @@ export function useThreadSync({
     expandedHistoryThread.current = null;
     historyEpoch.current += 1;
     const threadKey = cachedThreadKey({ botId: active.id });
-    const cachedThread = pendingJump
-      ? undefined
-      : (queryClient.getQueryData(threadKey) ??
-        (seed?.thread?.botId === active.id ? seed.thread : undefined));
+    const cachedThread = pendingJump ? undefined : firstFrameThread(queries, seed, active);
     let paintedCached: ThreadSnapshot | undefined;
-    if (
-      cachedThread &&
-      // A bot switched between shared and private chats opens the viewer's other chat.
-      cachedThread.threadId === active.threadId &&
-      snapshotRef.current?.botId !== active.id &&
-      (active.threadStatus === undefined ||
-        activeThreadRuns(cachedThread).some((run) => isRunWorking(run.status)) ===
-          isRunWorking(active.threadStatus))
-    ) {
+    if (cachedThread && snapshotRef.current?.botId !== active.id) {
       paintedCached = cachedThread;
       commitSnapshot(cachedThread);
     }
@@ -483,10 +542,27 @@ export function useThreadSync({
       loadInitial: async () => {
         const primed = bootstrappedThread.current;
         bootstrappedThread.current = null;
-        if (primed?.botId === active.id) return primed;
+        if (primed?.botId === active.id) {
+          loadTaughtSkills(active.id);
+          return primed;
+        }
         // Pending search jumps load the around-page separately; avoid replacing it with latest.
         if (pendingJump) return rpc.threads.get({ botId: active.id }, { signal: abort.signal });
-        if (paintedCached && typeof rpc.threads.head === "function") {
+        const cachedStatusMatches =
+          !paintedCached ||
+          active.threadStatus === undefined ||
+          activeThreadRuns(paintedCached).some((run) => isRunWorking(run.status)) ===
+            isRunWorking(active.threadStatus);
+        // Disk-hydrated snapshots always revalidate once via threads.get (matching web-thread-cache.tla:
+        // memSource="cached" -> "live") so member statuses, runs, and computer state catch up.
+        // Once live in this session, skip threads.head when unread or working status changed.
+        if (
+          paintedCached &&
+          !localCache.isDiskHydrated(threadKey) &&
+          !active.unread &&
+          cachedStatusMatches &&
+          typeof rpc.threads.head === "function"
+        ) {
           const head = await bestEffort(
             "check bot thread head",
             rpc.threads.head({ botId: active.id }, { signal: abort.signal }),
@@ -538,6 +614,8 @@ export function useThreadSync({
         ),
       onEvent: (event, initial) => {
         chatSounds.threadEvent(event, meId);
+        if (event.runId && isRunTerminalEvent(event))
+          endReply(event.runId, event.type === "run.completed");
         const currentBot = botsRef.current.find((bot) => bot.id === active.id);
         notifyBrowserForEvent(
           event,
@@ -569,7 +647,6 @@ export function useThreadSync({
           if (blocks.some((block) => block.kind === "child_bot")) {
             void sidebarRefresh.invalidate().catch(() => undefined);
           }
-          if (messageUnreadFor(event.payload, meId)) markBotReadIfVisible(active.id);
         }
         if (needsThreadSnapshotAfterEvent(event) || event.type === "skill.teaching.stopped") {
           // waiting_input: reconcile ask cards if a stale post-send refresh raced SSE.
@@ -622,16 +699,11 @@ export function useThreadSync({
         } else cacheLatestThread(threadKey, left);
       }
     };
-  }, [
-    enabled,
-    active?.id,
-    active?.threadId,
-    markBotReadIfVisible,
-    notifyBrowserForEvent,
-    meId,
-    rpc,
-  ]);
+  }, [enabled, active?.id, active?.threadId, notifyBrowserForEvent, meId, rpc]);
 
+  // The subscription outlives a mute change, so its callback reads the latest value.
+  const groupMutedRef = useRef(activeGroup?.muted ?? false);
+  groupMutedRef.current = activeGroup?.muted ?? false;
   useEffect(() => {
     if (!enabled || !groupId || !activeGroup) return;
     const pendingJump = searchParamsRef.current.get("m");
@@ -655,7 +727,12 @@ export function useThreadSync({
       signal: abort.signal,
       loadInitial: async () => {
         if (pendingJump) return rpc.threads.get({ groupId }, { signal: abort.signal });
-        if (paintedCached && typeof rpc.threads.head === "function") {
+        if (
+          paintedCached &&
+          !localCache.isDiskHydrated(threadKey) &&
+          !activeGroup.unread &&
+          typeof rpc.threads.head === "function"
+        ) {
           const head = await bestEffort(
             "check group thread head",
             rpc.threads.head({ groupId }, { signal: abort.signal }),
@@ -699,12 +776,11 @@ export function useThreadSync({
           initial.cursor,
           true,
           eventBot?.name ?? activeGroup.name,
-          true,
+          // A member who muted the group hears nothing from it in this browser either.
+          !groupMutedRef.current,
           groupId,
         );
-        if (event.type === "thread.message.created" && messageUnreadFor(event.payload, meId)) {
-          markGroupReadOnReply(groupId);
-        }
+        if (event.type === "thread.cleared") resetHistory();
         if (event.type === "thread.message.created") {
           relistPagesForBlocks(
             queries,
@@ -716,7 +792,9 @@ export function useThreadSync({
           event.type === "run.started" ||
           event.type === "bot.updated" ||
           event.type === "group.updated" ||
-          isRunTerminalEvent(event)
+          isRunTerminalEvent(event) ||
+          event.type === "thread.cleared" ||
+          event.type === "thread.messages_deleted"
         ) {
           void sidebarRefresh.invalidate().catch(() => undefined);
         }
@@ -742,7 +820,7 @@ export function useThreadSync({
         cacheLatestThread(threadKey, left);
       }
     };
-  }, [enabled, activeGroup?.id, groupId, notifyBrowserForEvent, markGroupReadOnReply, meId, rpc]);
+  }, [enabled, activeGroup?.id, groupId, notifyBrowserForEvent, meId, rpc]);
 
   // Memoized children take these, so they stay referentially stable across renders.
   const refreshThreadRef = useRef(refreshThread);
@@ -769,8 +847,12 @@ export function useThreadSync({
     refreshThreadRef,
     refreshGroupThreadRef,
     refreshActiveThread,
-    loadOlder,
-    loadingOlder,
+    paging: {
+      onLoadNewer: pin && pin.threadId === snapshot?.threadId ? loadNewer : undefined,
+      onShowLatest: showLatest,
+      onLoadOlder: loadOlder,
+      loadingOlder,
+    },
     terminalRunReceipts,
   };
 }

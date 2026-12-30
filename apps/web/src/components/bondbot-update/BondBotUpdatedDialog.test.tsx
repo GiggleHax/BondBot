@@ -33,6 +33,15 @@ describe("BondBotUpdatedDialog", () => {
     ).toEqual({ action: "sync" });
 
     expect(
+      evaluateVersionChannel({
+        current: "0.28.2",
+        lastSeen: null,
+        pendingFrom: null,
+        hasPriorState: true,
+      }),
+    ).toEqual({ action: "updated", previousVersion: null, currentVersion: "0.28.2" });
+
+    expect(
       evaluateVersionChannel({ current: "0.28.2", lastSeen: "0.28.2", pendingFrom: null }),
     ).toEqual({ action: "none" });
 
@@ -161,6 +170,35 @@ describe("BondBotUpdatedDialog", () => {
     });
     expect(bondbotLastSeenVersionPreference.get()).toBe(BONDBOT_VERSION);
     expect(bondbotPendingUpdateFromPreference.get()).toBeNull();
+
+    await act(async () => root.unmount());
+  });
+
+  it("shows release notes immediately for returning browsers missing a stored last-seen version", async () => {
+    localStorage.setItem("rakazo:space-id", "space-1");
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<BondBotUpdatedPrompt />);
+    });
+
+    await vi.waitFor(() => {
+      const dialog = document.querySelector('[data-testid="bondbot-updated-dialog"]');
+      expect(dialog).toBeTruthy();
+      expect(dialog?.textContent).toContain(`v${BONDBOT_VERSION}`);
+    });
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="bondbot-updated-got-it"]')?.click();
+    });
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-testid="bondbot-updated-dialog"]')).toBeNull();
+    });
+    expect(bondbotLastSeenVersionPreference.get()).toBe(BONDBOT_VERSION);
 
     await act(async () => root.unmount());
   });

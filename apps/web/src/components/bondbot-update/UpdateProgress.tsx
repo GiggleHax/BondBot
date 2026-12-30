@@ -127,7 +127,10 @@ export function UpdateProgress({ job }: { job: BondbotUpdateJob }) {
           <div className="bb-update-bar bb-update-bar-done w-full text-emerald-400">
             <div className="bb-update-fill bb-update-fill-done" style={{ width: "100%" }} />
           </div>
-          <p className="text-body-sm font-medium text-emerald-400">{job.message} Reloading.</p>
+          <p className="text-body-sm font-medium text-emerald-400">
+            {job.message}
+            {job.restartRequired ? "" : " Reloading."}
+          </p>
         </div>
       ) : null}
       {job.error ? <p className="text-label break-words text-destructive">{job.error}</p> : null}

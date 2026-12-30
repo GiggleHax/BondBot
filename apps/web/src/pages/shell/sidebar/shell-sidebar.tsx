@@ -19,8 +19,6 @@ import {
 import { LayoutGrid, Search } from "lucide-react";
 import type { ReactNode, Ref, UIEvent } from "react";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { FeedbackDialog } from "../../../components/account/FeedbackDialog";
-import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
 
 const ProductChangelogCard = lazy(() =>
   import("../../../components/account/ProductChangelogCard").then((m) => ({
@@ -28,10 +26,9 @@ const ProductChangelogCard = lazy(() =>
   })),
 );
 
-import { useUsageHint } from "../../../components/billing/PlanUsage";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
-import { UpdateCard } from "../../../components/bondbot-update/UpdateCard";
-import { ConfirmDialog } from "../../../components/ConfirmDialog";
+import { useUsageHint } from "../../../components/billing/usage-hint";
+import { useBondbotUpdate } from "../../../components/bondbot-update/bondbot-update-context";
 import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import {
   addAccount,
@@ -47,11 +44,8 @@ import type { SpaceQueries } from "../../../lib/query/query";
 import { useQueryUserId } from "../../../lib/query/query";
 import type { RpcClient } from "../../../lib/query/rpc";
 import { switchOrganization, useOrganizations } from "../../../lib/spaces/organizations";
-import { useWorkspaceApps } from "../../../lib/use-lab";
-import { SpaceSearchResults } from "../../space/SpaceSearch";
-import { isWideAppRail, SIDEBAR_TOOLTIP_DELAY_MS, useAppRail } from "../app-rail";
+import { isWideAppRail, SIDEBAR_TOOLTIP_DELAY_MS, useAppRail, useRailApps } from "../app-rail";
 import type { ChatMenuState } from "../chat/chat-context-menu";
-import { CreateOrganizationDialog, InviteDialog } from "../organization-dialogs";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
 import type { ComputerLogRowProps } from "./ComputerLogRow";
@@ -59,11 +53,48 @@ import { ComputerLogRow } from "./ComputerLogRow";
 import { SidebarFooter } from "./sidebar-footer";
 import type { BulkBotSelection } from "./use-bulk-bot-selection";
 
+const FeedbackDialog = lazyComponent(() =>
+  import("../../../components/account/FeedbackDialog").then((m) => m.FeedbackDialog),
+);
+const PasskeyOffer = lazyComponent(() =>
+  import("../../../components/account/PasskeyOffer").then((m) => m.PasskeyOffer),
+);
+const UpdateCard = lazyComponent(() =>
+  import("../../../components/bondbot-update/UpdateCard").then((m) => m.UpdateCard),
+);
+const ConfirmDialog = lazyComponent(() =>
+  import("../../../components/ConfirmDialog").then((m) => m.ConfirmDialog),
+);
+const NeedsYou = lazyComponent(() => import("./NeedsYou").then((m) => m.NeedsYou));
+const SpaceSearchResults = lazyComponent(() =>
+  import("../../space/SpaceSearch").then((m) => m.SpaceSearchResults),
+);
+const CreateOrganizationDialog = lazyComponent(() =>
+  import("../organization-dialogs").then((m) => m.CreateOrganizationDialog),
+);
+const InviteDialog = lazyComponent(() =>
+  import("../organization-dialogs").then((m) => m.InviteDialog),
+);
+
+function DeferredUpdateCard({ mini }: { mini: boolean }) {
+  const update = useBondbotUpdate();
+  const shouldShow = Boolean(
+    update?.availability && (update.showUpdate || update.clientNeedsReload),
+  );
+  if (!shouldShow) return null;
+  return (
+    <Suspense fallback={null}>
+      <UpdateCard mini={mini} />
+    </Suspense>
+  );
+}
+
 type AppMarks = Array<{ name: string; logo?: string | null }>;
 
 import { SidebarHeader } from "./sidebar-header";
 import { useBotsSidebarHidden } from "./sidebar-layout";
 import { SidebarPins } from "./sidebar-pins";
+import { useDragEdgeScroll } from "./use-drag-edge-scroll-lazy";
 import type { SidebarSearch } from "./use-sidebar-search";
 
 const PointAskOffer = lazyComponent(() => import("./PointAskOffer").then((m) => m.PointAskOffer));
@@ -182,7 +213,8 @@ export function ShellSidebar({
   const { hidden } = useBotsSidebarHidden();
   const wideRail = isWideAppRail();
   const [onboardingVisible, setOnboardingVisible] = useState(true);
-  const workspaceApps = useWorkspaceApps();
+  const workspaceApps = useRailApps();
+  const dragEdgeScroll = useDragEdgeScroll();
   const {
     query,
     setQuery,
@@ -288,6 +320,7 @@ export function ShellSidebar({
               />
             </InputGroup>
           )}
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: drag handlers only observe roster/pin HTML5 drags so the list can edge-scroll; rows keep the keyboard Move to path. */}
           <div
             ref={scrollRef}
             data-roster-list=""
@@ -297,27 +330,45 @@ export function ShellSidebar({
                 ? (event) => bulk.handleContainerPointerDown(event, event.currentTarget)
                 : undefined
             }
+            onDragStart={dragEdgeScroll.onDragStart}
+            onDragOver={dragEdgeScroll.onDragOver}
+            onDragLeave={dragEdgeScroll.onDragLeave}
+            onDrop={dragEdgeScroll.onDrop}
             className={`rk-scroll scroll-fade-y scroll-fade-12 relative isolate flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pb-2.5 ${
               bulk?.marqueeRect ? "select-none" : ""
             }`}
           >
             {showSpaceSearch && !mini ? (
-              <SpaceSearchResults
-                hits={searchHits}
-                loading={searchLoading}
-                error={searchError}
-                onRetry={retrySearch}
-                onSelect={(hit) => jumpToSearchHit(hit)}
-                chatMenu={chatMenu}
-              />
+              <Suspense fallback={null}>
+                <SpaceSearchResults
+                  hits={searchHits}
+                  loading={searchLoading}
+                  error={searchError}
+                  onRetry={retrySearch}
+                  onSelect={(hit) => jumpToSearchHit(hit)}
+                  chatMenu={chatMenu}
+                />
+              </Suspense>
             ) : (
               <>
+                {mini ? null : (
+                  <ErrorBoundary fallback={null}>
+                    <Suspense fallback={null}>
+                      <NeedsYou
+                        onOpen={(spaceId, path) => {
+                          setMobileOpen(false);
+                          openSpaceChat(spaceId, path);
+                        }}
+                      />
+                    </Suspense>
+                  </ErrorBoundary>
+                )}
                 {pins ? (
                   <SidebarPins
                     rpc={pins.rpc}
                     queries={pins.queries}
                     enabled={pins.enabled}
-                    includeCollections={workspaceApps.some((app) => app.id === "collections")}
+                    includeCollections
                     mini={mini}
                     onNavigate={navigate}
                     onOpenPage={pins.onOpenPage}
@@ -325,6 +376,9 @@ export function ShellSidebar({
                   />
                 ) : null}
                 {roster}
+                {!mini ? (
+                  <div className="mt-auto flex shrink-0 flex-col pt-2 empty:hidden">{archived}</div>
+                ) : null}
               </>
             )}
             {bulk?.marqueeRect ? (
@@ -340,16 +394,6 @@ export function ShellSidebar({
                 }}
               />
             ) : null}
-          </div>
-          {/* One height limit for every shelf, so open shelves never squeeze out the chat list. */}
-          <div
-            className={
-              mini
-                ? "hidden"
-                : "rk-scroll flex max-h-[40dvh] shrink-0 flex-col overflow-y-auto px-2.5 pb-1"
-            }
-          >
-            {archived}
           </div>
           {/* Phone: search and Multiview sit at the bottom of the chat list, within thumb reach. */}
           {mini ? null : (
@@ -404,6 +448,7 @@ export function ShellSidebar({
             <ErrorBoundary fallback={<SectionLoadFailed />}>
               <Suspense>
                 <OnboardingChecklist
+                  shown={!mini && (!isMobile || mobileOpen)}
                   onVisibleChange={setOnboardingVisible}
                   onWriteMessage={() => setMobileOpen(false)}
                   onOpenIntegrations={() => {
@@ -424,10 +469,15 @@ export function ShellSidebar({
                 />
               </Suspense>
             </ErrorBoundary>
-            {!onboardingVisible ? <PasskeyOffer /> : null}
+            {!onboardingVisible ? (
+              <Suspense fallback={null}>
+                <PasskeyOffer />
+              </Suspense>
+            ) : null}
             {desktopBridge()?.pointAskSettings?.setup && !mini && !onboardingVisible ? (
               <Suspense fallback={null}>
-                <PointAskOffer visible={!mini && !onboardingVisible} />
+                {/* Pause the sidebar promotion while keeping shortcut setup resumable. */}
+                <PointAskOffer visible={false} />
               </Suspense>
             ) : null}
             {changelog && !mini && !onboardingVisible ? (
@@ -478,7 +528,7 @@ export function ShellSidebar({
             ) : null}
           </div>
           {/* The host's CPU and RAM meter sits just above the footer, so this lands above it. */}
-          <UpdateCard mini={mini} />
+          <DeferredUpdateCard mini={mini} />
           <ShellSidebarFooter
             mini={mini}
             user={user}
@@ -712,14 +762,16 @@ function ShellSidebarFooter({
         }
       />
       {droppedAccount && userId ? (
-        <ConfirmDialog
-          variant="default"
-          title={t`Sign out of ${droppedAccount.email}?`}
-          description={t`You can stay signed in to up to ${MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago.`}
-          confirmLabel={t`Add account`}
-          onCancel={() => setDroppedAccount(null)}
-          onConfirm={() => void addAccount(userId)}
-        />
+        <Suspense fallback={null}>
+          <ConfirmDialog
+            variant="default"
+            title={t`Sign out of ${droppedAccount.email}?`}
+            description={t`You can stay signed in to up to ${MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago.`}
+            confirmLabel={t`Add account`}
+            onCancel={() => setDroppedAccount(null)}
+            onConfirm={() => void addAccount(userId)}
+          />
+        </Suspense>
       ) : null}
       {creatingOrganization ? (
         <Suspense>
@@ -734,12 +786,14 @@ function ShellSidebarFooter({
           <InviteDialog referral={referral} onClose={() => setInviteOpen(false)} />
         </Suspense>
       ) : null}
-      {billingEnabled !== undefined ? (
-        <FeedbackDialog
-          billingEnabled={billingEnabled}
-          open={feedbackOpen}
-          onOpenChange={setFeedbackOpen}
-        />
+      {billingEnabled !== undefined && feedbackOpen ? (
+        <Suspense fallback={null}>
+          <FeedbackDialog
+            billingEnabled={billingEnabled}
+            open={feedbackOpen}
+            onOpenChange={setFeedbackOpen}
+          />
+        </Suspense>
       ) : null}
     </>
   );

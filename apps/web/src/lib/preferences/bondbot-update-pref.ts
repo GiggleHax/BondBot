@@ -1,6 +1,6 @@
 import type { BondbotUpstreamUpdate } from "@rakazo/contracts";
 import { compareBondbotSemver, RAKAZO_SIGNIFICANT_AHEAD_COMMITS } from "@rakazo/core";
-import { createStoredPreference } from "./stored-preference";
+import { createStoredPreference, readableLocalStorage } from "./stored-preference";
 
 export const BONDBOT_SKIPPED_VERSION_KEY = "rakazo.bondbotSkippedVersion";
 const BONDBOT_LAST_SEEN_VERSION_KEY = "rakazo.bondbotLastSeenVersion";
@@ -8,6 +8,34 @@ const BONDBOT_PENDING_UPDATE_FROM_KEY = "rakazo.bondbotPendingUpdateFrom";
 const DESKTOP_LAST_SEEN_VERSION_KEY = "rakazo.desktopLastSeenVersion";
 const DESKTOP_PENDING_UPDATE_FROM_KEY = "rakazo.desktopPendingUpdateFrom";
 export const RAKAZO_UPSTREAM_DISMISSED_KEY = "rakazo.rakazoUpstreamDismissed";
+
+const POST_UPDATE_TRACKING_KEYS = new Set([
+  BONDBOT_LAST_SEEN_VERSION_KEY,
+  BONDBOT_PENDING_UPDATE_FROM_KEY,
+  DESKTOP_LAST_SEEN_VERSION_KEY,
+  DESKTOP_PENDING_UPDATE_FROM_KEY,
+]);
+
+/**
+ * Returns true when this browser already holds prior BondBot/Rakazo preferences in localStorage,
+ * meaning a missing last-seen version came from an older build rather than a brand-new visit.
+ */
+export function hasPriorBondbotLocalState(): boolean {
+  const storage = readableLocalStorage();
+  if (!storage) return false;
+  try {
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (!key || POST_UPDATE_TRACKING_KEYS.has(key)) continue;
+      if (key.startsWith("rakazo.") || key.startsWith("rakazo:") || key.startsWith("rk:")) {
+        return true;
+      }
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
 
 export interface DismissedUpstreamMilestone {
   baseCommit: string;
@@ -50,6 +78,16 @@ export const desktopPendingUpdateFromPreference = createStoredPreference<string 
   serialize: normalizeVersion,
 });
 
+/**
+ * Records the running version on a browser's first ever visit, before the app saves anything of its
+ * own: later, those saved settings make a new browser look like one coming from an older build.
+ */
+export function recordFirstVisitVersion(current: string): void {
+  if (bondbotLastSeenVersionPreference.get() === null && !hasPriorBondbotLocalState()) {
+    bondbotLastSeenVersionPreference.set(current);
+  }
+}
+
 type VersionChannelEvaluation =
   | { action: "none" }
   | { action: "sync" }
@@ -60,6 +98,7 @@ export function evaluateVersionChannel(input: {
   current: string | null;
   lastSeen: string | null;
   pendingFrom: string | null;
+  hasPriorState?: boolean;
 }): VersionChannelEvaluation {
   const current = normalizeVersion(input.current);
   if (!current) return { action: "none" };
@@ -74,7 +113,11 @@ export function evaluateVersionChannel(input: {
         : lastSeen
       : (lastSeen ?? pendingFrom);
 
-  if (!baseline) return { action: "sync" };
+  if (!baseline) {
+    return input.hasPriorState
+      ? { action: "updated", previousVersion: null, currentVersion: current }
+      : { action: "sync" };
+  }
 
   const diff = compareBondbotSemver(current, baseline);
   if (diff > 0) {

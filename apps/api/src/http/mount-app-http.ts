@@ -9,18 +9,17 @@ import type {
   RealtimeFanout,
   SandboxProvider,
   SecretStore,
+  StoreBillingProvider,
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
 import type { createMeetingServices, UserDeviceHub, UserDevices } from "@rakazo/adapters";
 import type { createAuth } from "@rakazo/auth";
 import { isBlockedAuthPath } from "@rakazo/auth";
-import { SERVER_BUILD_HEADER } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import type { Logger } from "@rakazo/logging";
 import { requestLogging } from "@rakazo/logging/hono";
 import { Hono } from "hono";
-import { cors } from "hono/cors";
 import { mountAccountImportRoute } from "../account/account-import-route.js";
 import { mountExportRoutes } from "../account/export-routes.js";
 import { mountAuthCapabilities } from "../auth/auth-capabilities.js";
@@ -28,14 +27,16 @@ import { emptyAuthBodyAsJson, withAuthLibraryFailures } from "../auth/auth-libra
 import type { scimDirectory } from "../auth/directory-route.js";
 import { preventSessionResponseCaching, requestSessions } from "../auth/request-session.js";
 import { createAuthResponseAudit } from "../auth/security-audit.js";
-import { isTrustedOrigin } from "../auth/trusted-origins.js";
+import { createApiCors, isTrustedOrigin } from "../auth/trusted-origins.js";
 import type { DeviceStore } from "../auth/user-devices.js";
 import { mountUserDeviceRoutes } from "../auth/user-devices.js";
 import { mountBillingRoutes } from "../billing/billing-webhook.js";
+import { mountPublicPlans } from "../billing/public-plans.js";
 import type { prepareMcpAuthorization } from "../bot-access/public-api-routes.js";
 import { mountBotAccess } from "../bot-access/public-api-routes.js";
 import { mountBotAvatarFiles } from "../bots/bot-avatar-file.js";
 import { mountVoiceHttpRoutes } from "../calls/voice-http.js";
+import { mountBrowserSync } from "../computers/browser-sync-http.js";
 import { mountLocalComputerHost } from "../computers/local-settings.js";
 import { mountScreenTarget } from "../computers/screen-proxy.js";
 import { mountArtifactHttpRoutes } from "../content/artifact-routes.js";
@@ -47,10 +48,7 @@ import type { apiEmail } from "../email/email.js";
 import { mountEmailInboundRoute } from "../email/email-inbound.js";
 import { marketingEmailRoutes } from "../email/marketing-email.js";
 import type { AppEnv } from "../env.js";
-import {
-  isPublicPluginSubmissionPath,
-  pluginSubmissionRoutes,
-} from "../integrations/plugin-submissions.js";
+import { pluginSubmissionRoutes } from "../integrations/plugin-submissions.js";
 import { mountMeetingCalendarHttp } from "../meetings/calendar/calendar-routes.js";
 import { mountMeetingWebhook } from "../meetings/meeting-routes.js";
 import { startMessagingRuntime } from "../messaging/messaging-runtime.js";
@@ -62,6 +60,7 @@ import { afterSpaceDeparture } from "../spaces/space-departure.js";
 import { cspReportRoutes } from "../telemetry/csp-report.js";
 import { monitoringRoutes } from "../telemetry/monitoring.js";
 import { mountVoiceNotes } from "../voice/mount-voice-notes.js";
+import type { createAppTriggerService } from "../webhooks/webhook.js";
 import { mountWebhookHttpRoutes } from "../webhooks/webhook.js";
 import { mountAppAssociation } from "./app-association.js";
 import { clientSurfaceLogging } from "./client-build.js";
@@ -97,6 +96,7 @@ interface MountAppHttpParams {
   onEmailError: (error: unknown) => void;
   billing?: RouterDeps["billing"];
   billingProvider?: BillingProvider;
+  stores: StoreBillingProvider[];
   directory: Awaited<ReturnType<typeof scimDirectory>>;
   pushTokens: RouterDeps["pushTokens"];
   deviceSessions: DeviceStore;
@@ -104,6 +104,7 @@ interface MountAppHttpParams {
   meetingProvider: MeetingServices["provider"];
   meetingMedia?: { mount(app: Hono): void };
   meetingCalendar: MeetingServices["calendar"];
+  appTriggers: ReturnType<typeof createAppTriggerService>;
   userDeviceHub?: UserDeviceHub;
   userDevices?: UserDevices;
   userDeviceSecret: string;
@@ -139,6 +140,7 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     onEmailError,
     billing,
     billingProvider,
+    stores,
     directory,
     pushTokens,
     deviceSessions,
@@ -146,6 +148,7 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     meetingProvider,
     meetingMedia,
     meetingCalendar,
+    appTriggers,
     userDeviceHub,
     userDevices,
     userDeviceSecret,
@@ -169,22 +172,12 @@ export async function mountAppHttp(params: MountAppHttpParams) {
   app.use("*", requestLogging(logger, { quietWhenOk: QUIET_HEALTH_PATHS }));
   app.use("*", clientSurfaceLogging());
   app.use("*", clientIpMiddleware(clientIp, env.clientIpHeader));
-  app.use(
-    "*",
-    cors({
-      origin: (origin, c) => {
-        if (isPublicPluginSubmissionPath(c.req.path)) return "*";
-        if (!origin) return env.webOrigin;
-        return isTrustedOrigin(origin, env) ? origin : "";
-      },
-      credentials: true,
-      exposeHeaders: [SERVER_BUILD_HEADER, "x-voice-id"],
-    }),
-  );
-  const { readSession, sendRenewedCookies, requestSession, sessionActor } = requestSessions({
+  app.use("*", createApiCors(env));
+  const sessions = requestSessions({
     auth,
     prisma,
   });
+  const { readSession, sendRenewedCookies, requestSession, sessionActor } = sessions;
   app.use("*", sendRenewedCookies);
   preventSessionResponseCaching(app);
   mountAppAssociation(app, env);
@@ -210,6 +203,13 @@ export async function mountAppHttp(params: MountAppHttpParams) {
   );
   app.route("/", marketingEmailRoutes(prisma, env.authSecret));
   mountApiRequestBodyLimits(app);
+  mountBrowserSync(app, {
+    enabled: env.browserSyncEnabled,
+    prisma,
+    encryptionKey: env.encryptionKey,
+    events,
+    sandbox,
+  });
   mountScreenTarget(app, prisma, env.screenProxySecret);
   mountScriptAssets(app);
   mountBotAvatarFiles(app, prisma, async (request) => (await readSession(request, true))?.user.id);
@@ -226,9 +226,10 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     devices: deviceSessions,
     meetingCalendar,
     afterDeparture: (actor, departure) =>
-      afterSpaceDeparture({ ...departureDeps, meetingCalendar }, actor, departure),
+      afterSpaceDeparture({ ...departureDeps, meetingCalendar, appTriggers }, actor, departure),
   });
   mountAuthCapabilities(app, { env, auth, email, billing, prisma });
+  mountPublicPlans(app);
   app.on(["GET", "POST"], "/api/auth/*", async (c) => {
     const path = new URL(c.req.url).pathname.replace("/api/auth", "");
     if (isBlockedAuthPath(path)) {
@@ -300,7 +301,7 @@ export async function mountAppHttp(params: MountAppHttpParams) {
   if (meetingProvider) mountMeetingWebhook(app, meetings);
   meetingMedia?.mount(app);
   if (meetingCalendar) mountMeetingCalendarHttp(app, meetingCalendar, sessionActor);
-  mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs });
+  mountWebhookHttpRoutes(app, { prisma, secrets, events, jobs, appTriggers }, sessionActor);
   if (env.inboundEmail) {
     mountEmailInboundRoute(app, {
       prisma,
@@ -319,6 +320,7 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     mountBillingRoutes(app, {
       billing,
       provider: billingProvider,
+      stores,
       webOrigin: env.webOrigin,
       authenticate: sessionActor,
     });
@@ -364,5 +366,13 @@ export async function mountAppHttp(params: MountAppHttpParams) {
     ),
   );
 
-  return { app, inFlight, voiceNotes, messagingRuntime, sessionActor, stopLargeUploadSweep };
+  return {
+    app,
+    inFlight,
+    voiceNotes,
+    messagingRuntime,
+    sessions,
+    sessionActor,
+    stopLargeUploadSweep,
+  };
 }

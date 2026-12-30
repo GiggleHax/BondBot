@@ -15,15 +15,18 @@ import type {
   FleetRunStatus,
 } from "@rakazo/contracts";
 import {
+  AGENT_IMPORT_ASK_ACTION_ID,
   CreateCompiledSkillInputSchema,
   FleetInboxResolveRequestSchema,
   RunCompiledSkillInputSchema,
+  resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   ClientError,
   fallbackProfilesAfterSwitch,
   isApprovalAskBlock,
+  isSecretAskBlock,
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
@@ -125,6 +128,22 @@ function classifyRunStatus(
 function startOfUtcDay(): Date {
   const now = new Date();
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+}
+
+/** Which of a bot's or group's chats an inbox item was asked in, as the chat calls name it. */
+function inboxThread(
+  threadId: string,
+  thread: {
+    groupId: string | null;
+    externalConversationId: string | null;
+    sideChatOfMessageId: string | null;
+  },
+): Pick<FleetInboxItem, "groupId" | "externalConversationId" | "sideThreadId"> {
+  return {
+    groupId: thread.groupId,
+    externalConversationId: thread.externalConversationId,
+    sideThreadId: thread.sideChatOfMessageId ? threadId : null,
+  };
 }
 
 export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
@@ -357,6 +376,8 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
     const spaces = await authorizedSpaces(deps.prisma, actor.userId, spaceFilter);
     const spaceIds = [...spaces.keys()];
     if (spaceIds.length === 0) return c.json({ items: [] });
+    // Asked for by name: a client that offers Approve on every item would save "allow" as the key.
+    const withSecrets = c.req.query("secrets") === "1";
 
     const [waitingRuns, vpnPrompts] = await Promise.all([
       runAsSystem("fleet.inbox.runs", () =>
@@ -375,7 +396,15 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
             threadId: true,
             status: true,
             createdAt: true,
-            bot: { select: { name: true } },
+            bot: { select: { name: true, color: true, avatarSet: true } },
+            thread: {
+              select: {
+                groupId: true,
+                externalConversationId: true,
+                sideChatOfMessageId: true,
+                helperBotId: true,
+              },
+            },
           },
         }),
       ),
@@ -423,11 +452,13 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
           run.status === "waiting_input" &&
           block.kind === "ask" &&
           block.status !== "answered" &&
-          block.input !== "secret"
+          (withSecrets || !isSecretAskBlock(block))
         ) {
           if (seenApprovalMsgIds.has(message.id)) continue;
           seenApprovalMsgIds.add(message.id);
           const isApproval = isApprovalAskBlock(block);
+          const label = (id: string, fallback: string) =>
+            block.actions?.find((action) => action.id === id)?.label ?? fallback;
           items.push({
             id: `ask:${message.id}`,
             kind: "approval",
@@ -435,7 +466,10 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
             spaceName: spaces.get(run.spaceId) ?? "Space",
             botId: run.botId,
             botName: run.bot.name,
+            botColor: run.bot.color,
+            botAvatarSet: resolveBotAvatarSet(run.bot.avatarSet),
             threadId: message.threadId,
+            ...inboxThread(run.threadId, run.thread),
             runId: run.id,
             messageId: message.id,
             promptId: null,
@@ -444,14 +478,26 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
             createdAt: message.createdAt.toISOString(),
             actions: isApproval
               ? [
-                  { id: "approve", label: "Approve", variant: "primary" },
-                  { id: "deny", label: "Deny", variant: "danger" },
+                  { id: "approve", label: label("allow", "Approve"), variant: "primary" },
+                  { id: "deny", label: label("deny", "Deny"), variant: "danger" },
                 ]
               : (block.actions ?? []).map((a, idx) => ({
                   id: a.id,
                   label: a.label,
                   variant: idx === 0 ? "primary" : "default",
                 })),
+            answerInChat:
+              Boolean(run.thread.externalConversationId ?? run.thread.helperBotId) ||
+              isSecretAskBlock(block) ||
+              Boolean(
+                block.receipt ??
+                  block.outgoingDraft ??
+                  block.instructionUpdate ??
+                  block.routineUpdate ??
+                  block.settingsUpdate,
+              ) ||
+              !block.actions?.length ||
+              block.actions.some((action) => action.id === AGENT_IMPORT_ASK_ACTION_ID),
             metadata: {
               approvalEffectId: block.approvalEffectId ?? null,
               isApproval,
@@ -470,7 +516,10 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
             spaceName: spaces.get(run.spaceId) ?? "Space",
             botId: run.botId,
             botName: run.bot.name,
+            botColor: run.bot.color,
+            botAvatarSet: resolveBotAvatarSet(run.bot.avatarSet),
             threadId: message.threadId,
+            ...inboxThread(run.threadId, run.thread),
             runId: run.id,
             messageId: message.id,
             promptId: null,
@@ -481,6 +530,7 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
               { id: "approve", label: "Submit", variant: "primary" },
               { id: "decline", label: "Decline", variant: "danger" },
             ],
+            answerInChat: true,
             metadata: { fields: block.question.fields },
           });
         }
@@ -496,7 +546,10 @@ export function mountFleetRoutes(app: Hono, deps: FleetRoutesDeps): void {
         spaceName: spaces.get(run.spaceId) ?? "Space",
         botId: run.botId,
         botName: run.bot.name,
+        botColor: run.bot.color,
+        botAvatarSet: resolveBotAvatarSet(run.bot.avatarSet),
         threadId: run.threadId,
+        ...inboxThread(run.threadId, run.thread),
         runId: run.id,
         messageId: null,
         promptId: null,

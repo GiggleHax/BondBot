@@ -66,14 +66,19 @@ function watch(element: Element, notify: Watcher["notify"]) {
  */
 export function useAvatarMotionVisibility<T extends Element = SVGSVGElement>(enabled: boolean) {
   const ref = useRef<T>(null);
-  const [visible, setVisible] = useState(true);
+  const [visible, setVisible] = useState(enabled);
   const reducedMotion = useSyncExternalStore(
     subscribeReducedMotion,
     reducedMotionSnapshot,
     () => false,
   );
   useEffect(() => {
-    if (enabled && !reducedMotion && ref.current) return watch(ref.current, setVisible);
+    // Keep the first re-enabled commit still until watch reads the current visibility.
+    if (!enabled) {
+      setVisible(false);
+      return;
+    }
+    if (!reducedMotion && ref.current) return watch(ref.current, setVisible);
   }, [enabled, reducedMotion]);
   return { ref, visible, reducedMotion };
 }

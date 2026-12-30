@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { desktopBridge } from "../../../lib/platform/desktop";
 import { bondbotFeatures } from "../../../lib/preferences/bondbot-features";
 import { multiviewOpenPreference } from "../../../lib/preferences/multiview-pref";
 import { screenDockPreference } from "../../../lib/screen-dock";
@@ -15,11 +16,12 @@ export function useShellViewModes({
   navigate: (path: string) => void;
   setMobileSidebarOpen: (open: boolean) => void;
 }) {
+  const isPointAskWindow = Boolean(desktopBridge()?.pointAsk);
   const multiviewEnabled = bondbotFeatures.multiview.use();
   const dockedScreenEnabled = bondbotFeatures.dockedScreen.use();
-  const multiviewOpen = multiviewEnabled && multiviewOpenPreference.use();
+  const multiviewOpen = !isPointAskWindow && multiviewEnabled && multiviewOpenPreference.use();
   const toggleMultiview = useCallback(() => {
-    if (!bondbotFeatures.multiview.get()) return;
+    if (desktopBridge()?.pointAsk || !bondbotFeatures.multiview.get()) return;
     setMobileSidebarOpen(false);
     multiviewOpenPreference.set(!multiviewOpenPreference.get());
   }, [setMobileSidebarOpen]);
@@ -41,6 +43,11 @@ export function useShellViewModes({
   const screenDockOn = screenDockPreference.use();
   // Multiview shows screens of its own, so the dock steps aside while it is open.
   const screenDockActive =
-    dockedScreenEnabled && screenDockOn && !multiviewOpen && !inGroup && hasActiveBot;
+    !isPointAskWindow &&
+    dockedScreenEnabled &&
+    screenDockOn &&
+    !multiviewOpen &&
+    !inGroup &&
+    hasActiveBot;
   return { multiviewOpen, toggleMultiview, screenDockActive, openBot, selectBot };
 }

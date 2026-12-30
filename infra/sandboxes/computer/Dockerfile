@@ -59,6 +59,7 @@ RUN /tmp/apt-security.sh
 # deployment passes one in (SANDBOX_COMPUTER_GPU); vulkaninfo tells whether that
 # GPU works. Without a node nothing loads them.
 # Debian names fd-find's binary fdfind, so the image links it as fd.
+# ping and ip let a bot check the computer's own network, and work without root.
 ARG BROWSER
 # Follow Debian's security repository while rejecting older Chromium packages from stale mirrors.
 ARG CHROMIUM_MIN_VERSION=156.0.8078.149-1~deb13u1
@@ -122,6 +123,8 @@ RUN browser="$BROWSER"; \
     yt-dlp \
     nftables \
     sudo \
+    iputils-ping \
+    iproute2 \
   && if [ "$browser" = chromium ]; then \
     installed=$(dpkg-query -W -f='${Version}' chromium) \
       && dpkg --compare-versions "$installed" ge "$CHROMIUM_MIN_VERSION" \
@@ -139,6 +142,8 @@ RUN browser="$BROWSER"; \
   && sqlite3 --version \
   && ffmpeg -version \
   && yt-dlp --version \
+  && ip -V \
+  && ping -V \
   && groupadd --gid 1000 rakazo \
   && useradd --uid 1000 --gid rakazo --create-home --shell /bin/bash rakazo \
   && printf 'rakazo ALL=(ALL:ALL) NOPASSWD: ALL\nDefaults !requiretty\n' > /etc/sudoers.d/rakazo \
@@ -241,6 +246,9 @@ RUN set -eux; \
 COPY --chmod=755 install-agent-browser.sh /tmp/install-agent-browser.sh
 RUN /tmp/install-agent-browser.sh /usr/local/bin && rm /tmp/install-agent-browser.sh \
   && mkdir -p /usr/local/lib/rakazo
+# Pre-install Playwright Python client (no browser binaries) for browser_run CDP Code Mode.
+RUN uv venv /opt/rakazo-pw && uv pip install --python /opt/rakazo-pw/bin/python playwright \
+  && /opt/rakazo-pw/bin/python -c 'import playwright.sync_api'
 ENV DISPLAY=:1
 ENV HOME=/home/rakazo
 # Keep UTF-8 explicit and generate common UTF-8 locales for city/region geo personas.
@@ -270,6 +278,7 @@ COPY --chmod=755 rakazo-fetch-stealth /usr/local/bin/rakazo-fetch-stealth
 COPY --chmod=755 botvault /usr/local/bin/botvault
 COPY --chmod=644 page_secrets.py /usr/local/lib/rakazo/page_secrets.py
 COPY --chmod=644 cdp_daemon.py /usr/local/lib/rakazo/cdp_daemon.py
+COPY --chmod=644 session_hydrate.py /usr/local/lib/rakazo/session_hydrate.py
 COPY --chmod=644 rakazo-browser.desktop /usr/share/applications/rakazo-browser.desktop
 # Every type start.sh would register for rakazo-browser, so a boot whose home does not
 # override them skips the slow xdg-mime and xdg-settings calls.
@@ -297,6 +306,7 @@ RUN ldconfig \
   && sed -i 's/\r$//' /usr/local/bin/rakazo-computer /usr/local/bin/rakazo-display-ctl /usr/local/lib/rakazo-user-env.sh /usr/local/bin/rakazo-computer-control /usr/local/bin/rakazo-browser /usr/local/bin/rakazo-focus-or-launch /usr/local/bin/rakazo-page-browser /usr/local/bin/rakazo-fetch-stealth /usr/local/bin/botvault \
     /usr/local/bin/rakazo-browser-egress \
     /usr/local/lib/rakazo/page_secrets.py /usr/local/lib/rakazo/cdp_daemon.py \
+    /usr/local/lib/rakazo/session_hydrate.py \
     /etc/rakazo/fluxbox/init /etc/rakazo/fluxbox/apps /etc/rakazo/fluxbox/menu \
     /etc/profile.d/rakazo-local-bin.sh /etc/xdg/mimeapps.list
 # Agent-authored scripts often use the unversioned name. Keep it on the installed Python 3.

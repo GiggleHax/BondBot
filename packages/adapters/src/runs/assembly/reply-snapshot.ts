@@ -23,6 +23,7 @@ const ReplySnapshotSchema = z.object({
       startedAt: z.string().optional(),
       title: z.string().optional(),
       detail: z.string().optional(),
+      viaCodeMode: z.literal(true).optional(),
     }),
   ),
   toolOutcomes: z.array(z.tuple([z.string(), z.enum(["succeeded", "failed", "stopped"])])),

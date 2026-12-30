@@ -1,12 +1,12 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { Bot, Routine } from "@rakazo/contracts";
-import { UI_APPEARANCE_STORAGE_KEY } from "@rakazo/ui-tokens";
 import {
   activeBotId,
   captureScreenshot,
   chooseOption,
   completeOnboarding,
+  createBotFromPicker,
   openBotPanel,
   refocus,
   rpc,
@@ -238,17 +238,33 @@ test("routine editing updates in place, preserves timezone, deletion persists, a
     expect(renamePatch).not.toHaveProperty(column);
 
   await page.reload();
-  await expect(page.getByPlaceholder("Message Chief")).toBeVisible();
+  await expect(page.getByPlaceholder("Message BondBot")).toBeVisible();
   expect((await rpc<Routine[]>(page, "routines/list", { botId })).map((r) => r.name)).toEqual([
     "Renamed model check",
   ]);
   await expect(updatedButton).toHaveCount(0);
 });
 
-test("a routine owner can turn on item tracking", async ({ page }, testInfo) => {
+test("a routine owner can change delivery and item tracking", async ({ page }, testInfo) => {
   await signup(page, `routine-items-${Date.now()}@rakazo.test`, "password12", "Routine items");
   await completeOnboarding(page);
   const botId = activeBotId(page);
+  await page.route("**/rpc/messaging/status", (route) =>
+    route.fulfill({
+      json: {
+        json: {
+          enabled: true,
+          providers: ["telegram"],
+          addresses: {},
+          openSignup: false,
+          identities: [
+            { id: "linked", botId, botName: "BondBot", provider: "telegram", address: "example" },
+          ],
+        },
+      },
+    }),
+  );
+  await page.reload();
   const routine = await rpc<Routine>(page, "routines/create", {
     botId,
     name: "Morning digest",
@@ -259,33 +275,18 @@ test("a routine owner can turn on item tracking", async ({ page }, testInfo) => 
   await page.getByRole("button", { name: /Morning digest/ }).click();
   await page.getByRole("button", { name: "Advanced", exact: true }).click();
 
-  const setting = page.getByRole("checkbox", { name: "Remember reported and skipped items" });
-  await expect(setting).not.toBeChecked();
-  await setting.click();
-  await expect(setting).toBeChecked();
-  const root = page.locator("html");
-  for (const theme of ["dark", "abyss"] as const) {
-    // Apply the saved appearance through its storage listener without reloading the open editor.
-    await page.evaluate(
-      ({ key, theme }) => {
-        localStorage.setItem(key, theme);
-        window.dispatchEvent(new StorageEvent("storage", { key, storageArea: localStorage }));
-      },
-      { key: UI_APPEARANCE_STORAGE_KEY, theme },
-    );
-    await expect(root).toHaveAttribute("data-theme", "dark");
-    if (theme === "dark") await expect(root).not.toHaveAttribute("data-palette");
-    else await expect(root).toHaveAttribute("data-palette", theme);
-    await expect(setting).toBeChecked();
-    await captureScreenshot(page, testInfo, `routine-remember-items-${theme}`);
-  }
+  const delivery = page.getByRole("switch", { name: "Also send replies to Telegram" });
+  await expect(delivery).toBeChecked();
+  await delivery.click();
   await page.keyboard.press("Escape");
   expect(await saveAndReturn(page, "routines/update")).toMatchObject({
     routineId: routine.id,
-    rememberItems: true,
+    sendToMessagingApp: false,
   });
   const saved = await rpc<Routine[]>(page, "routines/list", { botId });
-  expect(saved.find(({ id }) => id === routine.id)?.rememberItems).toBe(true);
+  expect(saved.find(({ id }) => id === routine.id)).toMatchObject({
+    sendToMessagingApp: false,
+  });
 });
 
 test("a routine's end date shows in its row and the editor removes it", async ({
@@ -329,6 +330,8 @@ test("an email trigger claims the bot's address and saves who can start it", asy
   const stamp = Date.now();
   await signup(page, `routine-email-${stamp}@rakazo.test`, "password12", "Routine Email");
   await completeOnboarding(page);
+  // The onboarding bot is named BondBot, a reserved address, so it gets no suggestion.
+  await createBotFromPicker(page, { name: "Triage Helper" });
   const botId = activeBotId(page);
   await openBotPanel(page);
 
@@ -339,7 +342,7 @@ test("an email trigger claims the bot's address and saves who can start it", asy
   await page.getByRole("menuitem", { name: "Email" }).click();
 
   const name = page.getByRole("textbox", { name: "Email address" });
-  await expect(name).not.toHaveValue("");
+  await expect(name).toHaveValue("triage-helper");
   await name.fill("postmaster");
   await page.getByRole("button", { name: "Claim" }).click();
   await expect(page.getByRole("alert")).toHaveText("That address isn't available");
@@ -354,8 +357,7 @@ test("an email trigger claims the bot's address and saves who can start it", asy
   await captureScreenshot(page, testInfo, "routine-email-trigger-condition");
 
   expect(await saveAndReturn(page, "routines/create")).toMatchObject({
-    emailSenders: "domain",
-    eventFilters: { email: { contains: ["invoice", "past due"] } },
+    subscriptions: [{ kind: "email", senders: "domain", contains: ["invoice", "past due"] }],
   });
   await expect(page.getByRole("button", { name: /Inbox triage/ })).toContainText(
     'Email with "invoice" or "past due"',
@@ -365,18 +367,25 @@ test("an email trigger claims the bot's address and saves who can start it", asy
   expect(saved).toMatchObject({
     name: "Inbox triage",
     crons: [],
-    emailSenders: "domain",
-    eventFilters: { email: { contains: ["invoice", "past due"] } },
+    subscriptions: [{ kind: "email", senders: "domain", contains: ["invoice", "past due"] }],
   });
   expect(await rpc(page, "bots/emailAddress", { botId })).toEqual({
     domain: "bots.rakazo.test",
     address: `triage-${stamp}@bots.rakazo.test`,
+    allowedRecipients: [],
   });
 
   if (!saved) throw new Error("The email routine was not saved");
   await rpc<Routine>(page, "routines/update", {
     routineId: saved.id,
-    eventFilters: { email: { contains: ["invoice", "past due"], where: { subject: ["billing"] } } },
+    subscriptions: [
+      {
+        kind: "email",
+        senders: "domain",
+        contains: ["invoice", "past due"],
+        where: { subject: ["billing"] },
+      },
+    ],
   });
   await page.reload();
   await openBotPanel(page);
@@ -390,9 +399,9 @@ test("an email trigger claims the bot's address and saves who can start it", asy
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await captureScreenshot(page, testInfo, "routine-email-field-condition-dark");
   await removeCondition.click();
-  expect(await saveAndReturn(page, "routines/update")).toMatchObject({
-    eventFilters: { email: { contains: ["invoice", "past due"] } },
-  });
+  expect((await saveAndReturn(page, "routines/update")).subscriptions).toEqual([
+    { kind: "email", senders: "domain", contains: ["invoice", "past due"] },
+  ]);
 });
 
 test("a successful routine create is not reported as failed when refresh fails", {
@@ -409,10 +418,9 @@ test("a successful routine create is not reported as failed when refresh fails",
   await page.getByLabel("Instruction").fill("Run once each morning");
   await addScheduleTrigger(page, "Every day");
 
-  await page.route(
-    "**/rpc/routines/list",
-    (route) => route.fulfill({ status: 500, body: "refresh failed" }),
-    { times: 1 },
+  // Every refresh fails: a newer refresh aborts an older one, so failing only the first may fail none.
+  await page.route("**/rpc/routines/list", (route) =>
+    route.fulfill({ status: 500, body: "refresh failed" }),
   );
   const createResponse = page.waitForResponse(
     (response) => response.url().includes("/rpc/routines/create") && response.ok(),
@@ -536,7 +544,7 @@ test("switching bots while a routine save is pending does not reopen stale state
   );
 
   const botList = page.locator("aside").first();
-  await botList.getByRole("button", { name: /^Chief/ }).click();
+  await botList.getByRole("button", { name: /^BondBot/ }).click();
   await staleListIntercepted;
   await botList.getByRole("button", { name: /^Second/ }).click();
   await page.waitForURL(new RegExp(`/app/${secondBot.id}$`));

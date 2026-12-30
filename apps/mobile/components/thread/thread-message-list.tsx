@@ -5,7 +5,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { ListRenderItem } from "react-native";
 import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, View } from "react-native";
 import type { MobileMessage } from "../../lib/api/mobile-types";
-import { mobileTokens } from "../../lib/appearance/appearance";
+import { useMobileTokens } from "../../lib/native/native";
 import type { ThreadColumnPadding } from "../../lib/thread/scroll/thread-edges";
 import type { ThreadListScroll } from "../../lib/thread/scroll/thread-list-scroll";
 import {
@@ -74,7 +74,7 @@ export function ThreadMessageList({
   loadingNewer: boolean;
   showLatest: () => void;
 }) {
-  const tokens = mobileTokens();
+  const tokens = useMobileTokens();
   const { showPinnedPage, pinnedTarget, pinnedNewerCursor, behavior, state } = scroll;
   const { jumpTarget } = scroll;
   const pinnedSurfaceKey = pinnedTarget
@@ -154,6 +154,7 @@ export function ThreadMessageList({
                 paddingBottom: bottomInset + 12 + 44 + 16,
                 ...columnPadding,
               }}
+              keyboardShouldPersistTaps="handled"
               keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
               maintainVisibleContentPosition={messageListPosition}
               scrollEventThrottle={16}
@@ -185,6 +186,7 @@ export function ThreadMessageList({
               extraData={extraData ?? renderMessageRow}
               style={styles.list}
               // On iOS a swipe down hides the keyboard, following the finger; Android keeps it open.
+              keyboardShouldPersistTaps="handled"
               keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
               // Inverted, so the bottom padding is the visual top, clear of the transparent header.
               contentContainerStyle={listContentStyle}
@@ -200,9 +202,8 @@ export function ThreadMessageList({
               // batches, so opening a chat neither waits on rows off screen nor stalls behind them.
               initialNumToRender={6}
               maxToRenderPerBatch={4}
-              // Keyboard animation resizes the iOS list on every frame. Keep three screens
-              // buffered on either side on iOS, and keep Android bounded instead of FlatList's 21.
-              windowSize={Platform.OS === "ios" ? 7 : 9}
+              // Keep three screens buffered on either side instead of React Native's default 21.
+              windowSize={7}
               updateCellsBatchingPeriod={32}
             />
           </ThreadScrollSurface>

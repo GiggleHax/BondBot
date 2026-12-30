@@ -7,7 +7,11 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { devSandboxTemplateDeleteJob } from "@rakazo/adapter-kit";
-import type { MeetingCalendarService, MemoryProviderResolver } from "@rakazo/adapters";
+import type {
+  AppTriggerService,
+  MeetingCalendarService,
+  MemoryProviderResolver,
+} from "@rakazo/adapters";
 import {
   destroyBot,
   forgetPageShareSecrets,
@@ -64,6 +68,7 @@ export type SpaceDeletionDeps = {
     MeetingCalendarService,
     "disconnectSpace" | "disconnectOwner" | "disconnectUser" | "prepareCalendarCleanup"
   >;
+  appTriggers?: Pick<AppTriggerService, "disconnectTriggersForScope">;
   /** Removes deleted page links' tokens from a remote secret store. */
   secrets?: Pick<SecretStore, "delete">;
   /** Supervisor VPN settings so Space deletion clears bridge rules and Space-owned profiles. */
@@ -72,9 +77,14 @@ export type SpaceDeletionDeps = {
 
 /** Keep provider handles available until the disconnect has been confirmed. */
 export async function disconnectMeetingCalendarsForDeletion(
-  { prisma, meetingCalendar }: Pick<SpaceDeletionDeps, "prisma" | "meetingCalendar">,
+  {
+    prisma,
+    meetingCalendar,
+    appTriggers,
+  }: Pick<SpaceDeletionDeps, "prisma" | "meetingCalendar" | "appTriggers">,
   scope: { spaceId: string } | { userId: string },
 ) {
+  await appTriggers?.disconnectTriggersForScope(scope);
   const requireDisconnected = async (cause?: unknown) => {
     const remaining = await runAsSystem("check meeting calendar teardown before deletion", () =>
       prisma.meetingCalendarConnection.findFirst({ where: scope, select: { id: true } }),

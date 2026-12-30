@@ -32,9 +32,25 @@ const DOUBLE_TAP_ZOOM = 2.5;
 function useViewportHeight(): number {
   const read = () => window.visualViewport?.height ?? window.innerHeight;
   const [height, setHeight] = useState(read);
-  const update = () => setHeight(read());
-  useEventListener(window, "resize", update);
-  useEventListener(window.visualViewport, "resize", update);
+  const rafIdRef = useRef<number | null>(null);
+  const scheduleUpdate = useCallback(() => {
+    if (rafIdRef.current !== null) return;
+    rafIdRef.current = requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      setHeight(read());
+    });
+  }, []);
+  useEffect(
+    () => () => {
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+    },
+    [],
+  );
+  useEventListener(window, "resize", scheduleUpdate);
+  useEventListener(window.visualViewport, "resize", scheduleUpdate);
   return height;
 }
 
@@ -46,6 +62,7 @@ export function DockedScreen({
   screenFrameKey,
   heldScreen,
   screenFrameRef,
+  onScreenFrameLoad,
   computerScreenError,
   computerBooting,
   booting,
@@ -68,6 +85,7 @@ export function DockedScreen({
   heldScreen?: { url: string; key: string } | null;
   /** Left out while another frame (the bot panel) owns the screen's state reports. */
   screenFrameRef?: (frame: HTMLIFrameElement | null) => void;
+  onScreenFrameLoad?: () => void;
   computerScreenError: ReactNode;
   computerBooting: ReactNode;
   booting: boolean;
@@ -335,11 +353,7 @@ export function DockedScreen({
     }
   };
   const onZoomDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (
-      controlling ||
-      (event.target as HTMLElement).closest('button, [role="dialog"]')
-    )
-      return;
+    if (controlling || (event.target as HTMLElement).closest('button, [role="dialog"]')) return;
     if (event.pointerType === "mouse") {
       if (event.button === 0) requestControlRef.current();
       return;
@@ -458,6 +472,7 @@ export function DockedScreen({
                 aria-hidden={frame.held || undefined}
                 tabIndex={frame.held ? -1 : undefined}
                 ref={frame.held ? undefined : trackedFrameRef}
+                onLoad={frame.held ? undefined : onScreenFrameLoad}
                 src={frame.url}
                 sandbox={screenIframeSandbox(frame.url)}
                 className={`h-full w-full border-0 [color-scheme:normal] ${frame.held ? "absolute inset-0 z-[2] bg-black" : "relative z-[1] bg-transparent"}`}

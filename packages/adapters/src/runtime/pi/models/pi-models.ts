@@ -1,6 +1,5 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
-import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type {
   CompatibleEndpointPreset,
   ModelCatalogEntry,
@@ -15,6 +14,7 @@ import {
   DEFAULT_MODEL_CONTEXT_WINDOW,
   trimEndChars,
 } from "@rakazo/contracts";
+import { deadlineSignal } from "@rakazo/core";
 import {
   approvedModelCreditOffering,
   modelCreditOfferings,
@@ -32,6 +32,8 @@ import {
 import { modelProviderDefinition } from "../../../models/model-provider-registry.js";
 import { MODEL_CONNECT_TIMEOUT_MS } from "../pi-runtime-limits.js";
 import { maximumModelCallCost } from "../usage/pi-usage.js";
+import { piBuiltinModels } from "./pi-builtin-models.js";
+import { isChatModelId } from "./pi-live-model.js";
 import { LOCAL_PROVIDER_ID, registerLocalProvider } from "./pi-local-provider.js";
 import { applyPiModelCompatibility } from "./pi-model-compat.js";
 import { loadProviderOAuth } from "./pi-oauth.js";
@@ -55,6 +57,7 @@ export type PiCatalogEntry = {
   auth: PiCatalogAuth;
   oauthLabel?: string;
   authHint?: string;
+  keyPlaceholder?: string;
   subscription: boolean;
   signIn?: ModelOAuthSignInMode;
   signInSetup?: ModelCatalogEntry["signInSetup"];
@@ -89,8 +92,8 @@ export function catalogModelServesAgents(
   },
 ): boolean {
   const provider = canonicalPiProviderId(model.provider);
-  // OpenRouter's `:batch` variants only exist on its batch endpoint, never on chat completions.
-  if (model.id.endsWith(":batch")) return false;
+  // Batch, voice/audio, image/video, and safety-guard models cannot serve agent chat runs.
+  if (!isChatModelId(model.id)) return false;
   // OpenCode's free tier only answers its own app; the registry prices those models at zero.
   if (provider === "opencode" && model.cost?.input === 0 && model.cost.output === 0) return false;
   return !modelProviderDefinition(provider)?.unservedModels?.includes(model.id);
@@ -160,10 +163,7 @@ export async function verifyCatalogProviderApiKey(
   // Public catalogs cannot establish key validity, so only a provider's own check can.
   const check = modelProviderDefinition(provider)?.keyCheck;
   if (!check) return;
-  const requestSignal = AbortSignal.any([
-    AbortSignal.timeout(MODEL_CONNECT_TIMEOUT_MS),
-    ...(signal ? [signal] : []),
-  ]);
+  const requestSignal = deadlineSignal(MODEL_CONNECT_TIMEOUT_MS, signal);
   let response: Response;
   try {
     response = await fetchImpl(check.url, {
@@ -262,7 +262,7 @@ function buildPiCatalog(): PiCatalogEntry[] {
   pricedCatalogKeys.clear();
   catalogPricingByKey.clear();
   const models = registerOpenAiCompatibleCatalog(
-    registerLocalProvider(applyPiModelCompatibility(builtinModels())),
+    registerLocalProvider(applyPiModelCompatibility(piBuiltinModels())),
   );
   const entries: PiCatalogEntry[] = [];
   for (const provider of models.getProviders()) {
@@ -321,6 +321,7 @@ function buildPiCatalog(): PiCatalogEntry[] {
         oauthLabel,
         authHint:
           provider.id === OPENAI_COMPATIBLE_PROVIDER_ID ? "Custom server" : signInMeta?.hint,
+        ...(definition?.keyPlaceholder ? { keyPlaceholder: definition.keyPlaceholder } : {}),
         subscription,
         signIn: signInMeta?.mode,
         signInSetup: signInMeta?.setup,

@@ -3,6 +3,28 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.46.0 / 1.48.0 (2026-12-30)  Runaway Redraw Fix & Upstream Rakazo v0.49.0 Sync
+
+- **Endless background work stopped**: every open BondBot window was redrawing itself without pause as soon as the server reported its version, which kept one CPU core busy and made typing, scrolling and streaming sluggish. The update check now settles after one pass.
+- **Upstream Rakazo v0.49.0 sync**: merged 475 more upstream commits, including instant chat switching, a **When you're away** approval mode, live voice fixes, clearer provider error messages and better mobile sign-in recovery, with every BondBot theme, sound, avatar, VPN control and Turbo mode kept.
+- **Release notes only when they are news**: a browser that has never run BondBot no longer opens on the **BondBot updated** pop-up.
+- **Links survive a space switch**: opening settings while another space loads no longer drops the linked message.
+- **Smaller fixes**: replies that contain "]:" stream as smoothly as others, and a step no longer repeats its own tool name.
+- **Boards removed**: upstream retired Space boards; old board links now open Collections.
+
+## v0.45.0 / 1.47.0 (2026-12-25)  Upstream Rakazo v0.42.0 Sync, Chat Crash Fix & Audit
+
+- **Upstream Rakazo v0.42.0 sync**: merged about 680 more upstream commits (plus the v0.43.1 updater fixes) with every BondBot theme, sound, avatar, VPN control and Turbo mode kept.
+- **Chat crash fixed**: after a live bot reply arrived, the whole app could drop to "Something went wrong. Try again." because a message built from a live event has no sequence number until the next refresh. Jump to latest, typed-in replies and screen-reader announcements now handle that.
+- **Smaller fixes**: the sidebar no longer stays in a dragging state after a key press or collapse during a resize, a cancelled file drag no longer counts as an in-page drag, and saved-session browser hydration now uses the right browser path.
+- **Checks**: the web startup budget is now 985 kB (it was 960 kB) to cover the merged features, and a sweep at phone, tablet and desktop widths found no sideways overflow.
+## v0.44.0 / 1.46.0 (2026-12-21)  Upstream Rakazo v0.38.0 Sync, Bug Fixes & Mobile/Desktop Polish
+
+- **Upstream Rakazo v0.38.0 sync**: merged 710 upstream commits bringing Side Chats, In-Chat Cart, Helper Details, Share as Page, direct chat links, and updated provider adapters while keeping all BondBot themes, sounds, avatars, VPN controls, Turbo mode, and Fleet Mission Control.
+- **Post-update release notes fixed**: returning browsers without a saved last-seen version now show the **BondBot updated** release-notes modal on first open after a deploy instead of silently skipping it.
+- **Full bug audit**: fixed issues across chat streaming, VPN rotation, updater restarts, desktop startup and offline recovery, mobile keyboard/safe-area handling, and API/database edge cases.
+- **Faster startup & mobile/desktop polish**: slimmed the web startup bundle below the 960 kB budget, compressed bundled assets by over 2 MB, added touch fallbacks for hover-only controls, fixed chart axis clipping, and smoothed scroll and resize performance.
+
 ## v0.43.1 / 1.45.1 (2026-12-23)  Updater Reliability
 
 - **Auto-updater:** Failed GitHub update checks are cached so repeated checks do not immediately retry a failing request.

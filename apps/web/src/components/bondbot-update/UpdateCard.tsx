@@ -3,7 +3,7 @@ import { Button, buttonVariants, Dialog, DialogContent, DialogTitle } from "@rak
 import { ArrowDownToLine, RotateCw } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { useBondbotUpdate } from "./BondbotUpdateProvider";
+import { useBondbotUpdate } from "./bondbot-update-context";
 
 const UpdateProgress = lazy(() =>
   import("./UpdateProgress").then((mod) => ({ default: mod.UpdateProgress })),

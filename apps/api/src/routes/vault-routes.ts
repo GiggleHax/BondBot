@@ -23,7 +23,6 @@ import {
 import type {
   Actor,
   BotSecretMetadata,
-  SettingsScope,
   VaultImportInput,
   VaultImportReason,
   VaultImportResult,
@@ -43,15 +42,7 @@ import { bestEffort } from "@rakazo/logging";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "./context.js";
-
-function vaultScope(actor: Actor, vault?: SettingsScope, everySpace?: boolean) {
-  return {
-    userId: actor.userId,
-    spaceId: actor.spaceId,
-    vault,
-    ...(everySpace ? { everySpace } : {}),
-  };
-}
+import { vaultScope } from "./shared.js";
 
 /**
  * Save a vault item. One without a name is new and gets a free name from its title. One already

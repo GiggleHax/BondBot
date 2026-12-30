@@ -5,24 +5,17 @@ import {
   ComputerModeSchema,
 } from "../computers/computer.js";
 import { ConversationModeSchema, Id, ReplyModeSchema, ThinkingLevelSchema } from "../ids.js";
-import { TEAM_CHAT_RULES_MAX_LENGTH } from "../threads/external-conversations.js";
-import { BotSettingsValuesSchema } from "../threads/message-blocks.js";
 import { AGENT_SECRET_NAME_PATTERN } from "./agent-secret-name.js";
-import {
-  BOT_AVATAR_VALUE_MAX_LENGTH,
-  BotAvatarSetSchema,
-  BotAvatarValueSchema,
-} from "./bot-avatar.js";
+import { BotAvatarSetSchema, BotAvatarValueSchema } from "./bot-avatar.js";
 import {
   AutoCreateModeSchema,
   BotContextModeSchema,
   BotContextPresetSchema,
 } from "./bot-context.js";
 import { MemoryScopeSchema } from "./bot-memory.js";
-import { DisabledBuiltinToolsSchema } from "./builtin-tools.js";
 
 /** The spawn key of the bot a new account starts with. */
-export const FIRST_BOT_SPAWN_KEY = "onboarding:first";
+export const FIRST_BOT_SPAWN_KEY = "onboarding:rakazo";
 
 export const AgentSecretSchema = z.object({
   id: Id,
@@ -104,6 +97,7 @@ export const InstructionVersionSchema = z.object({
 });
 
 export const BotSchema = z.object({
+  meetingVoiceAvailable: z.boolean().optional(),
   meetingsEnabled: z.boolean().optional(),
   id: Id,
   spaceId: Id,
@@ -119,7 +113,10 @@ export const BotSchema = z.object({
   avatarSet: BotAvatarSetSchema.optional(),
   avatarSetPinned: z.boolean().optional(),
   defaultAvatarSet: BotAvatarSetSchema.optional(),
+  /** The viewer's own setting, the inverse of `muted`; installed apps still read it. */
   notifyOnFinish: z.boolean(),
+  /** The viewer muted this bot's chat: no pushes or alerts for its news. */
+  muted: z.boolean().optional(),
   pinned: z.boolean(),
   sectionId: Id.nullable(),
   archivedAt: z.string().nullable(),
@@ -151,6 +148,8 @@ export const BotSchema = z.object({
   createdAt: z.string(),
   voiceId: z.string().nullable(),
   autoSpeak: z.boolean(),
+  speakInInternalMeetings: z.boolean().optional(),
+  speakInExternalMeetings: z.boolean().optional(),
   modelProvider: z.string().nullable(),
   modelId: z.string().nullable(),
   /** The connection the model runs on, when its owner picked one. */
@@ -160,6 +159,9 @@ export const BotSchema = z.object({
   teamChatRules: z.string(),
   crossSpaceCommunication: z.boolean().optional(),
   dailyCheckIns: z.boolean().optional(),
+  isPrimary: z.boolean().optional(),
+  proactiveEnabled: z.boolean().optional(),
+  canBePrimary: z.boolean().optional(),
   fleetManagement: z.boolean().default(true),
   replyMode: ReplyModeSchema.default("chat"),
   conversationMode: ConversationModeSchema.default("shared"),
@@ -290,6 +292,7 @@ export const CreateBotInput = z
     name: z.string().trim().min(1).max(BOT_NAME_MAX_LENGTH),
     description: z.string().max(BOT_DESCRIPTION_MAX_LENGTH).default(""),
     instructions: z.string().max(BOT_INSTRUCTIONS_MAX_LENGTH).default(""),
+    /** Whether the Space's members hear from the bot until each mutes or unmutes it. */
     notifyOnFinish: z.boolean().default(true),
     dailyCheckIns: z.boolean().optional(),
     fleetManagement: z.boolean().optional(),
@@ -311,56 +314,10 @@ export const CreateBotInput = z
       .trim()
       .min(1)
       .max(120)
-      .refine((key) => !key.startsWith(AVATAR_DESIGNER_PREFIX))
+      .refine((key) => key !== FIRST_BOT_SPAWN_KEY && !key.startsWith(AVATAR_DESIGNER_PREFIX))
       .optional(),
     conversationMode: ConversationModeSchema.optional(),
     contextMode: BotContextPresetSchema.optional(),
   })
   .superRefine(refineBotModelFields);
 export type CreateBotInput = z.infer<typeof CreateBotInput>;
-
-export const UpdateBotInput = z
-  .object({
-    botId: Id,
-    name: z.string().trim().min(1).max(BOT_NAME_MAX_LENGTH).optional(),
-    description: z.string().trim().max(BOT_DESCRIPTION_MAX_LENGTH).optional(),
-    instructions: z.string().trim().max(BOT_INSTRUCTIONS_MAX_LENGTH).optional(),
-    expectedInstructions: z.string().max(BOT_INSTRUCTIONS_MAX_LENGTH).optional(),
-    /** Ignored; installed mobile apps may still send it. */
-    selfUpdateInstructions: z.boolean().optional(),
-    notifyOnFinish: z.boolean().optional(),
-    color: BotAvatarValueSchema.optional(),
-    /** The exact stored value the avatar editor opened, including older encodings. */
-    expectedColor: z.string().max(BOT_AVATAR_VALUE_MAX_LENGTH).optional(),
-    expectedAvatarSet: BotAvatarSetSchema.optional(),
-    followDefaultAvatarSet: z.boolean().optional(),
-    avatarSet: BotAvatarSetSchema.optional(),
-    pinned: z.boolean().optional(),
-    memoryScope: MemoryScopeSchema.nullable().optional(),
-    contextMode: BotContextPresetSchema.optional(),
-    allowOwnMemory: z.boolean().optional(),
-    allowSharedMemory: z.boolean().optional(),
-    autoMemoryMode: AutoCreateModeSchema.optional(),
-    allowOwnSkills: z.boolean().optional(),
-    allowSharedSkills: z.boolean().optional(),
-    autoSkillMode: AutoCreateModeSchema.optional(),
-    allowInterBotComms: z.boolean().optional(),
-    sectionId: Id.nullable().optional(),
-    voiceId: z.string().max(120).nullable().optional(),
-    autoSpeak: z.boolean().optional(),
-    ...botModelFields,
-    teamChatAmbientEnabled: z.boolean().optional(),
-    teamChatRules: z.string().max(TEAM_CHAT_RULES_MAX_LENGTH).optional(),
-    crossSpaceCommunication: z.boolean().optional(),
-    dailyCheckIns: z.boolean().optional(),
-    fleetManagement: z.boolean().optional(),
-    replyMode: ReplyModeSchema.optional(),
-    conversationMode: ConversationModeSchema.optional(),
-    disabledBuiltinTools: DisabledBuiltinToolsSchema.optional(),
-    /** Replace the disabled tools only while this set still holds. */
-    expectedDisabledBuiltinTools: DisabledBuiltinToolsSchema.optional(),
-    /** Write only while these settings still hold, as an undo does. */
-    expectedSettings: BotSettingsValuesSchema.optional(),
-  })
-  .superRefine(refineBotModelFields);
-export type UpdateBotInput = z.infer<typeof UpdateBotInput>;

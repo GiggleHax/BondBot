@@ -14,7 +14,7 @@ import { queryClient } from "../../src/lib/query/query";
 import { toolApproval } from "./tool-approval";
 import "../../src/styles.css";
 import { emailDraftAsk, postDraftAsk } from "./draft-fixtures";
-import { productCards, restockChat } from "./product-fixtures";
+import { hotelCards, productCards, restockChat } from "./product-fixtures";
 import { BOT, FixtureTranscript } from "./thread-fixture";
 
 // Every chat surface over fake data, so consistency can be checked without a backend.
@@ -113,11 +113,11 @@ const options = bot([
     kind: "ask",
     text: "Hi there! I'm Chief. What do you want me to help with?",
     status: "pending",
+    multiple: true,
     actions: [
       { id: "lead", label: "Lead and coordinate my team's work" },
       { id: "research", label: "Research and summarize information" },
       { id: "plan", label: "Plan and track projects" },
-      { id: "other", label: "Something else (I'll type it)" },
     ],
   },
 ]);
@@ -171,6 +171,21 @@ const questions: Scenario = {
         detail: "Thanks Sam, Tuesday at 2 pm works for me.",
         detailFormat: "text",
         status: "pending",
+      },
+    ]),
+    bot([
+      {
+        kind: "ask",
+        text: "Acme Deals (deals@example.test): “Spring sale”, today 10:01 AM. What should happen?",
+        detail:
+          "**Sender verified:** SPF, DKIM and DMARC pass.\n\nNothing happens unless you pick an option.\n- **Delete:** moves this newsletter to Deleted Items\n- **Approve:** adds deals@example.test to your approved list",
+        detailFormat: "text",
+        detailMarkdown: true,
+        status: "pending",
+        actions: [
+          { id: "choice-1", label: "Delete" },
+          { id: "choice-2", label: "Approve" },
+        ],
       },
     ]),
     bot([
@@ -260,7 +275,7 @@ const approvals: Scenario = {
           ],
         },
         status: "pending",
-        expiresAt: "2026-10-26T09:10:00.000Z",
+        expiresAt: "2099-10-26T09:10:00.000Z",
         publicKey: "gallery-key",
       },
     ]),
@@ -432,6 +447,7 @@ const approvals: Scenario = {
         kind: "ask",
         approvalEffectId: "effect-4",
         text: "Delete 12 archived files?",
+        detail: "These files are in the Archive folder. This action cannot be undone.",
         status: "answered",
         answer: "deny",
         actions: approvalActions,
@@ -605,7 +621,7 @@ const team: Scenario = {
         kind: "handoff",
         fromBotId: BOT.botId,
         toBotId: LEDGER.botId,
-        text: "Budget check",
+        text: "## Budget check\nCan you confirm the **offsite budget**?\n\n1. Review `venues.csv`.\n2. Share the three best options.",
       },
     ]),
     say("The Loft fits the budget.", { botId: LEDGER.botId }),
@@ -689,6 +705,7 @@ const rich: Scenario = {
       },
     ]),
     bot([productCards]),
+    bot([hotelCards]),
     bot([
       {
         kind: "app_connect",
@@ -715,8 +732,8 @@ const rich: Scenario = {
         name: "Weather",
         serverId: "server-1",
         transport: "streamable_http",
-        endpoint: "https://weather.example.test/mcp",
-        needsOAuth: false,
+        endpoint: "https://mcp.workspace.example.test/oauth/v2/servers/weather/mcp",
+        needsOAuth: true,
         status: "pending",
       },
     ]),
@@ -932,20 +949,20 @@ function Gallery() {
   );
 
   return (
-    <div className="flex h-dvh bg-background text-foreground">
-      <nav className="flex w-48 shrink-0 flex-col gap-0.5 border-r border-border p-2">
+    <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground md:flex-row">
+      <nav className="flex shrink-0 flex-row items-center gap-1 overflow-x-auto border-b border-border p-2 md:w-48 md:flex-col md:items-stretch md:gap-0.5 md:overflow-x-visible md:overflow-y-auto md:border-r md:border-b-0">
         {SCENARIOS.map((item) => (
           <Button
             key={item.id}
             variant={item.id === view.scenario ? "secondary" : "ghost"}
-            className="justify-start"
+            className="shrink-0 md:justify-start"
             aria-current={item.id === view.scenario ? "page" : undefined}
             onClick={() => update({ scenario: item.id })}
           >
             {item.label}
           </Button>
         ))}
-        <div className="mt-auto flex flex-col gap-0.5">
+        <div className="ms-auto flex shrink-0 flex-row gap-1 ps-2 md:ms-0 md:mt-auto md:flex-col md:gap-0.5 md:ps-0">
           {toggle("Dark", view.theme === "dark", () =>
             update({ theme: view.theme === "dark" ? "light" : "dark" }),
           )}
@@ -955,16 +972,16 @@ function Gallery() {
           {toggle("Tool activity", view.tools, () => update({ tools: !view.tools }))}
         </div>
       </nav>
-      <div data-testid="gallery-frame" className="flex min-w-0 flex-1 justify-center">
+      <div data-testid="gallery-frame" className="flex min-h-0 min-w-0 flex-1 justify-center">
         {view.width === "phone" ? (
           <iframe
             key={viewQuery(view)}
             title="Phone preview"
             src={`?${viewQuery(view)}&embed`}
-            className="box-content h-full w-[390px] border-x border-border"
+            className="box-content h-full w-[390px] max-w-full border-x border-border"
           />
         ) : (
-          <div className="min-w-0 flex-1">
+          <div className="min-h-0 min-w-0 flex-1">
             <ScenarioTranscript view={view} />
           </div>
         )}

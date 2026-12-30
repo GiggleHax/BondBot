@@ -4,19 +4,20 @@ import { isFileDrag } from "./pending-attachments";
 
 /**
  * Distinguishes files dragged in from outside the page from images or links dragged within it.
- * A drag source removed from the DOM mid-drag stops counting as an in-page drag.
+ * A drag source removed from the DOM mid-drag, or whose dragstart a later listener canceled (so no
+ * dragend follows), stops counting as an in-page drag.
  */
 export function useExternalFileDrag(onDragEnd?: () => void) {
-  const pageDragSource = useRef<Node | null>(null);
+  const pageDragStart = useRef<DragEvent | null>(null);
   const onDragEndRef = useRef(onDragEnd);
   onDragEndRef.current = onDragEnd;
 
   useEventListener(window, "dragstart", (event) => {
-    pageDragSource.current = event.target instanceof Node ? event.target : null;
+    pageDragStart.current = event;
   });
 
   const endDrag = () => {
-    pageDragSource.current = null;
+    pageDragStart.current = null;
     onDragEndRef.current?.();
   };
 
@@ -24,8 +25,15 @@ export function useExternalFileDrag(onDragEnd?: () => void) {
   useEventListener(window, "drop", endDrag);
 
   const isExternalFileDrag = useCallback(
-    (dataTransfer: Pick<DataTransfer, "types" | "items"> | null) =>
-      !pageDragSource.current?.isConnected && isFileDrag(dataTransfer),
+    (dataTransfer: Pick<DataTransfer, "types" | "items"> | null) => {
+      const start = pageDragStart.current;
+      const inPage =
+        start &&
+        !start.defaultPrevented &&
+        start.target instanceof Node &&
+        start.target.isConnected;
+      return !inPage && isFileDrag(dataTransfer);
+    },
     [],
   );
 

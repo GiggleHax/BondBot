@@ -3,12 +3,6 @@ import type { BotVpnStatus, ComputerVpnOverview, VpnProfileInfo } from "@rakazo/
 import {
   Button,
   cn,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   Disclosure,
   Popover,
   PopoverContent,
@@ -25,15 +19,19 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { CountryFlag } from "../../components/CountryFlag";
 import { Notice } from "../../components/Notice";
-import { VpnFallbackEditor } from "../../components/vpn/VpnFallbackEditor";
 import { VpnSwitchPromptBanner } from "../../components/vpn/VpnSwitchPromptBanner";
 import { countryNameFor, UNKNOWN_COUNTRY, vpnProfileLabel } from "../../components/vpn/vpn-labels";
 import { duplicateProfileIps } from "../../components/vpn/vpn-opsec";
+import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { ComputerVpnController } from "./use-computer-vpn";
 import { isBotVpnBroken, vpnOutageLabel } from "./use-computer-vpn";
+
+const VpnFallbackEditor = lazyComponent(() =>
+  import("../../components/vpn/VpnFallbackEditor").then((m) => m.VpnFallbackEditor),
+);
 
 export type PendingVpnChoice = {
   botId: string;
@@ -709,22 +707,24 @@ export function ComputerVpnPopover({
                   }
                   contentClassName="pt-2"
                 >
-                  <VpnFallbackEditor
-                    primaryProfile={selectedProfile}
-                    profiles={overview.profiles}
-                    fallbackProfiles={botVpn.fallbackProfiles ?? []}
-                    autoFallback={Boolean(botVpn.autoFallback)}
-                    disabled={busy}
-                    onChange={(next) =>
-                      void vpn.setBotVpn({
-                        botId,
-                        profile: selectedProfile,
-                        locked,
-                        fallbackProfiles: next.fallbackProfiles,
-                        autoFallback: next.autoFallback,
-                      })
-                    }
-                  />
+                  <Suspense fallback={null}>
+                    <VpnFallbackEditor
+                      primaryProfile={selectedProfile}
+                      profiles={overview.profiles}
+                      fallbackProfiles={botVpn.fallbackProfiles ?? []}
+                      autoFallback={Boolean(botVpn.autoFallback)}
+                      disabled={busy}
+                      onChange={(next) =>
+                        void vpn.setBotVpn({
+                          botId,
+                          profile: selectedProfile,
+                          locked,
+                          fallbackProfiles: next.fallbackProfiles,
+                          autoFallback: next.autoFallback,
+                        })
+                      }
+                    />
+                  </Suspense>
                 </Disclosure>
               </div>
             ) : null}
@@ -822,51 +822,5 @@ export function BotVpnAlertBar({
         </Button>
       </div>
     </div>
-  );
-}
-
-export function TeamComputerVpnDialog({
-  choice,
-  busy,
-  onClose,
-  onConfirm,
-}: {
-  choice: PendingVpnChoice | null;
-  busy: boolean;
-  onClose: () => void;
-  onConfirm: (switchToDedicated: boolean) => void;
-}) {
-  const { t } = useLingui();
-  return (
-    <Dialog open={Boolean(choice)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>{`Separate computer for ${choice?.botName ?? ""}?`}</DialogTitle>
-          <DialogDescription>
-            {`${choice?.botName ?? "This bot"} shares the Team Computer with your other bots. Use ${choice?.label ?? "this VPN"} for just this bot, or for everyone on it?`}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter className="flex-col gap-2 sm:flex-col">
-          <Button
-            className="h-auto min-h-8 py-1.5 whitespace-normal wrap-anywhere"
-            disabled={busy}
-            onClick={() => onConfirm(true)}
-          >
-            {`Only ${choice?.botName ?? "this bot"} (own computer)`}
-          </Button>
-          <Button
-            variant="outline"
-            className="h-auto min-h-8 py-1.5 whitespace-normal wrap-anywhere"
-            disabled={busy}
-            onClick={() => onConfirm(false)}
-          >
-            Everyone on the Team Computer
-          </Button>
-          <Button variant="ghost" disabled={busy} onClick={onClose}>
-            {t`Cancel`}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }

@@ -100,11 +100,12 @@ test("renders tappable choice buttons and submits the offered action id", async 
   await captureScreenshot(page, testInfo, "choice-card-narrow");
 
   await page.setViewportSize({ width: 1280, height: 720 });
+  const questionColor = await prompt.evaluate((node) => getComputedStyle(node).color);
   await seoul.click();
 
-  const selected = page.getByRole("button", { name: "Seoul Your answer", exact: true });
-  await expect(selected).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
-  await expect(selected).toBeDisabled();
+  const chosen = page.getByRole("button", { name: /^Seoul\b/, pressed: true });
+  await expect(chosen).toBeDisabled({ timeout: 30_000 });
+  await expect(prompt).toHaveCSS("color", questionColor);
 
   await expect
     .poll(
@@ -149,6 +150,7 @@ test("renders tappable choice buttons and submits the offered action id", async 
     page.getByTestId("message-user-bubble").filter({ hasText: /^Somewhere else$/ }),
   ).toBeVisible();
   await expect(customQuestion).toContainText("Answered");
+  await expect(customQuestion).toHaveCSS("opacity", "1");
   await expect(customQuestion).not.toContainText("Somewhere else");
   for (const name of ["Berlin", "Seoul", "Toronto", "Lisbon"]) {
     await expect(customQuestion.getByRole("button", { name, exact: true })).toBeDisabled();

@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -165,7 +165,7 @@ async function render(props: Partial<React.ComponentProps<typeof SettingsOverlay
             timezone={null}
             onTimezoneChange={async () => undefined}
             labs={[]}
-            labsAvailable={["board"]}
+            labsAvailable={["calendar"]}
             onLabToggle={async () => undefined}
             onClose={() => undefined}
             section="general"
@@ -269,6 +269,31 @@ it("reports a section picked in the nav so the shell can keep it in the URL", as
   }
 });
 
+it("lists the sections under headings, and drops the headings while searching", async () => {
+  const { container, cleanup } = await render({});
+  const headings = () =>
+    [...container.querySelectorAll('[data-testid="settings-nav-heading"]')].map(
+      (heading) => heading.textContent,
+    );
+  try {
+    // This server has no computers, so their heading is left out too.
+    expect(headings()).toEqual(["You", "Bots", "Connections", "Server"]);
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]');
+    if (!input) throw new Error("Missing settings search");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        input,
+        "BondBot",
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(headings()).toEqual([]);
+    expect(container.querySelector('[data-testid="settings-nav-bondbot"]')).not.toBeNull();
+  } finally {
+    await cleanup();
+  }
+});
+
 it("opens a linked billing section once billing turns out to be on", async () => {
   const { container, rerender, cleanup } = await render({
     section: "billing",
@@ -361,7 +386,7 @@ it("hides Labs when the deployment turns every feature on", async () => {
   try {
     expect(container.querySelector('[data-testid="settings-nav-labs"]')).toBeNull();
     expect(shown()).toBe("general");
-    await rerender({ section: "labs", labsAvailable: ["board"] });
+    await rerender({ section: "labs", labsAvailable: ["calendar"] });
     expect(container.querySelector('[data-testid="settings-nav-labs"]')).not.toBeNull();
     expect(shown()).toBe("labs");
   } finally {
@@ -517,7 +542,7 @@ it("finds a desktop shortcut from a different section and clears search on selec
     await act(async () => {
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
-    expect(onSectionChange).toHaveBeenCalledWith("general");
+    expect(onSectionChange).toHaveBeenCalledWith("live");
     expect(input.value).toBe("");
     expect(nav.querySelectorAll("button").length).toBeGreaterThan(1);
   } finally {
@@ -533,14 +558,14 @@ it("moves focus to the matching setting after its page mounts", async () => {
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
         input,
-        "kanban",
+        "calendar",
       );
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => container.querySelector<HTMLButtonElement>("nav button")!.click());
     expect(onSectionChange).toHaveBeenCalledWith("labs");
     await rerender({ section: "labs" });
-    const toggle = container.querySelector('[data-testid="lab-board-toggle"]');
+    const toggle = container.querySelector('[data-testid="lab-calendar-toggle"]');
     expect(toggle).not.toBeNull();
     expect(document.activeElement).toBe(toggle);
   } finally {

@@ -8,11 +8,13 @@ import type {
   NotificationProvider,
   PaymentWalletProvider,
   ProductAnalytics,
+  RealtimeFanout,
   SandboxProvider,
   SecretStore,
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
 import type {
+  AppTriggerService,
   CloudAgentConnection,
   CodexLiveCatalog,
   ComputerSignInClient,
@@ -45,7 +47,6 @@ import type {
   ProviderCatalogCache,
   PushTokenStore,
   RemoteConnectorDependencies,
-  TicketChangeNotifier,
   UserCloudAgents,
   UserDeviceGateway,
   verifyModelServesAgents,
@@ -54,7 +55,7 @@ import type {
 import { computerProviderRegistry, computerSignInClient } from "@rakazo/adapters";
 import type { Auth } from "@rakazo/auth";
 import type { LabFeature, ModelCredential, NavLink } from "@rakazo/contracts";
-import type { BoardEvents, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import type { BillingService } from "./billing/billing.js";
 import type { CreditCode } from "./billing/credit-codes.js";
 import { apiKeysRoutes } from "./bot-access/api-key-routes.js";
@@ -66,12 +67,13 @@ import { meetingRoutes } from "./meetings/meeting-routes.js";
 import { phoneCallRoutes } from "./phone-calls/phone-call-routes.js";
 import { accountRoutes } from "./routes/account.js";
 import { availabilityRoutes } from "./routes/availability.js";
-import { boardsRoutes } from "./routes/boards.js";
 import { bondbotUpdateRoutes } from "./routes/bondbot-update.js";
 import { botAvatarRoutes } from "./routes/bot-avatars.js";
 import { botsRoutes } from "./routes/bots.js";
+import { browserSyncRoutes } from "./routes/browser-sync.js";
 import { calendarRoutes } from "./routes/calendar.js";
 import { capabilitiesRoutes } from "./routes/capabilities.js";
+import { cloudAccountRoutes } from "./routes/cloud-accounts.js";
 import { collectionsRoutes } from "./routes/collections.js";
 import { computerRoutes } from "./routes/computer.js";
 import { computerProviderRoutes } from "./routes/computer-provider.js";
@@ -97,16 +99,15 @@ import { spendingLimitRoutes } from "./routes/spending-limit.js";
 import { threadsRoutes } from "./routes/threads.js";
 
 export { botIntroPrompt } from "./bots/hidden-turns.prompt.js";
-export { nextConnectionLabel } from "./models/model-credentials.js";
 export { enqueueBotIntroRun } from "./routes/bots.js";
 export { HEARTBEAT_MS, SESSION_RECHECK_MS } from "./routes/shared.js";
-export { callMarkerClientNonce } from "./routes/threads.js";
 
 export interface RouterDeps {
   meetings?: MeetingService;
   /** Calls bots place to phone numbers; absent where telephony is not configured. */
   phoneCalls?: PhoneCallService;
   meetingCalendar?: MeetingCalendarService;
+  appTriggers?: AppTriggerService;
   meetingAnswers?: ReturnType<typeof createMeetingAnswers>;
   pushTokens: PushTokenStore;
   /** Absent when the deployment cannot update a phone's live status card. */
@@ -124,8 +125,7 @@ export interface RouterDeps {
   browserEgressEnabled?: boolean;
   prisma: PrismaClient;
   events: ThreadEvents;
-  boardEvents: BoardEvents;
-  ticketChanges: TicketChangeNotifier;
+  realtime?: RealtimeFanout;
   auth: Auth;
   jobs: JobPublisher;
   pageRevisions?: Pick<ReturnType<typeof createPageRevisions>, "start" | "recipient">;
@@ -229,6 +229,7 @@ export interface RouterDeps {
     deploymentModelConfigured?: boolean;
     deploymentModelHostCredentials?: boolean;
     webOrigin: string;
+    apiUrl?: string;
     privacyPolicyUrl?: string;
     screenProxySecret: string;
     /** Keys the hash that names an invited address in the security log, so it can't be guessed. */
@@ -237,6 +238,7 @@ export interface RouterDeps {
     sandboxSupervisorUrl?: string;
     sandboxSupervisorToken?: string;
     gitSha?: string;
+    releaseCheckEnabled?: boolean;
     updaterUrl?: string;
     updaterToken?: string;
     integrationsCatalogUrl?: string;
@@ -244,6 +246,7 @@ export interface RouterDeps {
     mcpAllowPrivateEndpoint?: boolean;
     desktopHostChoiceEnabled?: boolean;
     computerSettingsEnabled?: boolean;
+    browserSyncEnabled?: boolean;
     /** The apps this deployment registered with computer providers, so accounts sign in to them. */
     computerSignInClients?: ComputerSignInClient[];
     /** Derived key for sealing short-lived OAuth device-flow sessions across replicas. */
@@ -274,11 +277,12 @@ export function createRouter(deps: RouterDeps) {
     ...botsRoutes(ctx),
     ...botAvatarRoutes(ctx),
     ...threadsRoutes(ctx),
+    ...browserSyncRoutes(ctx),
     ...computerRoutes(ctx),
     ...computerProviderRoutes(ctx),
+    ...cloudAccountRoutes(ctx),
     ...memoryRoutes(ctx),
     ...routinesRoutes(ctx),
-    ...boardsRoutes(ctx),
     ...capabilitiesRoutes(ctx),
     ...mcpRoutes(ctx),
     ...onboardingRoutes(ctx),
@@ -327,6 +331,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     deploymentModelConfigured: env.deploymentModelConfigured,
     deploymentModelHostCredentials: env.deploymentModelHostCredentials,
     webOrigin: env.webOrigin,
+    apiUrl: env.apiUrl,
     privacyPolicyUrl: env.privacyPolicyUrl,
     screenProxySecret: env.screenProxySecret,
     invitationRecipientKey: createHmac("sha256", env.authSecret)
@@ -336,6 +341,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     sandboxSupervisorUrl: env.sandboxSupervisorUrl,
     sandboxSupervisorToken: env.sandboxSupervisorToken,
     gitSha: env.gitSha,
+    releaseCheckEnabled: env.releaseCheckEnabled,
     updaterUrl: env.updaterUrl,
     updaterToken: env.updaterToken,
     integrationsCatalogUrl: env.integrationsCatalogUrl,
@@ -343,6 +349,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
     desktopHostChoiceEnabled: Boolean(env.desktopStackToken),
     computerSettingsEnabled: env.computerSettingsEnabled,
+    browserSyncEnabled: env.browserSyncEnabled,
     computerSignInClients: computerProviderRegistry.flatMap(
       (provider) => computerSignInClient(provider.id, env.sandboxOptions) ?? [],
     ),

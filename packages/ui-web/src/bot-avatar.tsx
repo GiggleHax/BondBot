@@ -27,6 +27,7 @@ import {
   SHIPPED_BOT_AVATAR_VIEWBOX,
   shippedBotAvatarShapePath,
 } from "@rakazo/core";
+import { proactiveStar } from "@rakazo/ui-tokens";
 import type { ComponentProps, CSSProperties } from "react";
 import { lazy, memo, Suspense, useLayoutEffect, useMemo, useState } from "react";
 import { useBotAvatarActivity } from "./bot-avatar-activity.js";
@@ -35,6 +36,7 @@ import { useAvatarGaze } from "./hooks/use-avatar-gaze.js";
 import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.js";
 import { syncAvatarAnimations } from "./lib/sync-avatar-animations.js";
 import { cn } from "./lib/utils.js";
+import { drawWorkingAvatar } from "./lib/working-avatar-clock.js";
 import { LogoAvatar } from "./logo-avatar.js";
 import "./styles.css";
 
@@ -87,6 +89,7 @@ export function defaultBotAvatarValue(rawColor: string): string {
 }
 
 export interface BotAvatarProps {
+  isPrimary?: boolean;
   color: string;
   avatarSet?: BotAvatarSet;
   activity?: LogoAvatarActivity;
@@ -96,7 +99,32 @@ export interface BotAvatarProps {
   className?: string;
 }
 
-export const BotAvatar = memo(function BotAvatar({
+export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
+  if (!props.isPrimary) return <AvatarFace {...props} />;
+  const size = proactiveStar.size(props.size ?? 36);
+  return (
+    <div className="relative shrink-0 w-fit">
+      <AvatarFace {...props} />
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-px -bottom-px"
+        width={size}
+        height={size}
+        viewBox={proactiveStar.viewBox}
+      >
+        <path
+          d={proactiveStar.path}
+          fill={proactiveStar.fill}
+          stroke={proactiveStar.stroke}
+          strokeWidth={1.5}
+          strokeLinejoin="round"
+        />
+      </svg>
+    </div>
+  );
+});
+
+function AvatarFace({
   color = "#F97316",
   avatarSet,
   activity,
@@ -231,7 +259,7 @@ export const BotAvatar = memo(function BotAvatar({
       className={cn("rakazo-shape-avatar", className)}
     />
   );
-});
+}
 
 function PictureAvatar({
   imageUrl,
@@ -314,6 +342,7 @@ function OrganicAvatar({
   color,
   identity,
   className,
+  isWorking,
   ...props
 }: {
   color: string;
@@ -326,10 +355,11 @@ function OrganicAvatar({
   return (
     <MascotAvatar
       {...props}
+      isWorking={isWorking}
       color={color}
       seed={seed}
       body={organicAvatarPath(seed)}
-      morph={organicAvatarPath(seed, 0.42)}
+      morph={isWorking ? organicAvatarPath(seed, 0.42) : undefined}
       viewBox={ORGANIC_AVATAR_VIEWBOX}
       eyes={ORGANIC_AVATAR_EYES}
       eyeTilt={organicAvatarEyeTilt(seed)}
@@ -339,7 +369,7 @@ function OrganicAvatar({
 }
 
 /** A body with bar eyes that moves while its bot works; the seed picks the motion. */
-function MascotAvatar({
+const MascotAvatar = memo(function MascotAvatar({
   color,
   seed,
   body,
@@ -378,9 +408,27 @@ function MascotAvatar({
       return;
     }
     // Every copy of a bot's avatar moves together, however long each has been on screen.
-    if (isWorking) syncAvatarAnimations(svg, phaseMs);
-    svg.unpauseAnimations?.();
-    svg.setCurrentTime?.(((avatarSharedTimeMs() + phaseMs) % morphMs) / 1000);
+    const animations = syncAvatarAnimations(svg, phaseMs);
+    const syncMorph = () => {
+      const seconds = ((avatarSharedTimeMs() + phaseMs) % morphMs) / 1000;
+      if (Number.isFinite(seconds)) svg.setCurrentTime?.(seconds);
+    };
+    if (!isWorking) {
+      svg.unpauseAnimations?.();
+      syncMorph();
+      return;
+    }
+    // The browser would redraw these on every display frame, so hold them and step them here.
+    svg.pauseAnimations?.();
+    const loops = animations.filter(
+      (animation) => animation.effect?.getTiming().iterations === Number.POSITIVE_INFINITY,
+    );
+    for (const loop of loops) loop.pause();
+    return drawWorkingAvatar(() => {
+      const time = avatarSharedTimeMs() + phaseMs;
+      for (const loop of loops) loop.currentTime = time;
+      syncMorph();
+    });
   }, [ref, visible, isWorking, reducedMotion, morphMs, phaseMs]);
   const eyeOrigin = `${(eyes.leftCx + eyes.rightCx) / 2}px ${eyes.cy}px`;
   const unit = viewBoxWidth(viewBox) / viewBoxWidth(ORGANIC_AVATAR_VIEWBOX);
@@ -417,7 +465,9 @@ function MascotAvatar({
               "--rakazo-mascot-path": `path("${body}")`,
               filter:
                 mode === "working"
-                  ? `drop-shadow(0 0 ${Math.round(size * 0.16 * unit)}px ${color})`
+                  ? isWorking
+                    ? `drop-shadow(0 0 ${Math.round(size * 0.16 * unit)}px ${color})`
+                    : undefined
                   : "drop-shadow(0 calc(2 * var(--rakazo-mascot-unit)) calc(3 * var(--rakazo-mascot-unit)) rgba(0,0,0,.34))",
             } as CSSProperties
           }
@@ -452,7 +502,7 @@ function MascotAvatar({
       </g>
     </svg>
   );
-}
+});
 
 function viewBoxWidth(viewBox: string): number {
   return Number(viewBox.split(" ")[2]);

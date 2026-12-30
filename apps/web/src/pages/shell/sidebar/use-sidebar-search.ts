@@ -6,12 +6,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
 import type { useShellNavigation } from "../use-shell-navigation";
+import { searchHitRoute } from "../use-shell-navigation";
 
 /** The sidebar's search box: it filters the roster and searches the space. */
 export function useSidebarSearch({
   rpc,
   navigate,
+  setMobileSidebarOpen,
 }: {
+  setMobileSidebarOpen: (open: boolean) => void;
   rpc: ReturnType<typeof createSpaceRpc>;
   navigate: ReturnType<typeof useShellNavigation>["navigate"];
 }) {
@@ -66,13 +69,8 @@ export function useSidebarSearch({
   function jumpToSearchHit(hit: SearchHit) {
     setQuery("");
     setSearchOpen(false);
-    const params = new URLSearchParams();
-    if (hit.messageId) params.set("m", hit.messageId);
-    if (hit.routineId) params.set("routine", hit.routineId);
-    navigate({
-      pathname: hit.groupId ? `/app/g/${hit.groupId}` : `/app/${hit.botId}`,
-      search: params.toString() ? `?${params.toString()}` : undefined,
-    });
+    setMobileSidebarOpen(false);
+    navigate(searchHitRoute(hit));
   }
 
   return {

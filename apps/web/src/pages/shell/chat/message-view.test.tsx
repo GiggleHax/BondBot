@@ -1,6 +1,7 @@
-// @vitest-environment jsdom
+// @vitest-environment ctrl-dom
 import { i18n } from "@lingui/core";
 import type { ThreadMessage } from "@rakazo/contracts";
+import { userMentionTargets } from "@rakazo/core";
 import type { ComponentProps } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -98,6 +99,7 @@ function renderView(
       onReleaseComputer={vi.fn()}
       showToolActivity={false}
       onReply={vi.fn()}
+      onViewReplies={vi.fn()}
       onMarkUnread={vi.fn()}
       onReact={vi.fn()}
       {...props}
@@ -322,6 +324,7 @@ it("keeps an edit made after a save when the saved status arrives late", async (
       />,
     );
   act(() => render(draft));
+  await act(() => vi.dynamicImportSettled());
   const card = () => container.querySelector('[data-testid="skill-draft-card"]')!;
   const button = () =>
     [...card().querySelectorAll("button")].find((b) => /^Save/.test(b.textContent ?? ""))!;
@@ -376,14 +379,14 @@ function renderAuthored(message: ThreadMessage, meId = "user-b") {
   return { bubble, row: bubble.parentElement };
 }
 
-it("names someone else's message in a muted bubble", () => {
+it("names someone else's message in their own color", () => {
   const { bubble, row } = renderAuthored(authored);
 
   // The hover rail after the bubble carries the exact time.
-  expect(container.textContent).toMatch(/^AnaBook the table/);
+  expect(container.textContent).toMatch(/^AAnaBook the table/);
   expect(row.className).toContain("justify-start");
-  expect(bubble.className).toContain("bg-muted");
   expect(bubble.className).not.toContain("bg-chat-user");
+  expect(bubble.style.backgroundColor).not.toBe("");
 });
 
 function actionsLabel() {
@@ -412,6 +415,18 @@ it("labels my own message You, in its own color", () => {
   expect(container.textContent).toContain("Book the table");
   expect(row.className).toContain("justify-start");
   expect(bubble.className).toContain("bg-chat-user");
+});
+
+it("hides the reply preview on bot answers and inside the focused chain", () => {
+  const reply = {
+    ...authored,
+    replyToMessageId: "parent",
+    replyPreview: { role: "user" as const, text: "Original" },
+  };
+  renderView("bot", reply.blocks, { message: { ...reply, role: "bot" } });
+  expect(container.querySelector('[data-testid="reply-parent-preview"]')).toBeNull();
+  renderView("user", reply.blocks, { message: reply, onViewReplies: undefined });
+  expect(container.querySelector('[data-testid="reply-parent-preview"]')).toBeNull();
 });
 
 it("names the person a reply quotes instead of saying You", () => {
@@ -539,10 +554,14 @@ it("stops a background helper from its saved running card, never a turn's live o
     );
   renderView("bot", [], { message: helper("subagent:live"), rpc: spaceRpc as never });
   expect(stopButton()).toBeUndefined();
-  renderView("bot", [], { message: helper("card-1"), rpc: spaceRpc as never });
+  renderView("bot", [], {
+    message: helper("card-1"),
+    artifactTarget: { groupId: "group" },
+    rpc: spaceRpc as never,
+  });
   act(() => stopButton()?.click());
   expect(spaceRpc.threads.stopHelper).toHaveBeenCalledExactlyOnceWith({
-    botId: "bot-1",
+    groupId: "group",
     messageId: "card-1",
   });
 });
@@ -717,4 +736,44 @@ it("merges multiple thinking blocks in a narration message into one expandable b
   expect(content).toContain("First thought");
   expect(content).toContain("Second thought");
   expect(content).toContain("Third thought");
+});
+
+it("opens a direct chat mention but keeps the same name in a URL and email literal", () => {
+  const onOpenBot = vi.fn();
+  renderView(
+    "user",
+    [{ kind: "text", text: "https://example.test/@Coder team@Coder.test ask @Coder!" }],
+    {
+      onOpenBot,
+      mentionTargets: (text) =>
+        userMentionTargets([], text, [{ id: "coder", name: "Coder", color: "orange" }]),
+    },
+  );
+  const bubble = container.querySelector('[data-testid="message-user-bubble"]')!;
+  const chips = [...bubble.querySelectorAll("button")].filter(
+    (button) => button.textContent === "@Coder",
+  );
+  expect(chips).toHaveLength(1);
+  act(() => chips[0]!.click());
+  expect(onOpenBot).toHaveBeenCalledWith("coder");
+});
+
+it("switches a formatted message back to its complete source and back again", async () => {
+  const text = "**Update** ~~[Read more](https://example.test/news?q=1)~~\n\n> Draft";
+  renderView("user", [{ kind: "text", text }]);
+  const bubble = () => container.querySelector('[data-testid="message-user-bubble"]')!;
+  expect(bubble().querySelector("strong")?.textContent).toBe("Update");
+  expect(bubble().querySelector("a s")?.textContent).toContain("example.test");
+  expect(bubble().querySelector("em")?.textContent).toBe("Draft");
+  async function choose(label: string) {
+    await openMore();
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (entry) => entry.textContent === label,
+    );
+    await act(async () => item!.click());
+  }
+  await choose("Show original");
+  expect(bubble().textContent).toBe(text);
+  await choose("Show formatted");
+  expect(bubble().querySelector("strong")?.textContent).toBe("Update");
 });

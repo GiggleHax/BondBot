@@ -6,19 +6,16 @@ import type {
   PluginPart,
   PluginPreview,
 } from "@rakazo/contracts";
-import {
-  MCP_OAUTH_CLIENT_REQUIRED,
-  mcpServerConnection,
-  mcpServerNeedsSignIn,
-  PluginPreviewSchema,
-} from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import {
   activeOrganizationForSpace,
   canShareWithOrganization,
-  installedPluginParts,
   organizationOfSpace,
+  pluginInstallDetails,
+  pluginInstallInput,
   pluginInstallIsReadOnly,
   pluginInstallScope,
+  pluginServerSetup,
   pluginSite,
   selectPluginInstall,
 } from "@rakazo/core";
@@ -52,6 +49,7 @@ import { errorCode, errorDetails, errorText } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { ErrorNotice } from "../ErrorNotice";
+import { Notice } from "../Notice";
 import { AppLogo } from "./AppLogo";
 import { McpOAuthClientSetup } from "./McpOAuthClientSetup";
 import { AvailabilityControl, reachesOtherSpaces, useOwnSpaces } from "./space-availability";
@@ -501,13 +499,7 @@ export function PluginDetail({
     organizationScope,
   );
   const readOnly = pluginInstallIsReadOnly(install, organizationScope, canShare);
-  const parts = install ? installedPluginParts(install.config) : [];
-  const servers =
-    install && parts.includes("connector")
-      ? allServers.filter((server) => server.installId === install.id)
-      : [];
-  const parsed = install ? PluginPreviewSchema.safeParse(install.config) : null;
-  const detail = parsed?.success ? parsed.data : preview;
+  const { parts, detail, servers, toggle } = pluginInstallDetails(install, preview, allServers);
   const installed = Boolean(install);
 
   useEffect(() => {
@@ -544,31 +536,20 @@ export function PluginDetail({
     }
   }
 
-  /** The first part installs the plugin; later changes keep its pinned version. */
   const setParts = (key: string, next: PluginPart[], failure: string) =>
     run(
       key,
       async () => {
         if (install) await client.capabilities.pluginParts({ id: install.id, parts: next });
         else if (preview)
-          await client.capabilities.install({
-            kind: "plugin",
-            name: preview.name,
-            source: preview.pinnedSource ?? selection.source,
-            pluginDigest: preview.digest,
-            ...(organizationScope ? { organization: true } : {}),
-            config: {},
-            pluginParts: next,
-          });
+          await client.capabilities.install(
+            pluginInstallInput(preview, selection.source, organizationScope, next),
+          );
         setConfirmRemove(false);
         await onChanged();
       },
       failure,
     );
-  const toggle = (part: PluginPart, on: boolean) =>
-    on
-      ? [...parts.filter((value) => value !== part), part]
-      : parts.filter((value) => value !== part);
 
   const signIn = (server: McpServer) =>
     run(
@@ -835,15 +816,8 @@ export function PluginDetail({
               </li>
             ) : servers.length ? (
               servers.map((server) => {
-                const state = mcpServerConnection(server);
-                const manageable = server.manageable !== false;
-                const needsClient = state === "needs_client";
-                const showSetup = manageable && (needsClient || editingOAuthId === server.id);
-                const authorizationServer =
-                  server.oauthAuthorizationServer ??
-                  detail?.mcpServers.find((entry) => entry.endpoint === server.endpoint)
-                    ?.oauthAuthorizationServer ??
-                  null;
+                const { state, needsClient, showSetup, showSignIn, blocked, authorizationServer } =
+                  pluginServerSetup(server, detail, editingOAuthId, noAuth);
                 return (
                   <li key={server.id} aria-label={server.name} className="px-4 py-3">
                     <div className="flex items-center gap-3">
@@ -864,10 +838,7 @@ export function PluginDetail({
                           aria-label={t`Connected`}
                           className="size-4 text-success"
                         />
-                      ) : !manageable ||
-                        needsClient ||
-                        noAuth.has(server.id) ||
-                        !mcpServerNeedsSignIn(server) ? null : (
+                      ) : !showSignIn ? null : (
                         <>
                           {server.oauthClientId && !showSetup ? (
                             <Button
@@ -900,7 +871,7 @@ export function PluginDetail({
                           <span className="text-body-sm text-muted-foreground">
                             <Trans>In this bot</Trans>
                           </span>
-                        ) : (
+                        ) : blocked ? null : (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -912,6 +883,11 @@ export function PluginDetail({
                         )
                       ) : null}
                     </div>
+                    {blocked ? (
+                      <Notice tone="error" className="mt-3">
+                        {blocked}
+                      </Notice>
+                    ) : null}
                     {showSetup ? (
                       <McpOAuthClientSetup
                         server={server}

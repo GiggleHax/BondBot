@@ -344,17 +344,26 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
   async function requireApproval(
     grantKey: string,
     prompt: HostBridgeConfirmPrompt,
-  ): Promise<boolean> {
-    if (!enabled) return false;
-    if (sessionGrants.has(grantKey)) return true;
+    stillValid?: () => boolean,
+  ): Promise<"approved" | "denied" | "invalid-origin"> {
+    if (!enabled) return "denied";
+    if (stillValid && !stillValid()) {
+      revoke();
+      return "invalid-origin";
+    }
+    if (sessionGrants.has(grantKey)) return "approved";
     const epoch = revokeEpoch;
     const decision = await deps.confirm(prompt);
-    if (!enabled || epoch !== revokeEpoch) return false;
+    if (stillValid && !stillValid()) {
+      revoke();
+      return "invalid-origin";
+    }
+    if (!enabled || epoch !== revokeEpoch) return "denied";
     if (decision === "allow-session") {
       sessionGrants.add(grantKey);
-      return true;
+      return "approved";
     }
-    return decision === "allow-once";
+    return decision === "allow-once" ? "approved" : "denied";
   }
 
   async function enable(): Promise<HostBridgeStatus> {
@@ -439,7 +448,10 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
     return { ok: true, path: resolved };
   }
 
-  async function listDirectory(rawPath: unknown): Promise<HostBridgeListResult> {
+  async function listDirectory(
+    rawPath: unknown,
+    options?: { stillValid?: () => boolean },
+  ): Promise<HostBridgeListResult> {
     if (!enabled) {
       recordAudit("fs.listDirectory", String(rawPath ?? ""), "denied", "Bridge is disabled.");
       return { ok: false, error: "Local Host Bridge is disabled." };
@@ -449,19 +461,42 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
       recordAudit("fs.listDirectory", String(rawPath ?? ""), "denied", "Outside allowed paths.");
       return { ok: false, error: "Path is outside authorized workspace folders." };
     }
-    const approved = await requireApproval(`fs:list:${resolved}`, {
-      title: "Inspect Local Folder",
-      message: `Allow BondBot to list files in:\n${resolved}`,
-      detail: "Only file names, types, and sizes are returned.",
-      allowSession: true,
-    });
-    if (!approved) {
+    const approval = await requireApproval(
+      `fs:list:${resolved}`,
+      {
+        title: "Inspect Local Folder",
+        message: `Allow BondBot to list files in:\n${resolved}`,
+        detail: "Only file names, types, and sizes are returned.",
+        allowSession: true,
+      },
+      options?.stillValid,
+    );
+    if (approval === "invalid-origin") {
+      recordAudit(
+        "fs.listDirectory",
+        resolved,
+        "denied",
+        "Host bridge window changed during confirmation.",
+      );
+      return { ok: false, error: "Host bridge window changed during confirmation." };
+    }
+    if (approval !== "approved") {
       recordAudit("fs.listDirectory", resolved, "denied", "Rejected by user.");
       return { ok: false, error: "Directory inspection was denied." };
     }
     if (!enabled || !(await resolveAllowedPath(resolved))) {
       recordAudit("fs.listDirectory", resolved, "denied", "Access revoked during confirmation.");
       return { ok: false, error: "Path is outside authorized workspace folders." };
+    }
+    if (options?.stillValid && !options.stillValid()) {
+      revoke();
+      recordAudit(
+        "fs.listDirectory",
+        resolved,
+        "denied",
+        "Host bridge window changed during confirmation.",
+      );
+      return { ok: false, error: "Host bridge window changed during confirmation." };
     }
     try {
       const dirents = await readdir(resolved, { withFileTypes: true });
@@ -491,7 +526,10 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
     }
   }
 
-  async function readWorkspaceFile(rawPath: unknown): Promise<HostBridgeReadResult> {
+  async function readWorkspaceFile(
+    rawPath: unknown,
+    options?: { stillValid?: () => boolean },
+  ): Promise<HostBridgeReadResult> {
     if (!enabled) {
       recordAudit("fs.readFile", String(rawPath ?? ""), "denied", "Bridge is disabled.");
       return { ok: false, error: "Local Host Bridge is disabled." };
@@ -502,19 +540,42 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
       return { ok: false, error: "File is outside authorized workspace folders." };
     }
     const parentDir = path.dirname(resolved);
-    const approved = await requireApproval(`fs:read:${parentDir}`, {
-      title: "Read Local File",
-      message: `Allow BondBot to read:\n${resolved}`,
-      detail: "Choosing Allow for Session approves file reads inside this folder until revoked.",
-      allowSession: true,
-    });
-    if (!approved) {
+    const approval = await requireApproval(
+      `fs:read:${parentDir}`,
+      {
+        title: "Read Local File",
+        message: `Allow BondBot to read:\n${resolved}`,
+        detail: "Choosing Allow for Session approves file reads inside this folder until revoked.",
+        allowSession: true,
+      },
+      options?.stillValid,
+    );
+    if (approval === "invalid-origin") {
+      recordAudit(
+        "fs.readFile",
+        resolved,
+        "denied",
+        "Host bridge window changed during confirmation.",
+      );
+      return { ok: false, error: "Host bridge window changed during confirmation." };
+    }
+    if (approval !== "approved") {
       recordAudit("fs.readFile", resolved, "denied", "Rejected by user.");
       return { ok: false, error: "File read was denied." };
     }
     if (!enabled || !(await resolveAllowedPath(resolved))) {
       recordAudit("fs.readFile", resolved, "denied", "Access revoked during confirmation.");
       return { ok: false, error: "File is outside authorized workspace folders." };
+    }
+    if (options?.stillValid && !options.stillValid()) {
+      revoke();
+      recordAudit(
+        "fs.readFile",
+        resolved,
+        "denied",
+        "Host bridge window changed during confirmation.",
+      );
+      return { ok: false, error: "Host bridge window changed during confirmation." };
     }
     try {
       const info = await stat(resolved);
@@ -544,7 +605,10 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
     }
   }
 
-  async function runCommand(rawRequest: unknown): Promise<HostBridgeCommandResult> {
+  async function runCommand(
+    rawRequest: unknown,
+    options?: { stillValid?: () => boolean },
+  ): Promise<HostBridgeCommandResult> {
     if (!enabled) {
       recordAudit("command.run", "disabled", "denied", "Bridge is disabled.");
       return { ok: false, error: "Local Host Bridge is disabled." };
@@ -587,19 +651,42 @@ export function createLocalHostBridge(deps: LocalHostBridgeDeps) {
       sanitizedCommand.length > MAX_PROMPT_COMMAND_CHARS
         ? `${sanitizedCommand.slice(0, MAX_PROMPT_COMMAND_CHARS)}… (${sanitizedCommand.length} chars total)`
         : sanitizedCommand;
-    const approved = await requireApproval(`cmd:${command}:${cwd}:${JSON.stringify(args)}`, {
-      title: "Run Local Host Command",
-      message: `Allow BondBot to run:\n${displayCommand}`,
-      detail: `Working directory: ${cwd}\nNo shell interpolation is used.`,
-      allowSession: true,
-    });
-    if (!approved) {
+    const approval = await requireApproval(
+      `cmd:${command}:${cwd}:${JSON.stringify(args)}`,
+      {
+        title: "Run Local Host Command",
+        message: `Allow BondBot to run:\n${displayCommand}`,
+        detail: `Working directory: ${cwd}\nNo shell interpolation is used.`,
+        allowSession: true,
+      },
+      options?.stillValid,
+    );
+    if (approval === "invalid-origin") {
+      recordAudit(
+        "command.run",
+        displayCommand,
+        "denied",
+        "Host bridge window changed during confirmation.",
+      );
+      return { ok: false, error: "Host bridge window changed during confirmation." };
+    }
+    if (approval !== "approved") {
       recordAudit("command.run", displayCommand, "denied", `cwd=${cwd}`);
       return { ok: false, error: "Command execution was denied." };
     }
     if (!enabled || !(await resolveAllowedPath(cwd))) {
       recordAudit("command.run", displayCommand, "denied", "Access revoked during confirmation.");
       return { ok: false, error: "Working directory is outside authorized workspace folders." };
+    }
+    if (options?.stillValid && !options.stillValid()) {
+      revoke();
+      recordAudit(
+        "command.run",
+        displayCommand,
+        "denied",
+        "Host bridge window changed during confirmation.",
+      );
+      return { ok: false, error: "Host bridge window changed during confirmation." };
     }
 
     const controller = new AbortController();
@@ -703,14 +790,29 @@ export function registerHostBridgeIpc(userDataDir: string) {
     }
     return result;
   });
-  handleIpc("desktop.hostBridge.listDirectory", (_event, targetPath) =>
-    bridge.listDirectory(targetPath),
-  );
-  handleIpc("desktop.hostBridge.readFile", (_event, targetPath) => bridge.readFile(targetPath));
+  handleIpc("desktop.hostBridge.listDirectory", async (event, targetPath) => {
+    const stillValid = () => sentFrom("app", event);
+    const result = await bridge.listDirectory(targetPath, { stillValid });
+    if (!stillValid()) {
+      if (bridge.status().enabled) bridge.revoke();
+      return { ok: false, error: "Host bridge window changed during confirmation." };
+    }
+    return result;
+  });
+  handleIpc("desktop.hostBridge.readFile", async (event, targetPath) => {
+    const stillValid = () => sentFrom("app", event);
+    const result = await bridge.readFile(targetPath, { stillValid });
+    if (!stillValid()) {
+      if (bridge.status().enabled) bridge.revoke();
+      return { ok: false, error: "Host bridge window changed during confirmation." };
+    }
+    return result;
+  });
   handleIpc("desktop.hostBridge.runCommand", async (event, request) => {
-    const result = await bridge.runCommand(request);
-    if (!sentFrom("app", event)) {
-      bridge.revoke();
+    const stillValid = () => sentFrom("app", event);
+    const result = await bridge.runCommand(request, { stillValid });
+    if (!stillValid()) {
+      if (bridge.status().enabled) bridge.revoke();
       return { ok: false, error: "Host bridge window changed during confirmation." };
     }
     return result;

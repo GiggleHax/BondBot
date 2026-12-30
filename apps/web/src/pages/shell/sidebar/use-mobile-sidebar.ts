@@ -1,5 +1,5 @@
-import type { TouchEvent } from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { SetStateAction, TouchEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { isComposingKey } from "../shell-shortcuts";
 
@@ -17,7 +17,7 @@ function isRtl() {
 /** The phone sidebar drawer, opened by its button or a swipe in from the leading edge. */
 export function useMobileSidebar(closeOverlay?: () => void) {
   // On a phone the app opens on the chat list; the back arrow in a chat returns to it.
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(
+  const [mobileSidebarOpen, setOpen] = useState(
     () => typeof window !== "undefined" && !isDesktop(),
   );
   const restoreFocus = useRef(false);
@@ -35,6 +35,12 @@ export function useMobileSidebar(closeOverlay?: () => void) {
     }
   }, [mobileSidebarOpen]);
   const swipeRef = useRef<{ startX: number; startY: number } | null>(null);
+
+  // A navigation close can supersede a swipe even when the drawer is already closed.
+  const setMobileSidebarOpen = useCallback((next: SetStateAction<boolean>) => {
+    swipeRef.current = null;
+    setOpen(next);
+  }, []);
 
   // The Android app sends its back gesture here. Close the top layer first (an open window the app
   // tracks in history, a Settings overlay, a dialog, a menu, a panel); in a chat go back to the

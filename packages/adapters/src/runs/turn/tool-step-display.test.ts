@@ -59,10 +59,10 @@ describe("toolStepDisplay", () => {
     ).toEqual({ title: "Checking the server", detail: "uptime" });
   });
 
-  it("describes other tools in full, and adds nothing to a bare tool name", () => {
-    const query = "why does a tunnel service stop after the machine restarts ".repeat(2).trim();
-    expect(toolStepDisplay(event("web_search", { query }), noTool, [])).toEqual({
-      title: `Searching the web: ${query}`,
+  it("describes other tools, and adds nothing to a bare tool name", () => {
+    // Search terms stay out of the timeline.
+    expect(toolStepDisplay(event("web_search", { query: "tunnel" }), noTool, [])).toEqual({
+      title: "Searching the web",
     });
     expect(toolStepDisplay(event("destination_write", {}), noTool, [])).toEqual({});
   });

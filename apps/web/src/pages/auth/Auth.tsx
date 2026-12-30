@@ -22,7 +22,7 @@ import { SocialSignInButtons } from "../../components/account/SocialSignInButton
 import { QuakeText } from "../../components/brand/QuakeText";
 import { startPixelFx } from "../../components/fx/pixel-fx";
 import { WindowChrome } from "../../components/WindowChrome";
-import { cancelAddingAccount } from "../../lib/auth/account-switching";
+import { cancelAddingAccount, finishAddingAccount } from "../../lib/auth/account-switching";
 import { authClient } from "../../lib/auth/auth";
 import type { AuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
@@ -379,7 +379,7 @@ export function AuthPage({
         return;
       }
       await persistRememberedLogin(trimmedEmail, password);
-      enterApp();
+      enterApp(result.data.user.id);
     } catch {
       if (setupAccountCreated) {
         clearSetupToken();
@@ -411,7 +411,7 @@ export function AuthPage({
         return;
       }
       await persistRememberedLogin(trimmedEmail);
-      enterApp();
+      enterApp(result.data.user.id);
     } catch {
       setError(t`Could not reach the server`);
     } finally {
@@ -419,7 +419,7 @@ export function AuthPage({
     }
   }
 
-  function enterApp() {
+  function enterApp(userId?: string) {
     clearSpaceSelection();
     // Another account signed in: the one left keeps no drafts here, as switching does.
     if (addingAccount) clearComposerDrafts();
@@ -427,6 +427,7 @@ export function AuthPage({
     // first beats it, so the guards bounce through sign-in and the shell.
     entering.current = true;
     setPending(true);
+    if (userId) finishAddingAccount(userId);
   }
 
   async function signInAsDemo(account: { email: string; password: string }) {
@@ -469,7 +470,13 @@ export function AuthPage({
           }),
         ["/app", "/onboarding", "/integrations/setup", "/sign-in", ...(next ? [next] : [])],
       );
-      if (result.error) setError(authErrorText(result.error, t`Could not continue`));
+      if (result.error?.status === 429) {
+        setError(t`Too many sign-in attempts. Wait a moment before trying again.`);
+      } else if (result.error?.code === "account_not_linked" && useCode) {
+        setError(
+          t`This sign-in method isn’t linked. Continue with email and leave the password blank to get a code.`,
+        );
+      } else if (result.error) setError(authErrorText(result.error, t`Could not continue`));
     } catch {
       setError(t`Could not continue`);
     }
@@ -641,7 +648,7 @@ export function AuthPage({
             <SocialSignInButtons
               providers={providers}
               disabled={pending}
-              onPress={(providerId) => void signInWithProvider(providerId)}
+              onPress={signInWithProvider}
             />
           ) : null}
           {error && !reset?.passwordAuth ? (
@@ -657,7 +664,7 @@ export function AuthPage({
               <SocialSignInButtons
                 providers={providers}
                 disabled={pending || passkey.pending}
-                onPress={(providerId) => void signInWithProvider(providerId)}
+                onPress={signInWithProvider}
                 onEmail={() => {
                   setError(null);
                   navigate(`${chooserPath}/email${nextQuery}`, { state: { authChooser: true } });

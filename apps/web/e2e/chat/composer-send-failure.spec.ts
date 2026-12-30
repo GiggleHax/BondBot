@@ -119,8 +119,8 @@ test("a send waiting on the server stays out of the box after returning to the t
   await openComposer(page, "pending-return");
   await createNamedBot(page, "Other thread");
   const sidebar = page.locator("aside").first();
-  await sidebar.getByRole("button", { name: /^Chief/ }).click();
-  const composer = page.getByRole("combobox", { name: "Message Chief", exact: true });
+  await sidebar.getByRole("button", { name: /^BondBot/ }).click();
+  const composer = page.getByRole("combobox", { name: "Message BondBot", exact: true });
   let releaseSend = () => {};
   const released = new Promise<void>((resolve) => {
     releaseSend = resolve;
@@ -135,7 +135,7 @@ test("a send waiting on the server stays out of the box after returning to the t
   await request;
   await expect(composer).toHaveValue("");
   await sidebar.getByRole("button", { name: /^Other thread/ }).click();
-  await sidebar.getByRole("button", { name: /^Chief/ }).click();
+  await sidebar.getByRole("button", { name: /^BondBot/ }).click();
   const waiting = page.getByTestId("pending-outbox-item");
   await expect(waiting).toContainText("pending accepted message");
   await expect(composer).toHaveValue("");

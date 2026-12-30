@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -56,7 +57,7 @@ function kindLabel(kind: FleetInboxItem["kind"]): string {
   return "Approval";
 }
 
-export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetSheetProps) {
+export function MobileFleetSheet({ initialTab = "inbox" }: MobileFleetSheetProps) {
   const tokens = useMobileTokens();
   const router = useRouter();
   const [tab, setTab] = useState<FleetTab>(initialTab);
@@ -73,6 +74,10 @@ export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetS
   const [sendingBulk, setSendingBulk] = useState(false);
   const [bulkStatus, setBulkStatus] = useState<string | null>(null);
   const [switchingVpnBots, setSwitchingVpnBots] = useState<Set<string>>(() => new Set());
+  const [vpnPicker, setVpnPicker] = useState<{
+    bot: FleetBotSummary;
+    botVpn: BotVpnStatus | undefined;
+  } | null>(null);
 
   const loadAll = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -293,27 +298,13 @@ export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetS
   }
 
   function promptVpnPicker(bot: FleetBotSummary, botVpn: BotVpnStatus | undefined) {
-    const profiles = (vpn?.profiles ?? []).filter((p) => p.up);
-    const buttons: Array<{ text: string; style?: "cancel" | "destructive"; onPress?: () => void }> =
-      profiles.slice(0, 6).map((profile) => ({
-        text: `${profile.countryCode || "VPN"}: ${profile.name}${
-          botVpn?.vpnProfile === profile.id ? " (Current)" : ""
-        }`,
-        onPress: () => void applyBotVpn(bot.botId, profile.id, botVpn?.vpnLocked ?? false),
-      }));
-    if (!botVpn?.vpnLocked) {
-      buttons.push({
-        text: botVpn?.vpnProfile ? "Direct (No VPN)" : "Direct (Current)",
-        onPress: () => void applyBotVpn(bot.botId, null, false),
-      });
-    }
-    buttons.push({ text: "Cancel", style: "cancel" });
-    Alert.alert(`VPN for ${bot.name}`, "Choose a tunnel profile for this bot's computer.", buttons);
+    hapticSelection();
+    setVpnPicker({ bot, botVpn });
   }
 
   function openBotChat(botId: string) {
-    onClose?.();
-    router.push({ pathname: "/thread", params: { botId } });
+    // Replace removes the fleet sheet from history in one transition instead of racing back + push.
+    router.replace({ pathname: "/thread", params: { botId } });
   }
 
   return (
@@ -731,6 +722,125 @@ export function MobileFleetSheet({ initialTab = "inbox", onClose }: MobileFleetS
           </View>
         )}
       </ScrollView>
+
+      <Modal
+        visible={vpnPicker !== null}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setVpnPicker(null)}
+      >
+        <View style={[styles.pickerBackdrop, { backgroundColor: tokens.overlay }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Cancel"
+            style={styles.pickerDismissLayer}
+            onPress={() => setVpnPicker(null)}
+          />
+          {vpnPicker ? (
+            <View
+              accessibilityViewIsModal
+              style={[
+                styles.pickerSheet,
+                { backgroundColor: tokens.card, borderColor: tokens.border },
+              ]}
+            >
+              <Text style={[styles.pickerTitle, { color: tokens.foreground }]}>
+                {`VPN for ${vpnPicker.bot.name}`}
+              </Text>
+              <Text style={[styles.pickerSubtitle, { color: tokens.mutedForeground }]}>
+                Choose a tunnel profile for this bot's computer.
+              </Text>
+              <ScrollView style={styles.pickerList} contentContainerStyle={styles.pickerOptions}>
+                {(vpn?.profiles ?? [])
+                  .filter((p) => p.up)
+                  .map((profile) => {
+                    const current = vpnPicker.botVpn?.vpnProfile === profile.id;
+                    return (
+                      <Pressable
+                        key={profile.id}
+                        accessibilityRole="button"
+                        onPress={() => {
+                          const target = vpnPicker;
+                          setVpnPicker(null);
+                          void applyBotVpn(
+                            target.bot.botId,
+                            profile.id,
+                            target.botVpn?.vpnLocked ?? false,
+                          );
+                        }}
+                        style={({ pressed }) => [
+                          styles.pickerOption,
+                          {
+                            backgroundColor: pressed ? tokens.accent : tokens.muted,
+                            borderColor: current ? tokens.primary : tokens.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.pickerOptionText,
+                            { color: current ? tokens.primary : tokens.foreground },
+                          ]}
+                        >
+                          {`${profile.countryCode || "VPN"}: ${profile.name}${current ? " (Current)" : ""}`}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                {!vpnPicker.botVpn?.vpnLocked ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      const target = vpnPicker;
+                      setVpnPicker(null);
+                      void applyBotVpn(target.bot.botId, null, false);
+                    }}
+                    style={({ pressed }) => [
+                      styles.pickerOption,
+                      {
+                        backgroundColor: pressed ? tokens.accent : tokens.muted,
+                        borderColor: !vpnPicker.botVpn?.vpnProfile ? tokens.primary : tokens.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.pickerOptionText,
+                        {
+                          color: !vpnPicker.botVpn?.vpnProfile ? tokens.primary : tokens.foreground,
+                        },
+                      ]}
+                    >
+                      {vpnPicker.botVpn?.vpnProfile ? "Direct (No VPN)" : "Direct (Current)"}
+                    </Text>
+                  </Pressable>
+                ) : (vpn?.profiles ?? []).every((p) => !p.up) ? (
+                  <Text style={[styles.mutedText, { color: tokens.mutedForeground }]}>
+                    No active VPN tunnels available.
+                  </Text>
+                ) : null}
+              </ScrollView>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Cancel"
+                onPress={() => setVpnPicker(null)}
+                style={({ pressed }) => [
+                  styles.pickerCancel,
+                  {
+                    backgroundColor: pressed ? tokens.accent : tokens.background,
+                    borderColor: tokens.border,
+                  },
+                ]}
+              >
+                <Text style={[styles.pickerCancelText, { color: tokens.mutedForeground }]}>
+                  Cancel
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -821,4 +931,43 @@ const styles = StyleSheet.create({
   },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   statusDot: { width: 9, height: 9, borderRadius: 999 },
+  pickerBackdrop: {
+    flex: 1,
+    justifyContent: "flex-end",
+    padding: 16,
+  },
+  pickerDismissLayer: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  pickerSheet: {
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 16,
+    gap: 10,
+    maxHeight: "75%",
+  },
+  pickerTitle: { fontSize: 16, fontWeight: "700" },
+  pickerSubtitle: { fontSize: 13, lineHeight: 18 },
+  pickerList: { flexGrow: 0 },
+  pickerOptions: { gap: 8, paddingVertical: 4 },
+  pickerOption: {
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  pickerOptionText: { fontSize: 14, fontWeight: "600" },
+  pickerCancel: {
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingVertical: 12,
+    alignItems: "center",
+    marginTop: 2,
+  },
+  pickerCancelText: { fontSize: 14, fontWeight: "600" },
 });

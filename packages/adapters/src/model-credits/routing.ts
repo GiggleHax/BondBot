@@ -181,7 +181,8 @@ export async function approvedModelCreditCatalogEntry(
       Boolean(settings.images),
       settings.maxTokens,
       settings.contextWindow,
-      secret.apiProtocol,
+      settings.apiProtocol,
+      secret.listedModels?.[modelId]?.thinkingLevels,
     );
     return {
       ...base,
@@ -231,7 +232,8 @@ export async function approvedModelCreditMaterial(
     ...(secret.kind === "openai_compatible"
       ? {
           baseUrl: secret.baseUrl,
-          apiProtocol: secret.apiProtocol,
+          apiProtocol: settings.apiProtocol,
+          thinkingLevels: secret.listedModels?.[modelId]?.thinkingLevels,
           headers: secret.headers,
         }
       : {
@@ -261,6 +263,10 @@ export async function approvedModelCreditSeesImages(
   modelId: string,
   reads?: CatalogReads,
 ): Promise<boolean> {
-  const material = await approvedModelCreditMaterial(prisma, secrets, provider, modelId, reads);
-  return Boolean(material) && modelAcceptsImageInput(provider, modelId, material?.acceptsImages);
+  if (!modelCreditOfferings()) return false;
+  const offering = approvedModelCreditOffering(provider, modelId);
+  if (!offering) return false;
+  const { connection, secret } = await loadCreditConnection(prisma, secrets, offering, reads);
+  const settings = connectionModelSettings(secret, provider, modelId, connection);
+  return modelAcceptsImageInput(provider, modelId, settings.images);
 }

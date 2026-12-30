@@ -1,4 +1,11 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
+import {
+  cancelThreadRuns,
+  STOPPED_BY_MESSAGE_NOTE,
+  stoppedRoutineNote,
+  stopSpaceRuns,
+  stopThreadRuns,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import type { ThreadEvents } from "@rakazo/db";
@@ -13,13 +20,6 @@ import {
 } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { threadSnapshot } from "./thread-snapshot.js";
-import {
-  cancelThreadRuns,
-  STOPPED_BY_MESSAGE_NOTE,
-  stoppedRoutineNote,
-  stopSpaceRuns,
-  stopThreadRuns,
-} from "./thread-stop.js";
 import { resolveThreadTarget } from "./thread-target.js";
 
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
@@ -53,20 +53,18 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
           botId: bot.id,
           threadId: target.threadId,
         };
-        const task = await prisma.task.create({
-          data: { ...scope, prompt: "Inspect sample files", status: "running" },
-        });
+
         const running = await prisma.run.create({
           data: {
             ...scope,
-            taskId: task.id,
+            prompt: "Inspect sample files",
             status: "running",
             trigger: "bot_message",
             createdAt: new Date(Date.now() - 1000),
           },
         });
         const queued = await prisma.run.create({
-          data: { ...scope, taskId: task.id, status: "queued", trigger: "user" },
+          data: { ...scope, prompt: "Inspect sample files", status: "queued", trigger: "user" },
         });
         await prisma.$transaction((tx) =>
           appendEventInTransaction(tx, {
@@ -118,7 +116,7 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
         const peerRun = await prisma.run.create({
           data: {
             ...scope,
-            taskId: task.id,
+            prompt: "Inspect sample files",
             threadId: groupTarget.threadId,
             status: "running",
             trigger: "bot_message",
@@ -139,7 +137,7 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
         await prisma.run.update({ where: { id: running.id }, data: { status: "completed" } });
         // Background work must not override queued conversational work.
         await prisma.run.create({
-          data: { ...scope, taskId: task.id, status: "running", trigger: "tickets" },
+          data: { ...scope, prompt: "Inspect sample files", status: "running", trigger: "tickets" },
         });
         await assertRosterStatus("queued");
         await prisma.run.update({ where: { id: running.id }, data: { status: "running" } });
@@ -207,11 +205,14 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
           extra: { status?: string; trigger?: string; sourceMessageId?: string } = {},
         ) => {
           const scope = { spaceId: actor.spaceId, userId: actor.userId, botId, threadId };
-          const task = await prisma.task.create({
-            data: { ...scope, prompt: "Sample work", status: "running" },
-          });
           return prisma.run.create({
-            data: { ...scope, taskId: task.id, status: "running", trigger: "user", ...extra },
+            data: {
+              ...scope,
+              prompt: "Sample work",
+              status: "running",
+              trigger: "user",
+              ...extra,
+            },
           });
         };
         const runs = [
@@ -279,13 +280,11 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
             crons: [],
           },
         });
-        const task = await prisma.task.create({
-          data: { ...scope, prompt: "Sweep the sample inbox", status: "running" },
-        });
+
         const run = await prisma.run.create({
           data: {
             ...scope,
-            taskId: task.id,
+            prompt: "Sweep the sample inbox",
             status: "running",
             trigger: "routine",
             routineId: routine.id,
@@ -311,21 +310,21 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
           data: [
             {
               ...scope,
-              taskId: task.id,
+              prompt: "Sweep the sample inbox",
               status: "queued",
               trigger: "routine",
               routineId: routine.id,
             },
             {
               ...scope,
-              taskId: task.id,
+              prompt: "Sweep the sample inbox",
               status: "queued",
               trigger: "routine",
               routineId: other.id,
             },
             {
               ...scope,
-              taskId: task.id,
+              prompt: "Sweep the sample inbox",
               status: "queued",
               trigger: "routine",
               routineId: sameName.id,
@@ -362,12 +361,12 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
           data: [
             {
               ...scope,
-              taskId: task.id,
+              prompt: "Sweep the sample inbox",
               status: "running",
               trigger: "routine",
               routineId: other.id,
             },
-            { ...scope, taskId: task.id, status: "queued", trigger: "user" },
+            { ...scope, prompt: "Sweep the sample inbox", status: "queued", trigger: "user" },
           ],
         });
         await prisma.$transaction(cancelThreadRuns(actor, target, { botId: bot.id }));

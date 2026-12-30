@@ -2,19 +2,37 @@ import { t } from "@lingui/core/macro";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import {
   combineTranscript,
+  ENDPOINT_SILENCE_MS,
   isAbortError,
   normalizedTranscript,
-  recognitionLocaleTag,
-  speechLocaleTag,
   VOICE_RESPONSE_TIMEOUT_MS,
 } from "@rakazo/core";
-import { getActiveUiLocale } from "../locale/i18n.js";
 import { desktopBridge } from "../platform/desktop.js";
 import { selectedSpaceId } from "../query/rpc.js";
 import { errorText } from "../query/user-error.js";
 import { DesktopSpeechRecognition } from "./desktop-speech.js";
+import { registerDictationActivity } from "./dictation-activity.js";
 import { claimVoiceMicrophone } from "./meeting-microphone.js";
+import {
+  audioContextCtor,
+  callInputAvailable,
+  electronSpeechHost,
+  prefersServerDictation,
+  recognitionLanguage,
+  transcriptionLanguage,
+  usesServerDictation,
+  webSpeechAvailable,
+} from "./speech-availability.js";
 import { ensureVoiceConsent } from "./voice-consent.js";
+
+export {
+  callInputAvailable,
+  prefersServerDictation,
+  recognitionLanguage,
+  transcriptionLanguage,
+  usesServerDictation,
+  webSpeechAvailable,
+};
 
 export type DictationMode = "hold" | "endpoint";
 
@@ -40,12 +58,6 @@ interface SpeechRecognitionLike {
 }
 
 const IDLE: DictationSnapshot = { status: "idle", transcript: "" };
-/**
- * Quiet gap that ends an utterance, measured on the page. Chrome's own end-of-speech
- * fires on any pause, which cuts a caller off mid-sentence; a natural breath is well
- * under this, a finished turn is well over it.
- */
-const ENDPOINT_SILENCE_MS = 1200;
 const ENDPOINT_TICK_MS = 80;
 const SILENCE_RMS = 0.035;
 export const MAX_ENDPOINT_RECORDING_MS = 30_000;
@@ -55,58 +67,6 @@ const WEB_SPEECH_SERVICE_ERRORS = new Set([
   "service-not-allowed",
   "language-not-supported",
 ]);
-
-export function webSpeechAvailable(): boolean {
-  return Boolean(speechRecognitionCtor());
-}
-
-/**
- * Electron exposes webkitSpeechRecognition without a speech-service key, so
- * recognition fails with `network`. Don't treat that API as available there.
- */
-function electronSpeechHost(): boolean {
-  if (typeof window !== "undefined") {
-    const host = window as Window & { rakazoDesktop?: unknown };
-    if (host.rakazoDesktop) return true;
-  }
-  if (typeof navigator === "undefined") return false;
-  const agent = navigator.userAgent;
-  return typeof agent === "string" && agent.includes("Electron");
-}
-
-/**
- * Phones cannot hold a speech session open: `start()` replays the system tone on every
- * restart and the session ends at each pause, so Web Speech there means one beep per
- * phrase and a transcript that keeps getting cut. Server transcription records silently,
- * so prefer it on mobile browsers wherever a provider can transcribe.
- */
-export function prefersServerDictation(): boolean {
-  if (typeof navigator === "undefined") return false;
-  const agent = typeof navigator.userAgent === "string" ? navigator.userAgent : "";
-  if (/android|iphone|ipod|ipad|mobile/i.test(agent)) return true;
-  // iPadOS 13+ reports a desktop Safari user agent, so fall back to touch support.
-  const touchPoints = typeof navigator.maxTouchPoints === "number" ? navigator.maxTouchPoints : 0;
-  return touchPoints > 1 && /macintosh/i.test(agent);
-}
-
-export function usesServerDictation(transcribe: boolean | undefined): boolean {
-  return (
-    (prefersServerDictation() && transcribe !== false) ||
-    Boolean(desktopBridge()?.speech && transcribe) ||
-    (!webSpeechAvailable() && Boolean(transcribe))
-  );
-}
-
-export function callInputAvailable(transcribe: boolean, automatic: boolean): boolean {
-  if (!automatic && !usesServerDictation(transcribe)) return webSpeechAvailable();
-  return (
-    transcribe &&
-    typeof navigator !== "undefined" &&
-    typeof navigator.mediaDevices?.getUserMedia === "function" &&
-    typeof MediaRecorder === "function" &&
-    Boolean(audioContextCtor())
-  );
-}
 
 /** Connected server transcription should take over after Web Speech cannot run. */
 export function webSpeechNeedsServerFallback(
@@ -127,20 +87,6 @@ const RESTART_BACKOFF_AFTER = 2;
 const RESTART_BACKOFF_MS = 900;
 const RESTART_GIVE_UP_AFTER = 4;
 
-/** English UI follows the browser; other UI languages keep matching regional variants. */
-export function recognitionLanguage(): string {
-  return recognitionLocaleTag(getActiveUiLocale(), navigator.language);
-}
-
-/**
- * Language hint for server transcription: the primary subtag of the app's own locale
- * (`es`, `pt`, `zh`). Undefined leaves detection to the provider.
- */
-export function transcriptionLanguage(): string | undefined {
-  const tag = speechLocaleTag(getActiveUiLocale());
-  return tag ? tag.split("-")[0]?.toLowerCase() : undefined;
-}
-
 function speechRecognitionCtor(): SpeechRecognitionCtor | undefined {
   if (typeof window === "undefined") return undefined;
   // The desktop app listens through the operating system's recognizer instead.
@@ -152,13 +98,6 @@ function speechRecognitionCtor(): SpeechRecognitionCtor | undefined {
     webkitSpeechRecognition?: SpeechRecognitionCtor;
   };
   return host.SpeechRecognition ?? host.webkitSpeechRecognition;
-}
-
-function audioContextCtor(): (new () => AudioContext) | undefined {
-  if (typeof AudioContext === "function") return AudioContext;
-  if (typeof window === "undefined") return undefined;
-  const host = window as Window & { webkitAudioContext?: typeof AudioContext };
-  return host.webkitAudioContext;
 }
 
 export class Dictation {
@@ -263,6 +202,8 @@ export class Dictation {
   async listen(opts: {
     mode: DictationMode;
     callId?: string;
+    /** The Space whose voice provider transcribes; unset takes the one selected now. */
+    spaceId?: string | null;
     deviceLanguage?: string;
     transcribe?: boolean;
     autoLanguage?: boolean;
@@ -273,7 +214,7 @@ export class Dictation {
     this.requestCallId = opts.callId;
     this.deviceLanguage = opts.deviceLanguage;
     const mine = this.token;
-    const spaceId = selectedSpaceId();
+    const spaceId = opts.spaceId === undefined ? selectedSpaceId() : opts.spaceId;
     if (opts.autoLanguage && opts.transcribe === false) {
       this.set({
         ...IDLE,
@@ -385,7 +326,10 @@ export class Dictation {
         this.permissionDenied();
         return;
       }
-      this.set({ ...IDLE, error: code ? t`Dictation failed: ${code}` : t`Dictation failed.` });
+      this.endSession("cancel", {
+        ...IDLE,
+        error: code ? t`Dictation failed: ${code}` : t`Dictation failed.`,
+      });
     };
     rec.onend = () => {
       if (!live || this.token !== mine) return;
@@ -750,5 +694,6 @@ export class Dictation {
 }
 
 export const dictation = new Dictation();
+registerDictationActivity(dictation);
 // Starting or ending a call must not abort a submitted recording from another chat.
 export const callDictation = new Dictation();

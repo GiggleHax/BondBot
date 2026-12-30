@@ -32,8 +32,8 @@ export type FleetOverview = {
   updatedAt: string;
 };
 
-export type FleetInboxKind = "approval" | "tool_question" | "captcha_takeover" | "vpn_switch";
-export type FleetInboxRisk = "low" | "medium" | "high";
+type FleetInboxKind = "approval" | "tool_question" | "captcha_takeover" | "vpn_switch";
+type FleetInboxRisk = "low" | "medium" | "high";
 
 export type FleetInboxItem = {
   id: string;
@@ -51,7 +51,7 @@ export type FleetInboxItem = {
   actionHint?: string;
 };
 
-export type FleetResolveRequestItem = {
+type FleetResolveRequestItem = {
   id: string;
   botId: string;
   kind: FleetInboxKind;

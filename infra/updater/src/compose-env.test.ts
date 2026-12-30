@@ -71,7 +71,7 @@ const NOT_PASSED: Record<string, string> = {
   RAKAZO_COMPOSE_PROJECT_NAME: "read by the updater sidecar, which has its own environment",
   RAKAZO_COMPUTER_PROXY_CONFIG: "built by the API and passed only to the computer prepare command",
   RAKAZO_IMAGE_TAG: "read by deployment tooling and the updater sidecar, not app processes",
-  RAKAZO_DEPLOYED_MIGRATIONS: "passed only to the migration CLI by the production deploy script",
+  RAKAZO_DEPLOYED_MIGRATIONS: "passed only to the migration CLI by the deploy script and updater",
   RAKAZO_IMAGE_TAG_PREVIOUS: "read by the updater sidecar, which has its own environment",
   RAKAZO_DB_PACKAGE_DIR: "passed only to the migration CLI by the desktop app's native stack",
   RAKAZO_ENV_FILE: "set by the desktop app's native stack so no stray .env is read",
@@ -82,12 +82,14 @@ const NOT_PASSED: Record<string, string> = {
   LOCAL_VM_CPUS: LOCAL_VM,
   LOCAL_VM_MEMORY: LOCAL_VM,
   KUBERNETES_SANDBOX_COMPUTER_IMAGE: KUBERNETES_SANDBOX,
+  KUBERNETES_SANDBOX_EPHEMERAL_STORAGE_LIMIT: KUBERNETES_SANDBOX,
   KUBERNETES_SANDBOX_HOME_CLAIM: KUBERNETES_SANDBOX,
   KUBERNETES_SANDBOX_HOME_COLOCATE_LABELS: KUBERNETES_SANDBOX,
   KUBERNETES_SANDBOX_HOME_COLOCATE_NAMESPACE: KUBERNETES_SANDBOX,
   KUBERNETES_SANDBOX_CPU_LIMIT: KUBERNETES_SANDBOX,
   KUBERNETES_SANDBOX_MEMORY_LIMIT: KUBERNETES_SANDBOX,
   KUBERNETES_SANDBOX_NAMESPACE: KUBERNETES_SANDBOX,
+  KUBERNETES_SANDBOX_NETWORK_CHECK: KUBERNETES_SANDBOX,
   KUBERNETES_SANDBOX_POD_ANNOTATIONS: KUBERNETES_SANDBOX,
   KUBERNETES_SANDBOX_POD_LABELS: KUBERNETES_SANDBOX,
   KUBERNETES_SANDBOX_READY_TIMEOUT_MS: KUBERNETES_SANDBOX,
@@ -310,6 +312,7 @@ describe("api and worker environment allowlists", () => {
       expect(Object.keys(stackEnvironment(files, "migrate")).sort()).toEqual([
         "DATABASE_MIGRATION_URL",
         "DATABASE_URL",
+        "RAKAZO_DEPLOYED_MIGRATIONS",
       ]);
     },
   );

@@ -1,8 +1,12 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { modelImageLimitError } from "@rakazo/core";
-import { isVerbatimMcpResult, toolCallIdentity } from "../../mcp/verbatim-mcp-result.js";
 import type { ContextSelectionOptions } from "./context-selection.js";
 import { shortenToolResultText } from "./context-selection.js";
+import {
+  UNSHORTENED_TOOL_RESULTS,
+  VERBATIM_TOOL_RESULTS,
+  verbatimToolResults,
+} from "./replayed-tool-results.js";
 import {
   SCREENSHOT_REMOVED_NOTE,
   STALE_PAGE_STATE_NOTE,
@@ -13,21 +17,10 @@ type ToolResultMessage = Extract<Message, { role: "toolResult" }>;
 
 /** Minimum whole-result window, unless the full model budget requires clipping. */
 export const RECENT_TOOL_RESULTS_TO_KEEP = 3;
-/** Keep editable source and fleet instruction versions intact. These tools bound their own output. */
-export const VERBATIM_TOOL_RESULTS: ReadonlySet<string> = new Set(["skill_read", "list_fleet"]);
-// History reads are exact evidence and keep their own offset-aware shortening elsewhere.
-export const UNSHORTENED_TOOL_RESULTS = new Set([
-  "read_history",
-  "search_history",
-  ...VERBATIM_TOOL_RESULTS,
-]);
+export { UNSHORTENED_TOOL_RESULTS, VERBATIM_TOOL_RESULTS };
 
 export function contextMessageText(message: Message): string {
-  if (typeof message.content === "string") return message.content;
-  return message.content
-    .filter((block) => block.type === "text")
-    .map((block) => block.text)
-    .join("\n");
+  return messageText(message);
 }
 
 /** Prepare both a whole-result window and a smaller fallback for context selection. */
@@ -56,16 +49,7 @@ export function prepareToolResultPruning(
     recentToolResults.add(index);
     wholeResultTokens += tokens;
   }
-  // Forward pass so a reused tool-call id resolves to the call just before its result.
-  const latestCalls = new Map<string, unknown>();
-  const keptWhole = messages.map((message) => {
-    if (message.role === "assistant")
-      for (const part of message.content)
-        if (part.type === "toolCall") latestCalls.set(part.id, part);
-    if (message.role !== "toolResult") return false;
-    const call = toolCallIdentity(latestCalls.get(message.toolCallId), message.toolName);
-    return isVerbatimMcpResult(call.name, call.arguments, options.verbatimMcpServers);
-  });
+  const keptWhole = verbatimToolResults(messages, options.verbatimMcpServers);
   return (keepRecent: boolean) =>
     messages.map((message, index) => {
       if (
@@ -76,26 +60,7 @@ export function prepareToolResultPruning(
         keptWhole[index]
       )
         return message;
-      const source = contextMessageText(message);
-      if (source.length <= 1024) return message;
-      // The model read this result on an earlier step, so mark it as shortened after use.
-      const shortened = shortenToolResultText(
-        source,
-        1024,
-        { name: message.toolName },
-        {
-          afterUse: true,
-          recoveryNotice: options.toolResultRecoveryNotice?.(message.toolCallId, source),
-        },
-      );
-      if (shortened.length >= source.length) return message;
-      return {
-        ...message,
-        content: [
-          { type: "text" as const, text: shortened },
-          ...message.content.filter((part) => part.type === "image"),
-        ],
-      };
+      return shortenResult(message, options.toolResultRecoveryNotice);
     });
 }
 
@@ -266,4 +231,40 @@ function isComputerScreenshot(message: ToolResultMessage): boolean {
       "frameId" in details &&
       typeof (details as { frameId?: unknown }).frameId === "string",
   );
+}
+
+export function messageText(message: Message): string {
+  if (typeof message.content === "string") return message.content;
+  return message.content
+    .filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join("\n");
+}
+
+export function shortenResult(
+  message: ToolResultMessage,
+  recoveryNotice: ContextSelectionOptions["toolResultRecoveryNotice"],
+): Message {
+  const source = messageText(message);
+  if (source.length <= 1024) return message;
+  // The model read this result on an earlier step, so mark it as shortened after use.
+  const shortened = shortenToolResultText(
+    source,
+    1024,
+    { name: message.toolName },
+    {
+      afterUse: true,
+      recoveryNotice: recoveryNotice?.(message.toolCallId, source),
+    },
+  );
+  if (shortened.length >= source.length) return message;
+  const result = {
+    ...message,
+    rakazoShortened: true,
+    content: [
+      { type: "text" as const, text: shortened },
+      ...message.content.filter((part) => part.type === "image"),
+    ],
+  };
+  return result;
 }

@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 import type { BondbotUpdateAvailability, BondbotUpdateJob } from "@rakazo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConnectionMonitor, connectionMonitor } from "../../lib/connection-status";
 import type { BondbotUpdateContextValue } from "./BondbotUpdateProvider";
-import { BondbotUpdateProvider, useBondbotUpdate } from "./BondbotUpdateProvider";
+import {
+  BondbotUpdateProvider,
+  BondbotUpdateRuntimeBridge,
+  useBondbotUpdate,
+} from "./BondbotUpdateProvider";
+import { UpdateProgress } from "./UpdateProgress";
 
 const { apply, progress, resetApply, status } = vi.hoisted(() => ({
   apply: vi.fn(),
@@ -409,4 +414,118 @@ it("does not loop polling when updater retains a previous succeeded job and stil
     await act(async () => root.unmount());
     client.clear();
   }
+});
+
+it("marks the job failed and stops updating when progress polling hits an auth error", async () => {
+  progress
+    .mockResolvedValueOnce(job({ running: true, phase: "restarting", progress: 94 }))
+    .mockRejectedValueOnce(Object.assign(new Error("Unauthorized"), { code: "UNAUTHORIZED" }));
+  const view: { current: BondbotUpdateContextValue | null } = { current: null };
+  function Probe() {
+    view.current = useBondbotUpdate();
+    return null;
+  }
+  const client = new QueryClient();
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <BondbotUpdateProvider>
+            <Probe />
+          </BondbotUpdateProvider>
+        </QueryClientProvider>,
+      ),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(10));
+    expect(view.current?.isUpdating).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(view.current?.isUpdating).toBe(false);
+    expect(view.current?.job?.running).toBe(false);
+    expect(view.current?.job?.phase).toBe("failed");
+    expect(view.current?.job?.error).toBeTruthy();
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+  }
+});
+
+it("omits Reloading text in UpdateProgress when restartRequired is true", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <UpdateProgress
+          job={job({
+            running: false,
+            phase: "succeeded",
+            progress: 100,
+            message: "Update installed.",
+            restartRequired: true,
+          })}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain("Update installed.");
+    expect(container.textContent).not.toContain("Reloading.");
+
+    await act(async () =>
+      root.render(
+        <UpdateProgress
+          job={job({
+            running: false,
+            phase: "succeeded",
+            progress: 100,
+            message: "Update installed.",
+            restartRequired: false,
+          })}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain("Update installed. Reloading.");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("settles once the server reports its version, instead of re-rendering the shell forever", async () => {
+  status.mockResolvedValue({
+    canManage: true,
+    canApply: true,
+    updateAvailable: false,
+    currentUiVersion: "0.28.2",
+    currentApiVersion: "1.30.2",
+    latestUiVersion: "0.28.2",
+    latestApiVersion: "1.30.2",
+    serverUiVersion: "0.28.2",
+  });
+  progress.mockResolvedValue(job({ running: false, phase: "idle", progress: 0 }));
+  let renders = 0;
+  // The shell keeps the bridge's value in state, so a new value on every render loops.
+  function Shell() {
+    const [value, setValue] = useState<BondbotUpdateContextValue | null>(null);
+    renders += 1;
+    if (renders > 200) throw new Error("the update value never settles");
+    return (
+      <>
+        <BondbotUpdateRuntimeBridge onChange={setValue} />
+        {value?.availability?.serverUiVersion}
+      </>
+    );
+  }
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Shell />
+      </QueryClientProvider>,
+    ),
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  expect(container.textContent).toBe("0.28.2");
+  expect(renders).toBeLessThan(10);
+  expect(progress.mock.calls.length).toBeLessThan(5);
+  await act(async () => root.unmount());
 });

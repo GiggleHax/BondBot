@@ -30,6 +30,8 @@ export function stoppedComputer(options: {
     state: "stopped" satisfies ComputerState,
     runningSince: null,
     providerStartedAt: null,
+    awakeUntil: null,
+    lastForegroundAt: null,
     ...(options.machine === "gone" ? { providerRef: null } : {}),
     ...(options.control === "release" ? RELEASED_CONTROL : {}),
   };

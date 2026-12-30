@@ -7,18 +7,12 @@ interface ComputerRestartEventDetail {
 
 export async function announceComputerStatus(
   deps: { prisma: PrismaClient; events: ThreadEvents },
-  computer: {
-    id: string;
-    spaceId: string;
-    scope?: string;
-    userId?: string;
-    memberBotId?: string | null;
-  },
-  status: "running" | "suspended" | "stopped",
+  computer: { id: string; spaceId: string; memberBotId?: string | null; userId?: string },
+  status: "running" | "suspended" | "stopped" | "error",
   restart?: ComputerRestartEventDetail,
 ): Promise<void> {
   const payload = restart ? { status, ...restart } : { status };
-  if (computer.scope === "member" && computer.memberBotId && computer.userId) {
+  if (computer.memberBotId && computer.userId) {
     const thread = await deps.prisma.thread.findUnique({
       where: {
         memberBotId_memberUserId: {
@@ -28,14 +22,15 @@ export async function announceComputerStatus(
       },
       select: { id: true },
     });
-    if (!thread) return;
-    await deps.events.append({
-      spaceId: computer.spaceId,
-      threadId: thread.id,
-      botId: computer.memberBotId,
-      type: "computer.status",
-      payload,
-    });
+    if (thread) {
+      await deps.events.append({
+        spaceId: computer.spaceId,
+        threadId: thread.id,
+        botId: computer.memberBotId,
+        type: "computer.status",
+        payload,
+      });
+    }
     return;
   }
   const bots = await deps.prisma.bot.findMany({

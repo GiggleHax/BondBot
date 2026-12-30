@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import * as Plot from "@observablehq/plot";
 import { MAX_CHART_DATA_ROWS } from "@rakazo/contracts/chart-limits";
+import { chartStyle } from "@rakazo/ui-tokens";
 import { autoType, csvParseRows, tsvParseRows } from "d3-dsv";
 
 /**
@@ -223,7 +224,7 @@ function boundPlotOption(
   if (number !== undefined && SIZE_OPTIONS.has(key) && !(Math.abs(number) <= MAX_PLOT_SIZE)) {
     throw new Error(`Plot ${key} must be within ±${MAX_PLOT_SIZE.toLocaleString("en-US")} pixels.`);
   }
-  const minimum = MINIMUM_OPTIONS[key];
+  const minimum = Object.hasOwn(MINIMUM_OPTIONS, key) ? MINIMUM_OPTIONS[key] : undefined;
   if (number !== undefined && minimum !== undefined && !(number >= minimum)) {
     throw new Error(`Plot ${key} must be at least ${minimum}.`);
   }
@@ -395,6 +396,64 @@ function isPlainNumber(value: string): boolean {
   return trimmed !== "" && Number.isFinite(parsed) && String(parsed) === trimmed;
 }
 
+/** Only supply defaults when the author has not chosen a colour or a data channel. */
+function markStyle(type: string, options: Record<string, unknown>) {
+  const color = chartStyle.series[0];
+  switch (type) {
+    case "line":
+    case "lineX":
+    case "lineY":
+      return { stroke: color, strokeWidth: chartStyle.lineWidth };
+    case "dot":
+    case "dotX":
+    case "dotY":
+      return options.stroke === undefined &&
+        options.fill === undefined &&
+        options.symbol === undefined
+        ? { fill: color }
+        : {};
+    case "barX":
+    case "barY": {
+      // Plot orders bar corners in screen coordinates. y1 is the top edge.
+      if (
+        options.fill !== undefined ||
+        Object.keys(options).some((key) => /^r([xy][12]?)*$/.test(key))
+      )
+        return { fill: color };
+      return { fill: color, [type === "barX" ? "rx2" : "ry1"]: chartStyle.columnRadius };
+    }
+    case "area":
+    case "areaX":
+    case "areaY":
+    case "rectX":
+    case "rectY":
+      return { fill: color };
+    default:
+      return {};
+  }
+}
+
+/** Keep Plot's native scale for numbers, custom channels and more series than the kit can distinguish. */
+function defaultColors(marks: PlotMarkSpec[], data: unknown[] | undefined) {
+  const categories = new Set<string>();
+  for (const mark of marks) {
+    for (const key of ["stroke", "fill"]) {
+      const field = mark.options?.[key];
+      if (field == null) continue;
+      if (typeof field !== "string") return undefined;
+      for (const row of mark.data ?? data ?? []) {
+        if (!row || typeof row !== "object" || !Object.hasOwn(row, field)) continue;
+        const value = (row as Record<string, unknown>)[field];
+        if (value == null) continue;
+        if (typeof value !== "string" || isPlainNumber(value)) return undefined;
+        categories.add(value);
+        if (categories.size > chartStyle.series.length) return undefined;
+      }
+    }
+  }
+  return categories.size ? { range: [...chartStyle.series] } : undefined;
+}
+
 function buildMark(
   mark: PlotMarkSpec,
   sharedData: unknown[] | undefined,
@@ -402,9 +461,9 @@ function buildMark(
 ): Plot.Markish {
   // A class name could match the app's own styles once the chart is in its page.
   const { className: _className, ...options } = mark.options ?? {};
-  const dataless = DATALESS_MARKS[mark.type];
+  const dataless = Object.hasOwn(DATALESS_MARKS, mark.type) ? DATALESS_MARKS[mark.type] : undefined;
   if (dataless) return dataless(options);
-  const factory = DATA_MARKS[mark.type];
+  const factory = Object.hasOwn(DATA_MARKS, mark.type) ? DATA_MARKS[mark.type] : undefined;
   if (!factory) {
     throw new Error(
       `Unsupported mark type "${mark.type}". Supported marks: ${supportedPlotNames().marks.join(", ")}`,
@@ -419,7 +478,9 @@ function buildMark(
   assertChannelsMatchColumns(mark, data);
   let finalOptions: Record<string, unknown> = options;
   if (mark.transform) {
-    const transform = TRANSFORMS[mark.transform.name];
+    const transform = Object.hasOwn(TRANSFORMS, mark.transform.name)
+      ? TRANSFORMS[mark.transform.name]
+      : undefined;
     if (!transform) {
       throw new Error(
         `Unsupported transform "${mark.transform.name}". Supported transforms: ${supportedPlotNames().transforms.join(", ")}`,
@@ -432,7 +493,7 @@ function buildMark(
       : outputs;
     finalOptions = transform(first as Record<string, unknown>, options);
   }
-  return factory(data, finalOptions);
+  return factory(data, { ...markStyle(mark.type, options), ...finalOptions });
 }
 
 /** csvParse builds row objects with `new Function`, which the web app's CSP blocks. */
@@ -492,6 +553,67 @@ function sanitizePlot(plotted: Element): void {
   }
 }
 
+function estimateTickLabelWidth(label: string, fontSize: number): number {
+  let width = 0;
+  for (const ch of label) {
+    if (".,:;!|' ".includes(ch)) width += fontSize * 0.35;
+    else if ((ch >= "0" && ch <= "9") || ch === "-" || ch === "+" || ch === "%") {
+      width += fontSize * 0.65;
+    } else if ("MWmw@#".includes(ch) || (ch.codePointAt(0) ?? 0) > 127) {
+      width += fontSize * 0.95;
+    } else {
+      width += fontSize * 0.68;
+    }
+  }
+  return width;
+}
+
+function parseTranslateX(transform: string | null): number {
+  const match = /translate\(\s*([+-]?\d*\.?\d+)/.exec(transform ?? "");
+  return match ? Number(match[1]) : 0;
+}
+
+/**
+ * Observable Plot defaults `marginLeft` to 40px assuming 10px ticks; at `chartStyle.tickSize`
+ * (12px) long formatted tick labels such as `"1.000000"` or wide categories clip past x = 0.
+ * Returns a wider `marginLeft` when a left-aligned Y-axis tick label would overflow, or undefined
+ * when the current margin already fits.
+ */
+function requiredLeftMargin(svg: Element, plotWidth: number, fontSize: number): number | undefined {
+  let maxOverflow = 0;
+  let maxMargin = 0;
+  let currentMargin = 0;
+  for (const group of svg.querySelectorAll('g[aria-label="y-axis tick label"]')) {
+    if (group.getAttribute("text-anchor") !== "end") continue;
+    const groupDx = parseTranslateX(group.getAttribute("transform"));
+    for (const text of group.querySelectorAll("text")) {
+      const tspans = text.querySelectorAll("tspan");
+      const estimatedWidth =
+        tspans.length > 0
+          ? Math.max(
+              0,
+              ...Array.from(tspans, (span) =>
+                estimateTickLabelWidth(span.textContent ?? "", fontSize),
+              ),
+            )
+          : estimateTickLabelWidth(text.textContent ?? "", fontSize);
+      if (estimatedWidth <= 0) continue;
+      const tickX = parseTranslateX(text.getAttribute("transform"));
+      const leftEdge = tickX + groupDx - estimatedWidth;
+      // Leave 4px breathing room from the SVG's left edge (x = 0).
+      const overflow = 4 - leftEdge;
+      if (overflow > maxOverflow) {
+        maxOverflow = overflow;
+        maxMargin = Math.ceil(tickX + overflow);
+        currentMargin = tickX;
+      }
+    }
+  }
+  if (maxOverflow <= 0) return undefined;
+  const clamped = Math.min(maxMargin, Math.floor(plotWidth * 0.45));
+  return clamped > currentMargin ? clamped : undefined;
+}
+
 export type PlotParts = {
   /** The rendered element (an <svg>, or a <figure> wrapping one). */
   plotted: Element;
@@ -548,16 +670,29 @@ export function buildPlotParts(
       sanitizedPlotOptions[scale] = scaleOptions;
     }
   }
-  const plotted = Plot.plot({
+  const builtMarks = marks.map((mark) => buildMark(mark, sharedData, normalizeData));
+  const basePlotConfig: Plot.PlotOptions = {
+    color: sanitizedPlotOptions.color ? undefined : defaultColors(marks, sharedData),
+    style: { fontSize: `${chartStyle.tickSize}px`, fontFamily: "system-ui, sans-serif" },
     ...(sanitizedPlotOptions as Plot.PlotOptions),
     document,
     ...(overrides.width ? { width: overrides.width } : {}),
     ...(overrides.height ? { height: overrides.height } : {}),
-    marks: marks.map((mark) => buildMark(mark, sharedData, normalizeData)),
-  });
-  sanitizePlot(plotted);
-  const svg = plotted.tagName === "svg" ? plotted : plotted.querySelector("svg");
+    marks: builtMarks,
+  };
+  let plotted = Plot.plot(basePlotConfig);
+  let svg = plotted.tagName === "svg" ? plotted : plotted.querySelector("svg");
   if (!svg) throw new Error("Plot did not produce an SVG element");
+  const initialWidth = Number(svg.getAttribute("width") ?? overrides.width ?? spec.width ?? 640);
+  if (sanitizedPlotOptions.marginLeft === undefined && sanitizedPlotOptions.margin === undefined) {
+    const expandedLeft = requiredLeftMargin(svg, initialWidth, chartStyle.tickSize);
+    if (expandedLeft !== undefined) {
+      plotted = Plot.plot({ ...basePlotConfig, marginLeft: expandedLeft });
+      svg = plotted.tagName === "svg" ? plotted : plotted.querySelector("svg");
+      if (!svg) throw new Error("Plot did not produce an SVG element");
+    }
+  }
+  sanitizePlot(plotted);
   const width = Number(svg.getAttribute("width") ?? overrides.width ?? spec.width ?? 640);
   const height = Number(svg.getAttribute("height") ?? overrides.height ?? spec.height ?? 400);
   const colorScale = (
@@ -667,4 +802,37 @@ function escapeXml(value: string): string {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+}
+
+/** Isolated viewers (Pages and embedded charts) have no link confirmation UI. */
+export function drawFramedPlot(
+  { element, title, legend }: { element: HTMLElement; title: HTMLElement; legend: HTMLElement },
+  spec: Record<string, unknown>,
+  data: unknown[] | undefined,
+  width: number,
+  height?: number,
+) {
+  const parts = buildPlotParts(interactivePlotSpec(spec), data, element.ownerDocument, {
+    width,
+    height,
+  });
+  const svg = parts.svg as SVGSVGElement;
+  svg.style.setProperty("--plot-background", "var(--background, Canvas)");
+  const swatches = parts.swatches.map(({ label, color }) => {
+    const item = element.ownerDocument.createElement("li");
+    const swatch = element.ownerDocument.createElement("span");
+    swatch.style.backgroundColor = color;
+    item.append(swatch, label);
+    return item;
+  });
+  for (const link of parts.plotted.querySelectorAll("a")) {
+    link.removeAttribute("href");
+    link.removeAttributeNS("http://www.w3.org/1999/xlink", "href");
+  }
+  title.textContent = parts.title ?? "";
+  title.hidden = !parts.title;
+  legend.replaceChildren(...swatches);
+  legend.hidden = swatches.length === 0;
+  element.removeAttribute("role");
+  element.replaceChildren(parts.plotted);
 }

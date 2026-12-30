@@ -16,6 +16,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["bots", "browserEgress"],
     ["spaceSettings", "browser"],
   ],
+  browserSync: [["browserSync", "status"]],
   deploymentModel: [],
   signedOutAccess: [["signedOutAccess", "get"]],
   botTemplates: [
@@ -79,13 +80,12 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   ],
   artifacts: [["artifacts", "listSpace"]],
   messagePins: [["threads", "pins"]],
-  board: [
-    ["tickets", "list"],
-    ["tickets", "comments"],
-  ],
+  cart: [["threads", "cart"]],
+  board: [],
   vault: [["vault", "list"]],
   vpn: [],
   pages: [
+    ["pages", "chatPins"],
     ["pages", "get"],
     ["pages", "list"],
     ["pins", "list"],
@@ -106,6 +106,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["calendar", "range"],
   ],
   mail: [
+    ["bots", "emailAddress"],
     ["mail", "mailboxes"],
     ["mail", "threads"],
     ["mail", "thread"],
@@ -117,6 +118,8 @@ export const isReadChangeKind = (kind: string): kind is ReadChangeKind =>
 
 export const preferencesChanges = new EventTarget();
 export const vpnChanges = new EventTarget();
+/** The shell is reading its roster again: something changed in one of the person's chats. */
+export const rosterChanges = new EventTarget();
 
 export function isOnboardingChecklistIncomplete(data: unknown): boolean {
   if (!data || typeof data !== "object" || !("eligible" in data) || !("steps" in data)) {
@@ -170,7 +173,8 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
       if (!Array.isArray(path)) return false;
       // The credential provider reads, kept under their own key in the space's.
       if (kind === "vault" && segment === "credential-providers") return true;
-      if (kind === "deploymentModel") return path[2] === "me" || path[2] === "models";
+      if (kind === "deploymentModel")
+        return path[2] === "me" || path[2] === "models" || path[2] === "cloudAccounts";
       if (
         kind === "preferences" &&
         (path[2] === "me" ||

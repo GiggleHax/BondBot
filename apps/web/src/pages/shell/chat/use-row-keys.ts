@@ -11,8 +11,10 @@ type RowKeys = { ids: ReadonlySet<string>; live: readonly string[]; keys: Map<st
  */
 export function useRowKeys(messages: readonly ThreadMessage[]): (id: string) => string {
   const [rows, setRows] = useState<RowKeys>(() => nextRowKeys(null, messages));
+  // Compared as sets: a repeated id must not read as a change, or every render would set state again.
   const sameIds =
-    messages.length === rows.ids.size && messages.every((message) => rows.ids.has(message.id));
+    new Set(messages.map((message) => message.id)).size === rows.ids.size &&
+    messages.every((message) => rows.ids.has(message.id));
   if (!sameIds) {
     setRows(nextRowKeys(rows, messages));
   }

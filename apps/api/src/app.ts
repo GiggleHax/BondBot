@@ -1,27 +1,17 @@
 import type {
-  AgentContextStrategy,
   AgentRuntime,
-  BillingProvider,
-  BrowserProvider,
-  ConnectorProvider,
   JobPublisher,
   ManagedConnectorProvider,
   MessagingSurface,
   NotificationProvider,
-  RealtimeFanout,
   SandboxProvider,
   TransactionalEmailProvider,
-  WebProvider,
 } from "@rakazo/adapter-kit";
 import type {
   ComposioProvider,
   ConnectorRegistry,
   createRunExecutor,
-  PluginRepoFetcher,
-  PluginTextReader,
-  RemoteConnectorDependencies,
   RunRuntimeEnv,
-  UserDeviceGateway,
 } from "@rakazo/adapters";
 import {
   CodexCatalogCache,
@@ -43,31 +33,29 @@ import {
   createRunReconciler,
   createRunRuntime,
   createRunSandbox,
-  createTicketChangeNotifier,
-  drainRuns,
+  drainRunAttempts,
   fetchGitHubRepo,
   GraphileJobPublisher,
   InMemoryJobQueue,
   InMemoryRealtimeFanout,
   machineCleanupRecords,
+  notifyExpiringModelSignIns,
   PiAgentRuntime,
   PiOAuthLogins,
   PostgresRealtimeFanout,
   piSessionsRoot,
   RemoteDiskAgentHomeStore,
-  RUN_DRAIN_MS,
   RunJobPublisher,
   RunStarter,
   resolveDeploymentModel,
   ScriptedAgentRuntime,
   SpaceMemoryProviderResolver,
-  StripeBillingProvider,
   startServerFoundation,
-  stripeBillingConfigFromEnv,
   UserDevices,
   verifyModelServesAgents,
   withHostComputerScreen,
 } from "@rakazo/adapters";
+import type { AuthEnv } from "@rakazo/auth";
 import { createAuth, emailCopyAvailable } from "@rakazo/auth";
 import type { ModelCredential } from "@rakazo/contracts";
 import { settleWithTimeout } from "@rakazo/core";
@@ -75,14 +63,12 @@ import { encryptionKeyWarning } from "@rakazo/core/node/secrets-guard";
 import type { Pool, PrismaClient } from "@rakazo/db";
 import {
   configureProviderTransactionPool,
-  createBoardEvents,
   createDb,
   createPool,
   databaseOutage,
   parsePositiveInteger,
   runAsSystem,
 } from "@rakazo/db";
-import type { Logger } from "@rakazo/logging";
 import {
   bestEffort,
   createServiceLogger,
@@ -98,8 +84,9 @@ import { authLibraryLogger } from "./auth/auth-library-failures.js";
 import { organizationEnrollment, scimDirectory } from "./auth/directory-route.js";
 import { accountLifecycleHooks } from "./auth/session-hooks.js";
 import { mobileAuthOrigins } from "./auth/trusted-origins.js";
+import { mountWatchCallRoute, watchCallAccess } from "./auth/watch-call-access.js";
 import { createBillingService } from "./billing/billing.js";
-import { localBillingProvider } from "./billing/provider.js";
+import { billingProviders } from "./billing/provider.js";
 import { migratedSeatPool, startSeatWorker } from "./billing/seat-count.js";
 import { prepareMcpAuthorization } from "./bot-access/public-api-routes.js";
 import { createSpeechSummarizer } from "./calls/speech-summary.js";
@@ -112,7 +99,7 @@ import { sendWelcomeEmail } from "./email/marketing-email.js";
 import { sendReferralEmails } from "./email/referral-email.js";
 import type { AppEnv } from "./env.js";
 import { loadEnv, withEnvOverrides } from "./env.js";
-import type { AppLifecycle } from "./http/app-lifecycle.js";
+import type { AppLifecycle, AppTestOverrides } from "./http/app-lifecycle.js";
 import { createClientIpResolver, defaultTrustedProxies } from "./http/client-ip.js";
 import { mountAppHttp } from "./http/mount-app-http.js";
 import { startPeriodicSweep } from "./http/periodic-sweep.js";
@@ -128,6 +115,7 @@ import { organizationLoginBrowser } from "./spaces/organization-login-browser.js
 import type { SpaceDeletionDeps } from "./spaces/space-deletion.js";
 import { desktopSsoRoutes } from "./telemetry/desktop-sso.js";
 import { startComputerVpnRuntime } from "./vpn/vpn-monitor.js";
+import { createAppTriggerService } from "./webhooks/webhook.js";
 
 // A stop that hands runs back is allowed 30 seconds before the process is killed.
 const REQUEST_DRAIN_MS = 20_000;
@@ -154,34 +142,13 @@ export function createApp(overrides: CreateAppOverrides = {}): Promise<AppHandle
   return runAsSystem("api startup and background work", () => buildApp(overrides));
 }
 
-type CreateAppOverrides = Partial<AppEnv> & {
-  prisma?: PrismaClient;
-  realtime?: RealtimeFanout;
-  sandbox?: SandboxProvider;
-  composio?: ComposioProvider;
-  /** Test-only connector providers registered beside the configured ones. */
-  connectors?: ConnectorProvider[];
-  pipedream?: ManagedConnectorProvider;
-  messaging?: MessagingSurface;
-  email?: TransactionalEmailProvider;
-  notifications?: NotificationProvider;
-  billing?: BillingProvider;
-  remoteConnectors?: RemoteConnectorDependencies;
-  pluginRepoFetcher?: PluginRepoFetcher;
-  pluginMarketplaceRead?: PluginTextReader;
-  modelConnectionFetch?: typeof fetch;
-  logger?: Logger;
-  runtime?: AgentRuntime;
-  contextStrategy?: AgentContextStrategy;
-  /** Test-only stand-in for desktops connected to this server. */
-  userDevices?: UserDeviceGateway;
-  /** Test-only present moment the agent is told. */
-  now?: () => Date;
-  /** Test-only web search and fetch. */
-  web?: WebProvider;
-  /** Test-only page browser. */
-  browser?: BrowserProvider;
-};
+type CreateAppOverrides = Partial<AppEnv> &
+  AppTestOverrides & {
+    composio?: ComposioProvider;
+    pipedream?: ManagedConnectorProvider;
+    /** Test-only password hasher override; defaults to Better Auth's built-in scrypt. */
+    passwordHasher?: AuthEnv["passwordHasher"];
+  };
 
 async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const {
@@ -205,6 +172,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     userDevices: userDevicesOverride,
     web,
     browser,
+    cloudAgent: cloudAgentOverride,
+    passwordHasher,
     now,
     ...envOverrides
   } = overrides;
@@ -212,10 +181,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const runtimeEnv: RunRuntimeEnv = { ...env, inboundEmailDomain: env.inboundEmail?.domain };
   const logger = loggerOverride ?? createServiceLogger({ service: SERVICE_NAMES.api });
   installLogger(logger);
-  const stripeBilling = stripeBillingConfigFromEnv(env);
-  const billingProvider =
-    billingOverride ??
-    (stripeBilling ? new StripeBillingProvider(stripeBilling) : localBillingProvider(env));
+  const { stores, billingProvider } = billingProviders(env, billingOverride);
   // Graphile holds one LISTEN connection for the lifetime of the billing worker.
   const seatUrl = env.realtimeDatabaseUrl === env.databaseUrl ? undefined : env.realtimeDatabaseUrl;
   const seatListener = billingProvider && !seatUrl ? 1 : 0;
@@ -225,6 +191,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     ? { prisma: prismaOverride, pool: undefined }
     : createDb(env.databaseUrl, {
         poolMax: poolMax + seatListener,
+        idleTimeoutMillis: parsePositiveInteger(process.env.DB_POOL_IDLE_MS, 0),
         applicationName: "rakazo-api",
         keyProvider: contentKeyProviderFromEnv(),
         encryptContent: env.contentEncryption,
@@ -253,7 +220,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   });
   const { prisma, realtime, secrets, analytics, experiments, events } = foundation;
   const partnerProgram = env.dubApiKey ? createDubPartnerProgram(env.dubApiKey) : undefined;
-  const boardEvents = createBoardEvents(realtime);
   const inMemoryJobs = env.wakeupDriver === "memory" ? new InMemoryJobQueue() : undefined;
   // prismaOverride skips createDb, so there is no shared pool; keep a bounded one for jobs.
   let ownedJobPool: Pool | undefined;
@@ -268,18 +234,12 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     throw new Error("Graphile job publisher requires a PostgreSQL pool");
   const seatPool = jobPool ?? (billingProvider && (await migratedSeatPool(created.pool)));
   const shutdown = new AbortController();
-  const runDrain = drainRuns(shutdown.signal, RUN_DRAIN_MS);
+  const runDrain = drainRunAttempts(shutdown.signal);
   // Chat starts in the process that receives it; the worker only takes what this one can't.
   const runs = inMemoryJobs ? undefined : new RunStarter(realtime, { signal: shutdown.signal });
   const jobs =
     inMemoryJobs ?? new RunJobPublisher(prisma, new GraphileJobPublisher(jobPool!, prisma), runs!);
   foundation.useJobs(jobs);
-  const ticketChanges = createTicketChangeNotifier({
-    boardEvents,
-    jobs,
-    prisma,
-    deploymentLabs: env.deploymentLabs,
-  });
   const home = createAgentHomeStore(env.dataDir, prisma, process.env, {
     saveLimits: env.workspaceSaveLimits,
     pool: created.pool,
@@ -321,10 +281,22 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const onEmailError = emailErrorLogger("transactional email delivery failed");
   // One instance: chat runs submit videos and, in single-process mode, background polls finish them.
   const mediaGeneration = createMediaGenerationProvider();
+  const scheduleLifecycleEmail =
+    lifecycleEmailKinds.length > 0
+      ? lifecycleEmailScheduler({
+          kinds: lifecycleEmailKinds,
+          prisma,
+          jobs,
+          webOrigin: env.webOrigin,
+          origin: env.authUrl,
+          secret: env.authSecret,
+        })
+      : undefined;
   const billing = billingProvider
     ? createBillingService({
         prisma,
         provider: billingProvider,
+        stores,
         seatBackups: Boolean(seatPool),
         sandbox,
         mediaGeneration,
@@ -332,18 +304,9 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         webOrigin: env.webOrigin,
         managedModelsAvailable: resolveDeploymentModel().configured,
         analytics,
+        experiments,
         partnerProgram,
-        scheduleLifecycleEmail:
-          lifecycleEmailKinds.length > 0
-            ? lifecycleEmailScheduler({
-                kinds: lifecycleEmailKinds,
-                prisma,
-                jobs,
-                webOrigin: env.webOrigin,
-                origin: env.authUrl,
-                secret: env.authSecret,
-              })
-            : undefined,
+        scheduleLifecycleEmail,
       })
     : undefined;
   const modelCreditsEnabled = billing?.modelCreditsEnabled ?? false;
@@ -375,6 +338,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     jobs,
     encryptionKey: env.encryptionKey,
     expoAccessToken: env.expoAccessToken,
+    pushPreviewsEnabled: env.pushPreviewsEnabled,
     apnsVoip: env.apnsVoip,
     notifications: notificationsOverride,
   });
@@ -385,8 +349,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     meetings,
     calendar: meetingCalendar,
   } = await createMeetingServices({ prisma, jobs, events, env });
-  // Every Space deletion, from account deletion, the organization sweep or an import rollback,
-  // tears down the same bots, computers, meetings and secrets.
+  const appTriggers = createAppTriggerService(prisma, env);
   const spaceDeletionDeps: SpaceDeletionDeps = {
     prisma,
     sandbox,
@@ -400,6 +363,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     meetings,
     meetingCalendar,
     env,
+    appTriggers,
   };
   const { userDeviceSecret, userDeviceHub, userDevices, deviceUpgrade } = await appUserDevices(
     prisma,
@@ -424,6 +388,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     analytics,
     partnerProgram,
     passwordAuth: env.passwordAuth,
+    passwordHasher,
     breachedPasswordCheck: env.breachedPasswordCheck,
     oidc: env.oidc,
     social: env.social,
@@ -432,6 +397,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     webOrigin: env.webOrigin,
     signupsEnabled: env.signupsEnabled,
     signupAllowlist: env.signupAllowlist,
+    blockDisposableEmails: env.blockDisposableEmails,
     admitsSignup: env.desktopStackToken ? localSignupAdmitter(env.desktopStackToken) : undefined,
     phonePairingEnabled: env.desktopPhonePairing === true,
     email,
@@ -446,6 +412,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
                 email,
                 origin: env.authUrl,
                 secret: env.authSecret,
+                schedule: scheduleLifecycleEmail,
                 onError: emailErrorLogger("welcome email delivery failed"),
               },
               userId,
@@ -474,11 +441,14 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       if (!shutdown.signal.aborted) getLogger().error("mcp server arguments move failed", error);
     });
   // One provider instance so emulator launches and polls share the same Map.
-  const cloudAgent = createCloudAgentConnection({
-    CLOUD_AGENT_PROVIDER: env.cloudAgentProvider,
-    CURSOR_API_KEY: env.cursorApiKey,
-    CLOUD_AGENT_SPACE_ID: env.cloudAgentSpaceId,
-  });
+  const cloudAgent =
+    cloudAgentOverride !== undefined
+      ? cloudAgentOverride
+      : createCloudAgentConnection({
+          CLOUD_AGENT_PROVIDER: env.cloudAgentProvider,
+          CURSOR_API_KEY: env.cursorApiKey,
+          CLOUD_AGENT_SPACE_ID: env.cloudAgentSpaceId,
+        });
   const paymentWallet = await createPaymentWalletProvider({
     PAYMENT_WALLET_PROVIDER: env.paymentWalletProvider,
     PAYMENT_WALLET_CLIENT_ID: env.paymentWalletClientId,
@@ -500,6 +470,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       billingEnabled: modelCreditsEnabled,
       phoneCalls: phoneCalls.service,
       analytics,
+      appTriggers,
+      experiments,
       mediaGeneration,
       meetingWork: meetingProvider && meetings.work.bind(meetings),
       meetingCalendar,
@@ -518,7 +490,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       notifications,
       jobs,
       events,
-      onTicketChange: ticketChanges,
       email: botEmail,
       // Single-process mode answers the job here; otherwise the worker does.
       lifecycleEmail:
@@ -541,8 +512,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       realtime,
       web,
       browser,
-      stoppingSignal: shutdown.signal,
-      shutdownSignal: runDrain.signal,
+      ...runDrain.signals,
       now,
     });
 
@@ -553,6 +523,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const reconciler = inMemoryJobs
     ? createRunReconciler(
         {
+          analytics,
           prisma,
           secretStore: secrets,
           phoneCalls: phoneCalls.service,
@@ -607,6 +578,10 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     }),
     (error) => getLogger().error("stalled organization deletion failed", error),
   );
+  const stopExpiringSignInNotices = startPeriodicSweep(
+    notifyExpiringModelSignIns({ prisma, secretStore: secrets, events, notifications }),
+    (error) => getLogger().error("expiring model sign-in notice sweep failed", error),
+  );
 
   startComputerVpnRuntime({ prisma, env, events, signal: shutdown.signal });
   const meetingRuntime = new PiAgentRuntime();
@@ -624,8 +599,12 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       providerId: meetingProvider.describe().id,
       enabled: (spaceId) => meetings.enabled(spaceId),
     });
-  const pluginMarketplace = createPluginMarketplace(pluginMarketplaceRead);
+  const pluginMarketplace = createPluginMarketplace(
+    pluginMarketplaceRead,
+    env.pluginRegistriesEnabled === false ? [] : undefined,
+  );
   const routerDeps: RouterDeps = {
+    realtime,
     phoneCalls: phoneCalls.service,
     organizationLoginBrowser: await organizationLoginBrowser(env.encryptionKey),
     // The server's own screen is independent of a routine's paired-computer approval.
@@ -635,6 +614,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     pageRevisions,
     meetings,
     meetingCalendar,
+    appTriggers,
     meetingAnswers: createMeetingAnswers({
       prisma,
       runtime: meetingRuntime,
@@ -667,8 +647,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     pushTokens,
     workActivities,
     events,
-    ticketChanges,
-    boardEvents,
     auth,
     jobs,
     sandbox,
@@ -703,7 +681,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   };
   const router = createRouter(routerDeps);
   let seatWorker: Awaited<ReturnType<typeof startSeatWorker>>;
-  const { app, inFlight, voiceNotes, messagingRuntime, sessionActor, stopLargeUploadSweep } =
+  const { app, inFlight, voiceNotes, messagingRuntime, sessions, stopLargeUploadSweep } =
     await mountAppHttp({
       env,
       logger,
@@ -722,6 +700,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       onEmailError,
       billing,
       billingProvider,
+      stores,
       directory,
       pushTokens,
       deviceSessions,
@@ -729,6 +708,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       meetingProvider,
       meetingMedia,
       meetingCalendar,
+      appTriggers,
       userDeviceHub,
       userDevices,
       userDeviceSecret,
@@ -744,9 +724,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       integrationProviders: [stack.composio, pipedream, connectors.digitalocean],
       seatQueueDown: () => seatWorker?.down(),
     });
+  const watch = watchCallAccess({ prisma, authSecret: env.authSecret, sessions });
+  if (env.phoneCallsEnabled) mountWatchCallRoute(app, watch, env);
   seatWorker = await startSeatWorker(seatPool, billing, REQUEST_DRAIN_MS, seatUrl);
   app.route("/", desktopSsoRoutes(analytics));
-  const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, sessionActor, botUserDevices);
+  const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, watch.callActor, botUserDevices);
   app.use("*", logRouteMiss);
 
   let stopped: Promise<void> | undefined;
@@ -788,7 +770,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await oauthLogins.abortAll();
         await stopReferralEmails?.();
         const cacheCleanup = await stoppingHomeCleanup;
-        await stopOrganizationDeletions();
+        await Promise.all([stopOrganizationDeletions(), stopExpiringSignInNotices()]);
         await stopLargeUploadSweep?.();
         await reconciler?.stop();
         await oauthTokenUpgrade;

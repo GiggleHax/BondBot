@@ -7,6 +7,7 @@ import {
   extractLinksFromText,
   matchesSearchQuery,
   snippetAroundMatch,
+  visibleTranscriptBlock,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -86,6 +87,7 @@ interface SearchMessage {
   id: string;
   threadId: string;
   seq: number;
+  createdAt: Date;
   blocks: Prisma.JsonValue;
   botId?: string;
   botName?: string;
@@ -99,7 +101,7 @@ async function* messagePages(
   scope: MessageScope,
   signal?: AbortSignal,
 ) {
-  const select = Prisma.sql`SELECT m.id, m."threadId", m.seq, m.blocks, ${scope.destination}`;
+  const select = Prisma.sql`SELECT m.id, m."threadId", m.seq, m."createdAt", m.blocks, ${scope.destination}`;
   const order = Prisma.sql`ORDER BY m."createdAt" DESC, m.id DESC`;
   const encryption = contentEncryptionOf(prisma);
   const open = async (rows: SearchMessage[]) =>
@@ -430,13 +432,14 @@ export async function querySpaceSearch(
   for (const scope of scopes) {
     for await (const rows of messagePages(prisma, match, scope, signal)) {
       for (const row of rows) {
-        pushMessageHits(storedMessageBlocks(row), {
+        pushMessageHits(storedMessageBlocks(row).map(visibleTranscriptBlock), {
           botId: row.botId,
           botName: row.botName,
           groupId: row.groupId,
           groupName: row.groupName,
           messageId: row.id,
           seq: row.seq,
+          createdAt: row.createdAt.toISOString(),
           query,
           push: (hit) => pushInto(contentHits, hit, contentBudget),
         });
@@ -457,6 +460,7 @@ function pushMessageHits(
     groupName?: string;
     messageId: string;
     seq: number;
+    createdAt: string;
     query: string;
     push: (hit: SearchHit) => void;
   },
@@ -478,6 +482,7 @@ function pushMessageHits(
         snippet: snippetAroundMatch(text, ctx.query),
         messageId: ctx.messageId,
         seq: ctx.seq,
+        createdAt: ctx.createdAt,
       });
       messageHit = true;
     }
@@ -490,6 +495,7 @@ function pushMessageHits(
           snippet: snippetAroundMatch(text, ctx.query),
           messageId: ctx.messageId,
           seq: ctx.seq,
+          createdAt: ctx.createdAt,
           url,
         });
       }
@@ -503,6 +509,7 @@ function pushMessageHits(
       snippet: ctx.query,
       messageId: ctx.messageId,
       seq: ctx.seq,
+      createdAt: ctx.createdAt,
     });
   }
 }

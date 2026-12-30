@@ -53,7 +53,11 @@ export function invalidateHomeBotsForSpace(spaceId: string | null) {
 }
 
 /** A cold widget tap can arrive before the inbox has loaded or after access was revoked. */
-export async function selectWidgetSpace(spaceId: string, botId: string, signal: AbortSignal) {
+export async function selectWidgetSpace(
+  spaceId: string,
+  botId: string | null,
+  signal: AbortSignal,
+) {
   const publish = beginHomeBotsRead();
   const selection = currentSpaceSelectionGeneration();
   const requestContext = await captureApiRequestContext(spaceId);
@@ -67,12 +71,20 @@ export async function selectWidgetSpace(spaceId: string, botId: string, signal: 
   const refreshCurrent = async () => {
     if (!canCommit()) return;
     const context = await captureApiRequestContext();
-    const current = await rpc("spaces/list", {}, { requestContext: context, signal });
+    const current = await rpc(
+      "spaces/list",
+      {},
+      { requestContext: context, signal, skipSpaceAuthRecovery: true },
+    );
     if (canCommit() && current.current.id === selectedSpaceId()) publish(current);
   };
   let navigation: MobileSpaceNavigation;
   try {
-    navigation = await rpc("spaces/list", {}, { requestContext, signal });
+    navigation = await rpc(
+      "spaces/list",
+      {},
+      { requestContext, signal, skipSpaceAuthRecovery: true },
+    );
   } catch (error) {
     if (!canCommit()) return false;
     if (isUnauthorizedError(error)) {
@@ -84,7 +96,10 @@ export async function selectWidgetSpace(spaceId: string, botId: string, signal: 
     throw error;
   }
   if (!canCommit() || navigation.current.id !== spaceId) return false;
-  const available = homeBots(navigation).some((bot) => bot.spaceId === spaceId && bot.id === botId);
+  // Page widgets have no bot pick. pages/get checks ownership after the switch.
+  const available =
+    botId === null ||
+    homeBots(navigation).some((bot) => bot.spaceId === spaceId && bot.id === botId);
   if (alreadySelected) {
     publish(navigation);
     return available;

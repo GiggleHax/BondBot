@@ -80,9 +80,21 @@ export const UsageBreakdownInputSchema = z.object({
 });
 export type UsageBreakdownInput = z.infer<typeof UsageBreakdownInputSchema>;
 
+export const UsageBillingSourceSchema = z.enum([
+  "subscription",
+  "api_key",
+  "custom_endpoint",
+  "credits",
+  "organization",
+  "deployment",
+]);
+export type UsageBillingSource = z.infer<typeof UsageBillingSourceSchema>;
+
 export const UsageBreakdownModelSchema = UsageRowSchema.extend({
   provider: z.string(),
   model: z.string(),
+  /** Who paid for these calls; null/omitted for rows recorded before billing was tracked. */
+  billing: UsageBillingSourceSchema.nullable().optional(),
   /** Input read from the provider's cache, which `inputTokens` leaves out. */
   cachedTokens: z.number().nullable(),
 });
@@ -127,9 +139,7 @@ export const UsageBreakdownSchema = z.object({
   modelOptions: z.array(z.object({ provider: z.string(), model: z.string() })),
   totals: UsageRowSchema.extend({
     runs: z.number(),
-    /** compat-shim(after v0.31.0): `partial` with `totalTokens` says the same. */
-    tokensPartial: z.boolean().optional(),
-    /** Calls nothing could price, whose spend no cost here includes. */
+    /** Calls with no recorded price, whose spend no cost here includes. */
     unpricedCalls: z.number().optional(),
     /** What the subscription calls would have cost at list price. */
     includedCostUsd: z.number().optional(),

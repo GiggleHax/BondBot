@@ -65,7 +65,7 @@ test("phone composer menu and settings panel stay tappable", async ({ page }, te
   await page
     .getByTestId("bots-sidebar")
     .locator("[data-roster-bot-name]")
-    .filter({ hasText: /^Chief$/ })
+    .filter({ hasText: /^BondBot$/ })
     .click();
   await page.getByRole("combobox", { name: /^Message/ }).fill("/");
   // Tap at the start edge, where the sidebar swipe strip runs beside the chat.

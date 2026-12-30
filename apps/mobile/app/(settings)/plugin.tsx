@@ -1,12 +1,7 @@
 import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { McpServer, PluginPart, SpaceAvailability } from "@rakazo/contracts";
-import {
-  MCP_OAUTH_CLIENT_REQUIRED,
-  mcpServerConnection,
-  mcpServerNeedsSignIn,
-  PluginPreviewSchema,
-} from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import {
   canShareWithOrganization,
   catalogItemKey,
@@ -14,11 +9,13 @@ import {
   connectionSharingOrganization,
   errorCode,
   findInstalledSkillPack,
-  installedPluginParts,
   installedSkillPacks,
   isCatalogItemConnected,
+  pluginInstallDetails,
+  pluginInstallInput,
   pluginInstallIsReadOnly,
   pluginInstallScope,
+  pluginServerSetup,
   selectPluginInstall,
 } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
@@ -29,7 +26,7 @@ import {
   useLocalSearchParams,
   useRouter,
 } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -60,6 +57,7 @@ import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { useLiveStream } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
+import { captureSessionScope } from "../../lib/api/verified-scope";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { loadLastBotId } from "../../lib/inbox/last-bot";
 import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
@@ -293,16 +291,7 @@ function PluginScreen() {
   const [noAuth, setNoAuth] = useState(new Set<string>());
   const [editingOAuthId, setEditingOAuthId] = useState<string | null>(null);
 
-  const connectAbort = useRef<AbortController | null>(null);
-
-  useEffect(
-    () => () => {
-      connectAbort.current?.abort();
-      connectAbort.current = null;
-    },
-    [],
-  );
-
+  const connectAttempt = useRef<AbortController | null>(null);
   useFocusEffect(
     useCallback(() => {
       let active = true;
@@ -311,8 +300,10 @@ function PluginScreen() {
         .then((id) => {
           if (active) setLastBotId(id);
         });
+      // Leaving the screen stops a connection still waiting on the browser.
       return () => {
         active = false;
+        connectAttempt.current?.abort();
       };
     }, []),
   );
@@ -372,11 +363,7 @@ function PluginScreen() {
   const install =
     savedAs(params.installedSource) ?? (preview ? savedAs(preview.installedSource) : undefined);
   const readOnly = pluginInstallIsReadOnly(install, organizationScope, canShare);
-  const parts = install ? installedPluginParts(install.config) : [];
-  const servers =
-    install && parts.includes("connector")
-      ? allServers.filter((server) => server.installId === install.id)
-      : [];
+  const { parts, detail, servers, toggle } = pluginInstallDetails(install, preview, allServers);
   const installed = Boolean(install);
   const spaceCount = useOwnSpaces().length;
   const everywhere =
@@ -400,29 +387,19 @@ function PluginScreen() {
   const run = (key: string, act: (send: SaveSend) => Promise<unknown>, failure: string) =>
     change.run({ key, failure, act });
 
-  /** The first part installs the plugin; later changes keep its pinned version. */
   const setParts = (key: string, next: PluginPart[], failure: string) =>
     run(
       key,
       async (send) => {
         if (install) await send("capabilities/pluginParts", { id: install.id, parts: next });
         else if (preview)
-          await send("capabilities/install", {
-            kind: "plugin",
-            name: preview.name,
-            source: preview.pinnedSource ?? params.source,
-            pluginDigest: preview.digest,
-            ...(organizationScope ? { organization: true } : {}),
-            config: {},
-            pluginParts: next,
-          });
+          await send(
+            "capabilities/install",
+            pluginInstallInput(preview, params.source, organizationScope, next),
+          );
       },
       failure,
     );
-  const toggle = (part: PluginPart, on: boolean) =>
-    on
-      ? [...parts.filter((value) => value !== part), part]
-      : parts.filter((value) => value !== part);
 
   const confirmRemove = (title: string, onConfirm: () => void) =>
     Alert.alert(everywhere ? t`Remove from every space?` : title, undefined, [
@@ -435,31 +412,30 @@ function PluginScreen() {
     run(
       "header",
       async (send) => {
-        connectAbort.current?.abort();
+        connectAttempt.current?.abort();
         const controller = new AbortController();
-        connectAbort.current = controller;
-        try {
-          const result = await connectCatalogItem(managedApp, connections, {
-            begin: (input) => send("connections/begin", input),
-            complete: (input) => send("connections/complete", input),
-            openUrl: (url) => Linking.openURL(url),
-            signal: controller.signal,
-          });
-          if (controller.signal.aborted) return;
-          if (result.status === "pending")
-            Alert.alert(
-              t`Connection pending`,
-              t`Finish connecting in the browser, then refresh this page.`,
-            );
-          else if (botId)
-            void send("onboarding/appConnected", {
-              botId,
-              provider: managedApp.slug,
-              connectorId: managedApp.connectorId,
-            }).catch(() => undefined);
-        } finally {
-          if (connectAbort.current === controller) connectAbort.current = null;
-        }
+        connectAttempt.current = controller;
+        const result = await connectCatalogItem(managedApp, connections, {
+          begin: (input) => send("connections/begin", input),
+          complete: (input) => send("connections/complete", input),
+          openUrl: (url) => Linking.openURL(url),
+          signal: controller.signal,
+          isCurrent: captureSessionScope(),
+        }).finally(() => {
+          if (connectAttempt.current === controller) connectAttempt.current = null;
+        });
+        if (result.status === "aborted") return;
+        if (result.status === "pending")
+          Alert.alert(
+            t`Connection pending`,
+            t`Finish connecting in the browser, then refresh this page.`,
+          );
+        else if (botId)
+          void send("onboarding/appConnected", {
+            botId,
+            provider: managedApp.slug,
+            connectorId: managedApp.connectorId,
+          }).catch(() => undefined);
       },
       t`Could not connect`,
     );
@@ -490,8 +466,6 @@ function PluginScreen() {
     );
 
   const busy = Boolean(pending);
-  const parsed = install ? PluginPreviewSchema.safeParse(install.config) : null;
-  const detail = parsed?.success ? parsed.data : preview;
   const source = sourceHref(params.installedSource, detail?.resolvedSha);
   // An ignored manifest field loses nothing, so it isn't reported. A skill left out for repeating
   // a built-in one says why, since the user still has that skill.
@@ -663,15 +637,14 @@ function PluginScreen() {
                 </View>
               ) : servers.length ? (
                 servers.map((server, index) => {
-                  const state = mcpServerConnection(server);
-                  const manageable = server.manageable !== false;
-                  const needsClient = state === "needs_client";
-                  const showSetup = manageable && (needsClient || editingOAuthId === server.id);
-                  const authorizationServer =
-                    server.oauthAuthorizationServer ??
-                    detail?.mcpServers.find((entry) => entry.endpoint === server.endpoint)
-                      ?.oauthAuthorizationServer ??
-                    null;
+                  const {
+                    state,
+                    needsClient,
+                    showSetup,
+                    showSignIn,
+                    blocked,
+                    authorizationServer,
+                  } = pluginServerSetup(server, detail, editingOAuthId, noAuth);
                   return (
                     <View
                       key={server.id}
@@ -689,14 +662,12 @@ function PluginScreen() {
                           <Text numberOfLines={1} style={styles.secondary}>
                             {server.endpoint}
                           </Text>
+                          {blocked ? <Text style={styles.error}>{blocked}</Text> : null}
                         </View>
                         {state === "connected" ? <ConnectedMark label={t`Connected`} /> : null}
                       </View>
                       <View style={styles.itemActions}>
-                        {!manageable ||
-                        needsClient ||
-                        !mcpServerNeedsSignIn(server) ||
-                        noAuth.has(server.id) ? null : (
+                        {!showSignIn ? null : (
                           <>
                             <NativeActionButton
                               busy={pending === server.id}
@@ -720,7 +691,7 @@ function PluginScreen() {
                         {botId && !server.organization ? (
                           assigned.has(server.id) ? (
                             <Text style={styles.secondary}>{t`In this bot`}</Text>
-                          ) : (
+                          ) : blocked ? null : (
                             <NativeActionButton
                               disabled={busy}
                               fill={false}

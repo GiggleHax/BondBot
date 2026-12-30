@@ -1,7 +1,9 @@
+import { ph } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useAppConnectAccount } from "@rakazo/chat-ui/hooks";
+import { mcpApprovalSetup, useAppConnectAccount } from "@rakazo/chat-ui/hooks";
 import { useLinkPrompt } from "@rakazo/chat-ui/web";
-import type { MessageBlock } from "@rakazo/contracts";
+import type { BotAvatarSet, McpServer, MessageBlock } from "@rakazo/contracts";
+import type { ChildBotBlock } from "@rakazo/core";
 import {
   appConnectedInput,
   appConnectRequest,
@@ -15,10 +17,20 @@ import {
   waitForDeviceFlow,
   waitForSignIn,
 } from "@rakazo/core";
-import { Button, Dialog, DialogClose, DialogContent, DialogTitle, Input } from "@rakazo/ui-web";
+import {
+  BotAvatar,
+  Button,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  FormActions,
+  Input,
+  resolvePersonaColorDef,
+} from "@rakazo/ui-web";
 import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
 import { useQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { UserRound, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ArrivingImage } from "../../../components/ArrivingImage";
 import { BuiCard, SuccessPop } from "../../../components/ai/primitives";
@@ -163,20 +175,71 @@ function OnboardingFocusOptionLabel({
   }
 }
 
+function ConnectionCard({
+  name,
+  title,
+  subtitle,
+  logo,
+  site,
+  action,
+  children,
+  testId,
+  chatBlock,
+}: {
+  name: string;
+  title: string;
+  subtitle: React.ReactNode;
+  logo?: string | null;
+  site?: string | null;
+  action: React.ReactNode;
+  children: React.ReactNode;
+  testId?: string;
+  chatBlock?: string;
+}) {
+  const { t } = useLingui();
+  return (
+    <BuiCard
+      role="group"
+      data-testid={testId}
+      data-chat-block={chatBlock}
+      aria-label={t`${name} connection`}
+      className="w-[440px] min-w-0 max-w-full px-4 py-3.5"
+    >
+      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5">
+        <div className="flex min-w-[min(100%,12rem)] flex-1 items-center gap-3.5">
+          <AppLogo name={name} logo={logo} site={site} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-body-lg font-medium text-foreground">{title}</span>
+            <span className="block text-body-sm text-muted-foreground [overflow-wrap:anywhere]">
+              {subtitle}
+            </span>
+          </span>
+        </div>
+        {action ? <div className="ms-auto shrink-0">{action}</div> : null}
+      </div>
+      {children}
+    </BuiCard>
+  );
+}
+
 export function AppConnectCard({
   botId,
   threadId,
   messageId,
   block,
+  onDone,
 }: {
   botId: string;
   threadId: string;
   messageId?: string;
   block: Extract<MessageBlock, { kind: "app_connect" }>;
+  onDone?: () => void | Promise<void>;
 }) {
   const { t } = useLingui();
   const [busy, setBusy] = useState(false);
-  const [localStatus, setLocalStatus] = useState<"pending" | "connected">(block.status);
+  const [localStatus, setLocalStatus] = useState<"pending" | "connected" | "dismissed">(
+    block.status,
+  );
   const preset = mcpPresetForBlock(block);
   const [endpointUrl, setEndpointUrl] = useState(preset?.defaultUrl ?? "");
   const [token, setToken] = useState("");
@@ -204,7 +267,7 @@ export function AppConnectCard({
     appCard,
     accountName,
     setAccountName,
-    accountId,
+    canAdd,
     loadingParent,
     retryParent,
     existing,
@@ -238,13 +301,15 @@ export function AppConnectCard({
     setToken("");
     setDevicePrompt(null);
     setOauthSetupServer(null);
-    if (appCard) return;
-    await rpc.onboarding
-      .appConnected(appConnectedInput(botId, threadId, block, messageId))
-      .catch(() => undefined);
+    if (!appCard) {
+      await rpc.onboarding
+        .appConnected(appConnectedInput(botId, threadId, block, messageId))
+        .catch(() => undefined);
+    }
+    await onDone?.();
   }
 
-  async function authorize(editClient = false, useExisting = false) {
+  async function authorize(editClient = false, selectedId?: string) {
     if (!canAuthorize) return;
     if (preset && !canSubmit) return;
     connectionAttempt.current?.abort();
@@ -299,7 +364,7 @@ export function AppConnectCard({
             spaceId,
             signal: controller.signal,
             onSlow: () => setBusy(false),
-            ...accountRequest(editClient, controller.signal, useExisting),
+            ...accountRequest(editClient, controller.signal, selectedId),
           });
           if (controller.signal.aborted) return;
           if (result === "connected" || result === "already_connected") await finishConnect();
@@ -352,25 +417,22 @@ export function AppConnectCard({
     }
   }
   return (
-    <BuiCard
-      role="group"
-      aria-label={t`${block.name} connection`}
-      data-chat-block={status === "pending" && canAuthorize ? "needs" : undefined}
-      className="w-full max-w-[440px] px-4 py-3.5"
-    >
-      <div className="flex items-center gap-3.5">
-        <AppLogo name={block.name} logo={block.logo} site={preset?.site} />
-        <span className="min-w-0 flex-1">
-          <span className="block text-body-lg font-medium text-foreground">
-            {accountTitle ?? block.name}
-          </span>
-          <span className="block truncate text-body-sm text-muted-foreground">
-            {block.organizationConnectionId ? <Trans>Organization</Trans> : block.description}
-          </span>
-        </span>
-        {status === "connected" ? (
+    <ConnectionCard
+      name={block.name}
+      logo={block.logo}
+      site={preset?.site}
+      title={accountTitle ?? block.name}
+      subtitle={block.organizationConnectionId ? <Trans>Organization</Trans> : block.description}
+      chatBlock={status === "pending" && canAuthorize ? "needs" : undefined}
+      action={
+        status === "connected" ? (
           <SuccessPop label={t`Connected`} />
-        ) : needsForm || oauthSetupServer || existing ? null : canAuthorize && retryParent ? (
+        ) : status === "dismissed" ? (
+          <span className="text-body-sm text-muted-foreground">
+            <Trans>Dismissed</Trans>
+          </span>
+        ) : needsForm || oauthSetupServer || (existing && !adding) ? null : canAuthorize &&
+          retryParent ? (
           <Button onClick={retryParent}>
             <Trans>Retry loading accounts</Trans>
           </Button>
@@ -390,37 +452,27 @@ export function AppConnectCard({
           <span className="text-body-sm text-muted-foreground">
             <Trans>Needs sign-in</Trans>
           </span>
-        )}
-      </div>
-      {status !== "connected" && !loadingParent && showAccountActions ? (
+        )
+      }
+    >
+      {status === "pending" && !loadingParent && showAccountActions ? (
         <div className="mt-3 space-y-2">
-          {connected.map((row) => (
-            <div key={row.id} className="flex items-center justify-between gap-2 text-body-sm">
-              <span className="truncate">{row.name}</span>
-              {row === existing ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void authorize(false, true)}
-                >
-                  <Trans>Use existing</Trans>
-                </Button>
-              ) : (
-                <SuccessPop label={t`Connected`} />
-              )}
-            </div>
-          ))}
-          {canEdit && !existing ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={busy}
-              onClick={() => void authorize(true)}
-            >
-              <Trans>Edit OAuth client</Trans>
-            </Button>
-          ) : null}
+          {!adding &&
+            connected.map((row) => (
+              <Button
+                key={row.id}
+                className="w-full"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void authorize(false, row.id)}
+              >
+                {row.label
+                  ? t`Use ${ph({ account: row.label })}`
+                  : connected.length > 1
+                    ? t`Use original account`
+                    : t`Use connected account`}
+              </Button>
+            ))}
           {adding ? (
             <Input
               aria-label={t`Account name`}
@@ -431,36 +483,29 @@ export function AppConnectCard({
               onChange={(event) => setAccountName(event.target.value)}
             />
           ) : null}
-          {existing ? (
-            <>
-              <Button className="w-full" disabled={busy} onClick={() => void authorize()}>
-                {busy ? t`Waiting…` : t`Add another account`}
-              </Button>
-              {canEdit ? (
-                <Disclosure
-                  summary={<Trans>Advanced</Trans>}
-                  summaryClassName="flex items-center gap-1 text-body-sm text-muted-foreground"
-                >
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => void authorize(true)}
-                  >
-                    <Trans>Edit OAuth client</Trans>
-                  </Button>
-                </Disclosure>
-              ) : null}
-            </>
-          ) : null}
-          {!accountId && !existing ? (
+          {canAdd ? (
             <Button variant="secondary" size="sm" disabled={busy} onClick={toggleAccount}>
-              {accountName === null ? t`Add another` : t`Cancel`}
+              {adding ? t`Cancel` : connected.length ? t`Add another account` : t`Add account`}
             </Button>
+          ) : null}
+          {canEdit && !adding ? (
+            <Disclosure
+              summary={<Trans>Advanced</Trans>}
+              summaryClassName="flex items-center gap-1 text-body-sm text-muted-foreground"
+            >
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() => void authorize(true)}
+              >
+                <Trans>Edit OAuth client</Trans>
+              </Button>
+            </Disclosure>
           ) : null}
         </div>
       ) : null}
-      {status !== "connected" && devicePrompt ? (
+      {status === "pending" && devicePrompt ? (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2">
           <code className="font-mono text-body-lg font-medium tracking-wider text-foreground">
             {devicePrompt.userCode}
@@ -487,7 +532,7 @@ export function AppConnectCard({
           </div>
         </div>
       ) : null}
-      {status !== "connected" && oauthSetupServer && canAuthorize ? (
+      {status === "pending" && oauthSetupServer && canAuthorize ? (
         <Suspense fallback={null}>
           <LazyMcpOAuthClientSetup
             server={oauthSetupServer}
@@ -498,7 +543,7 @@ export function AppConnectCard({
           />
         </Suspense>
       ) : null}
-      {status !== "connected" && needsForm && !oauthSetupServer && canAuthorize ? (
+      {status === "pending" && needsForm && !oauthSetupServer && canAuthorize ? (
         <form
           className="mt-3 space-y-2.5"
           onSubmit={(event) => {
@@ -520,8 +565,20 @@ export function AppConnectCard({
             <Input
               type="password"
               autoComplete="new-password"
-              aria-label={preset?.credentialHelpUrl ? t`Personal access token` : t`Bearer token`}
-              placeholder={preset?.credentialHelpUrl ? t`Personal access token` : t`Bearer token`}
+              aria-label={
+                preset?.kind === "api"
+                  ? t`API key`
+                  : preset?.credentialHelpUrl
+                    ? t`Personal access token`
+                    : t`Bearer token`
+              }
+              placeholder={
+                preset?.kind === "api"
+                  ? t`API key`
+                  : preset?.credentialHelpUrl
+                    ? t`Personal access token`
+                    : t`Bearer token`
+              }
               value={token}
               onChange={(event) => setToken(event.target.value)}
               disabled={busy}
@@ -538,7 +595,11 @@ export function AppConnectCard({
                 rel="noreferrer"
                 className="text-body-sm text-muted-foreground underline underline-offset-2 hover:text-foreground"
               >
-                <Trans>Create a personal access token</Trans>
+                {preset.kind === "api" ? (
+                  <Trans>Get your API key</Trans>
+                ) : (
+                  <Trans>Create a personal access token</Trans>
+                )}
               </a>
             ) : (
               <span />
@@ -550,7 +611,7 @@ export function AppConnectCard({
         </form>
       ) : null}
       {error ? <p className="mt-2 text-label text-destructive">{error}</p> : null}
-    </BuiCard>
+    </ConnectionCard>
   );
 }
 
@@ -601,7 +662,7 @@ function ChartCanvas({
       </div>
     );
   return (
-    <div className="text-foreground/75">
+    <div className="min-w-0 text-foreground/75">
       {meta.title ? (
         <div className="mb-1 text-body-lg font-semibold text-foreground">{meta.title}</div>
       ) : null}
@@ -622,7 +683,10 @@ function ChartCanvas({
           ))}
         </div>
       ) : null}
-      <div ref={ref} className="overflow-hidden [contain:paint] [&_svg]:max-w-full" />
+      <div
+        ref={ref}
+        className="max-w-full overflow-hidden [contain:paint] [&_svg]:h-auto [&_svg]:max-w-full"
+      />
       {linkDialog}
     </div>
   );
@@ -639,11 +703,13 @@ export function McpApprovalCard({
   threadId,
   messageId,
   block,
+  onDone,
 }: {
   botId: string | undefined;
   threadId: string | undefined;
   messageId?: string;
   block: Extract<MessageBlock, { kind: "mcp_approval" }>;
+  onDone?: () => void | Promise<void>;
 }) {
   const { t } = useLingui();
   const client = useSpaceRpc();
@@ -664,7 +730,10 @@ export function McpApprovalCard({
   const state =
     savedStatus === "connected" || savedStatus === "dismissed" ? savedStatus : localStatus;
 
-  async function authorize() {
+  const [setup, setSetup] = useState<McpServer | null>(null);
+  const card = botId && threadId && messageId ? { botId, threadId, messageId } : undefined;
+
+  async function authorize(signedIn = false) {
     if (!botId || busy) {
       if (!botId) setError(errorDetails(t`This server cannot be assigned without a bot.`));
       return;
@@ -673,19 +742,23 @@ export function McpApprovalCard({
     setLocalStatus("connecting");
     setError(null);
     try {
-      if (needsOAuth) {
-        const result = await connectMcpOauth(
-          serverId,
-          spaceId,
-          threadId && messageId ? { botId, threadId, messageId } : undefined,
-        );
-        if (result === "cancelled") {
+      if (needsOAuth && !signedIn) {
+        try {
+          const result = await connectMcpOauth(serverId, spaceId, card);
+          if (result === "cancelled") {
+            setLocalStatus("pending");
+            return;
+          }
+        } catch (err) {
+          setSetup(await mcpApprovalSetup(err, block, () => client.mcp.servers.list()));
           setLocalStatus("pending");
           return;
         }
       }
+      setSetup(null);
       await client.mcp.assignments.approve({ botId, serverId, threadId, messageId });
       setLocalStatus("connected");
+      await onDone?.();
     } catch (err) {
       setError(errorDetails(err, t`Could not approve this server`));
       setLocalStatus("pending");
@@ -703,6 +776,7 @@ export function McpApprovalCard({
         await client.mcp.assignments.dismiss({ botId, serverId, threadId, messageId });
       }
       setLocalStatus("dismissed");
+      await onDone?.();
     } catch (err) {
       setLocalStatus("pending");
       setError(errorDetails(err, t`Could not dismiss this server`));
@@ -715,57 +789,47 @@ export function McpApprovalCard({
   const logo = mcpAppLogo(endpoint ?? null) ?? mcpPresetLogo(endpoint) ?? null;
   const site = mcpPresetSite(endpoint) ?? endpoint;
   return (
-    <BuiCard
-      data-testid="mcp-approval-card"
-      data-chat-block={state === "pending" ? "needs" : undefined}
-      className="w-full min-w-0 max-w-xl p-4"
+    <ConnectionCard
+      name={name}
+      title={name}
+      logo={logo}
+      site={site}
+      subtitle={summary}
+      testId="mcp-approval-card"
+      chatBlock={state === "pending" ? "needs" : undefined}
+      action={state === "connected" ? <SuccessPop label={t`Connected`} /> : null}
     >
-      <div className="flex items-center gap-3">
-        <AppLogo name={name} logo={logo} site={site} />
-        <div className="min-w-0 flex-1">
-          <div className="text-body-lg font-medium text-foreground">
-            <Trans>Connect MCP server “{name}”</Trans>
-          </div>
-          <p className="truncate text-label text-muted-foreground">{summary}</p>
-        </div>
-      </div>
-      {state === "pending" || state === "connecting" ? (
-        <>
-          <p className="mt-2 text-body-sm leading-[1.5] text-foreground/75">
-            {needsOAuth
-              ? t`Authorize this server so agents can use its tools. A popup opens.`
-              : t`Approve this server to let your agent use its tools.`}
-          </p>
-          {error ? (
-            <div className="mt-2">
-              <ErrorNotice error={error} />
-            </div>
-          ) : null}
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button disabled={state !== "pending" || busy} onClick={() => void authorize()}>
-              {state === "connecting" ? t`Connecting…` : needsOAuth ? t`Authorize` : t`Approve`}
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={state !== "pending" || busy}
-              onClick={() => void dismiss()}
-            >
-              <Trans>Not now</Trans>
-            </Button>
-          </div>
-        </>
+      {state === "pending" && setup ? (
+        <Suspense fallback={null}>
+          <LazyMcpOAuthClientSetup
+            server={setup}
+            card={card}
+            onSaved={() => authorize(true)}
+            onCancel={() => setSetup(null)}
+          />
+        </Suspense>
       ) : null}
-      {state === "connected" ? (
-        <div className="mt-3">
-          <SuccessPop label={t`Connected`} />
+      {error ? (
+        <div className="mt-2">
+          <ErrorNotice error={error} />
         </div>
+      ) : null}
+      {state !== "connected" && state !== "dismissed" && !setup ? (
+        <FormActions className="mt-3">
+          <Button type="button" variant="ghost" disabled={busy} onClick={() => void dismiss()}>
+            <Trans>Not now</Trans>
+          </Button>
+          <Button type="button" disabled={busy} onClick={() => void authorize()}>
+            {busy ? t`Waiting…` : t`Connect`}
+          </Button>
+        </FormActions>
       ) : null}
       {state === "dismissed" ? (
         <p className="mt-2 text-body-sm text-muted-foreground">
           <Trans>Dismissed. Reconnect anytime from MCP settings.</Trans>
         </p>
       ) : null}
-    </BuiCard>
+    </ConnectionCard>
   );
 }
 
@@ -799,7 +863,7 @@ export function ChartBlockView({
           variant="outline"
           size="xs"
           onClick={() => setExpanded(true)}
-          className="absolute end-3 top-3 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+          className="absolute end-3 top-3 transition-opacity [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:focus-visible:opacity-100"
         >
           <Trans>Expand</Trans>
         </Button>
@@ -878,5 +942,50 @@ export function ArtifactImage({
         />
       ) : null}
     </div>
+  );
+}
+
+/** A bot named inline in its color. A deleted, archived, or missing bot keeps only its name. */
+export function BotMention({
+  block,
+  color,
+  avatarSet,
+  onOpenBot,
+}: {
+  block: ChildBotBlock;
+  color: string | undefined;
+  avatarSet?: BotAvatarSet;
+  onOpenBot: (botId: string) => void;
+}) {
+  const live = block.status === "created" && color;
+  const name = (
+    <span
+      dir="auto"
+      className="font-medium"
+      style={live ? { color: resolvePersonaColorDef(block.botId, color).hex } : undefined}
+    >
+      {block.name}
+    </span>
+  );
+  if (!live) {
+    return (
+      <span data-testid="bot-mention" className="inline-flex items-baseline gap-1.5">
+        <UserRound className="size-4 self-center text-muted-foreground" aria-hidden="true" />
+        {name}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      data-testid="bot-mention"
+      onClick={() => onOpenBot(block.botId)}
+      className="-mx-1 inline-flex items-baseline gap-1.5 rounded-md px-1 transition-colors hover:bg-accent"
+    >
+      <span className="self-center">
+        <BotAvatar avatarSet={avatarSet} color={color} identity={block.botId} size={18} />
+      </span>
+      {name}
+    </button>
   );
 }

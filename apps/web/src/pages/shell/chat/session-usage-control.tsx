@@ -402,3 +402,32 @@ export function SessionUsagePopover({
     </Popover>
   );
 }
+
+export function MobileSessionUsageRow({
+  botId,
+  modelSignature,
+  rowClassName,
+}: {
+  botId: string;
+  modelSignature?: string;
+  rowClassName: string;
+}) {
+  return (
+    <SessionUsagePopover
+      botId={botId}
+      modelSignature={modelSignature}
+      side="bottom"
+      align="end"
+      trigger={({ data, tokensText, costText }) => (
+        <button type="button" className={rowClassName}>
+          <ContextRing percent={data.contextPercent} />
+          <span>Session usage</span>
+          <span className="ms-auto text-body-sm text-muted-foreground tabular-nums">
+            {tokensText}
+            {costText ? <span className="ms-2">{costText}</span> : null}
+          </span>
+        </button>
+      )}
+    />
+  );
+}

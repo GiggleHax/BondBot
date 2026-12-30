@@ -24,7 +24,9 @@ export function useScreenFps({
   );
 
   useEffect(() => {
-    if (!active || !screenUrl) setFps(null);
+    void active;
+    void screenUrl;
+    setFps(null);
   }, [active, screenUrl]);
 
   useEventListener(window, "message", (event) => {

@@ -1,25 +1,33 @@
 import type { CSSProperties, PointerEvent, ReactNode, RefObject } from "react";
-import { useMemo, useRef, useState } from "react";
-import { CallReturnBar } from "../../../components/call/CallCard";
+import { Suspense, useMemo, useRef, useState } from "react";
+import { LazyCallReturnBar } from "../../../components/call/LazyCallCard";
 import { ThemeBackdrop } from "../../../components/theme-backdrop/ThemeBackdrop";
+import type { CartComposer } from "../../../lib/composer/cart-composer";
+import { CartComposerContext } from "../../../lib/composer/cart-composer";
 import { AttachmentPlaybackPausedContext } from "../../../lib/pages/attachment-playback-context";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { chatSurfaceTokens, isLightSurface } from "../../../lib/preferences/chat-bubble-colors";
 import type { ChatTarget } from "../../../lib/query/query";
 import { FileDropZoneContext } from "../composer/use-composer-file-drop";
 import type { PointAsk } from "../point-ask/use-point-ask";
-import { ChatFindBar } from "./chat-find-bar";
+import { ChatCartProvider } from "./chat-cart";
 import { MessagePinsProvider } from "./message-pins";
-import "./chat-top-fade.css";
+
+const ChatFindBar = lazyComponent(() =>
+  import("./chat-find-bar").then((module) => module.ChatFindBar),
+);
 
 /** The open chat's column beside the sidebar: its floating header, find bar, body and composer. */
 export function ChatColumn({
   drawerOpen,
   covered,
+  besideComputer,
   findOpen,
   findInputRef,
   onCloseFind,
   header,
   pinTarget,
+  cartThreadId,
   onJumpToMessage,
   chatBackground,
   onEmptyAreaPointerDown,
@@ -31,11 +39,14 @@ export function ChatColumn({
   drawerOpen: boolean;
   /** A side panel covers the chat. */
   covered: boolean;
+  /** Raised over the fullscreen computer, in the room its overlay leaves. */
+  besideComputer: boolean;
   findOpen: boolean;
   findInputRef: RefObject<HTMLInputElement | null>;
   onCloseFind: () => void;
   header: ReactNode;
   pinTarget?: ChatTarget;
+  cartThreadId?: string;
   onJumpToMessage?: (messageId: string) => void;
   chatBackground?: string | null;
   onEmptyAreaPointerDown?: (event: PointerEvent<HTMLElement>) => void;
@@ -44,6 +55,7 @@ export function ChatColumn({
   pointAsk?: PointAsk | null;
 }) {
   const chatColumnRef = useRef<HTMLDivElement>(null);
+  const cartComposer = useRef<CartComposer | null>(null);
   const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
   const surfaceStyle = useMemo(
     () => chatSurfaceTokens(chatBackground ?? null) as CSSProperties | undefined,
@@ -67,11 +79,16 @@ export function ChatColumn({
       ref={setDropZone}
       data-space-switch="main"
       data-chat-surface={lightSurface ? "light" : undefined}
+      data-beside-computer={besideComputer || undefined}
       aria-hidden={drawerOpen || undefined}
       inert={drawerOpen || covered}
       onPointerDown={onEmptyAreaPointerDown}
       style={surfaceStyle}
-      className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+      className={`isolate flex min-h-0 min-w-0 flex-col bg-background ${
+        besideComputer
+          ? "absolute inset-y-0 start-0 z-40 w-80 border-e border-sidebar-border lg:w-96"
+          : "relative flex-1"
+      }`}
     >
       <ThemeBackdrop />
       {/* Inside main so the composer and its menus stay above it. */}
@@ -82,7 +99,7 @@ export function ChatColumn({
           className="absolute bottom-20 start-0 top-16 z-20 w-8 touch-none md:hidden"
         />
       ) : null}
-      <CallReturnBar />
+      <LazyCallReturnBar />
       {/* The header floats so the transcript scrolls under its buttons. */}
       <div
         ref={chatColumnRef}
@@ -95,21 +112,32 @@ export function ChatColumn({
         <div
           aria-hidden="true"
           data-testid="chat-top-fade"
-          className="chat-top-fade pointer-events-none absolute inset-x-0 top-0 z-[5] print:hidden"
+          className="header-fade h-(--chat-top-clearance) pointer-events-none absolute inset-x-0 top-0 z-[5] print:hidden"
         />
         {findOpen ? (
           <div className="absolute end-3 top-14 z-20">
-            <ChatFindBar scope={chatColumnRef} inputRef={findInputRef} onClose={onCloseFind} />
+            <Suspense fallback={null}>
+              <ChatFindBar scope={chatColumnRef} inputRef={findInputRef} onClose={onCloseFind} />
+            </Suspense>
           </div>
         ) : null}
         <MessagePinsProvider target={pinTarget} onJump={onJumpToMessage}>
-          {header}
-          <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
-            {children}
-          </AttachmentPlaybackPausedContext>
+          <ChatCartProvider
+            key={cartThreadId}
+            target={pinTarget}
+            threadId={cartThreadId}
+            composer={cartComposer}
+          >
+            {header}
+            <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
+              {children}
+            </AttachmentPlaybackPausedContext>
+          </ChatCartProvider>
         </MessagePinsProvider>
       </div>
-      <FileDropZoneContext value={dropZone}>{composer}</FileDropZoneContext>
+      <CartComposerContext value={cartComposer}>
+        <FileDropZoneContext value={dropZone}>{composer}</FileDropZoneContext>
+      </CartComposerContext>
     </main>
   );
 }

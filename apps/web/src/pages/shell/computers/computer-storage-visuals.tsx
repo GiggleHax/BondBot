@@ -166,10 +166,7 @@ export function StorageBar({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-caption tabular-nums text-muted-foreground">
         {slices.map((slice) => (
-          <span
-            key={slice.key}
-            className="inline-flex min-w-0 items-center gap-1"
-          >
+          <span key={slice.key} className="inline-flex min-w-0 items-center gap-1">
             <span
               aria-hidden="true"
               className="size-1.5 shrink-0 rounded-full"

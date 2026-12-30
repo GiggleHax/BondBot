@@ -34,7 +34,6 @@ import { crossSiteCookieGet, crossSiteCookieRequest } from "./http/rpc-route.js"
 import { sendThreadMessage } from "./threads/thread-dispatch.js";
 import type { ThreadTarget } from "./threads/thread-target.js";
 import { resolveThreadTarget } from "./threads/thread-target.js";
-import { hasCredentialVoiceConsent } from "./voice/credential-consent.js";
 import type { DeploymentVoice } from "./voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "./voice/deployment-consent.js";
 import { createSttModelEnsurer, transcribeWithEnsurer } from "./voice/ensure-stt-model.js";
@@ -258,7 +257,6 @@ export function createVoiceNotes(deps: VoiceNoteDeps) {
           ? preferred
           : await loadVoiceCredential(deps, actor, provider, undefined, undefined, "transcribe");
       if (!loaded) continue;
-      if (!(await hasCredentialVoiceConsent(deps.prisma, actor, provider, loaded.apiKey))) continue;
       const adapter = await voiceProviderFor(deps, provider);
       if (adapter.transcribe) ready.push({ provider, apiKey: loaded.apiKey, adapter });
     }

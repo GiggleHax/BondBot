@@ -79,7 +79,7 @@ export function BondBotUpdatedDialog({
       <DialogContent
         showCloseButton={false}
         overlayClassName="bb-updated-overlay"
-        className="bb-updated-dialog flex max-h-[82vh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 ring-0 sm:max-w-[460px]"
+        className="bb-updated-dialog flex max-h-[82dvh] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 ring-0 sm:max-w-[460px]"
         data-testid="bondbot-updated-dialog"
       >
         <div className="shrink-0 px-6 pt-6 pb-4">

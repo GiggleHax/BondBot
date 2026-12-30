@@ -32,7 +32,6 @@ function fakeDeps(
   } = {},
 ) {
   const workItems = [...(options.workItems ?? [])];
-  const createdTasks: Array<Record<string, unknown>> = [];
   const createdRuns: Array<Record<string, unknown>> = [];
   const computerUpdates: Array<{ where: unknown; data: unknown }> = [];
   const alerts: Array<{ userId: string; alert: Record<string, unknown> }> = [];
@@ -111,13 +110,6 @@ function fakeDeps(
         return row;
       }),
     },
-    task: {
-      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
-        const row = { id: `task-${createdTasks.length + 1}`, ...data };
-        createdTasks.push(row);
-        return row;
-      }),
-    },
     message: {
       findUnique: vi.fn(async () => null),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
@@ -182,7 +174,6 @@ function fakeDeps(
 
   return {
     deps: { prisma, events, jobs, notifications, sandbox, probeBackgroundWork },
-    createdTasks,
     createdRuns,
     computerUpdates,
     alerts,
@@ -257,7 +248,7 @@ describe("computer restart detection and recovery", () => {
       trigger: "resume",
       status: "queued",
     });
-    expect(harness.createdTasks[0]?.prompt).toContain("npm run train");
+    expect(harness.createdRuns[0]?.prompt).toContain("npm run train");
     expect(harness.enqueuedJobs.some((job) => job.name === "run.continue")).toBe(true);
     expect(harness.alerts).toHaveLength(1);
     expect(harness.alerts[0]?.alert).toMatchObject({

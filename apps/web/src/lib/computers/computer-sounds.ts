@@ -1,5 +1,5 @@
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { chatSounds } from "../sounds/chat-sounds";
+import { chatSounds } from "../sounds/lazy-chat-sounds";
 
 type ComputerSoundKind = "wake" | "ready" | "error";
 
