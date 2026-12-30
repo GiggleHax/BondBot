@@ -145,7 +145,7 @@ msgid "{0, plural, one {# image} other {# images}}"
 msgstr "{0, plural, other {# ảnh}}"
 
 #. placeholder {0}: docs.length
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "{0, plural, one {# memory} other {# memories}}"
 msgstr "{0, plural, other {# bộ nhớ}}"
 
@@ -2534,7 +2534,7 @@ msgstr "Ứng dụng"
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
@@ -4582,7 +4582,7 @@ msgstr "Máy tính, mô hình mặc định và ứng dụng"
 msgid "Computers, the default model and apps go back to the server's own."
 msgstr "Máy tính, mô hình mặc định và ứng dụng sẽ quay về mặc định của máy chủ."
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Confirm delete"
 msgstr "Xác nhận xoá"
@@ -5735,7 +5735,7 @@ msgstr "Không rời được không gian"
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/lib/auth/user-devices.ts
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Could not load"
 msgstr "Không tải được"
@@ -6210,7 +6210,7 @@ msgstr "Không từ chối được trợ lý này"
 #: apps/mobile/lib/account/user-devices.ts
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/lib/auth/user-devices.ts
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not remove"
 msgstr "Không gỡ được"
@@ -6359,7 +6359,7 @@ msgstr "Không chạy được tác vụ định kỳ"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
@@ -7551,7 +7551,7 @@ msgstr "Phạm vi mặc định"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -8087,7 +8087,7 @@ msgstr "DJ"
 msgid "Docs"
 msgstr "Tài liệu"
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Document changed. Reopen to edit the latest version."
 msgstr "Tài liệu đã thay đổi. Mở lại để sửa bản mới nhất."
@@ -8152,7 +8152,7 @@ msgid "Downgrade at renewal"
 msgstr "Hạ gói khi gia hạn"
 
 #: apps/mobile/app/artifact.tsx
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Download"
@@ -8679,11 +8679,11 @@ msgstr "mỗi {n} {unit}"
 msgid "Every {n} hours at :{minute}"
 msgstr "Mỗi {n} giờ vào phút :{minute}"
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "Every bot in a space reads its memory and keeps it up to date."
 msgstr "Mọi trợ lý trong một không gian đều đọc bộ nhớ của không gian đó và luôn cập nhật nó."
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "Every bot reads this memory and keeps it up to date."
 msgstr "Mọi trợ lý đều đọc bộ nhớ này và luôn cập nhật nó."
 
@@ -10859,7 +10859,7 @@ msgstr "Thư mục thư"
 msgid "Mailbox"
 msgstr "Hộp thư"
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Main memory"
 msgstr "Bộ nhớ chính"
@@ -11168,7 +11168,7 @@ msgstr "Thành viên có thể tạo trợ lý"
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Memory"
@@ -12548,7 +12548,7 @@ msgid "Nothing is waiting on you here."
 msgstr "Không có gì đang chờ bạn ở đây."
 
 #: apps/mobile/app/(settings)/memory.tsx
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
 msgstr "Chưa ghi nhớ gì"
@@ -15454,7 +15454,7 @@ msgstr "Thứ Bảy"
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -16389,7 +16389,7 @@ msgstr "Trợ lý đã chia sẻ"
 msgid "Shared logins"
 msgstr "Thông tin đăng nhập dùng chung"
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "Shared memory"
 msgstr "Bộ nhớ dùng chung"
 

@@ -139,7 +139,7 @@ msgid "{0, plural, one {# image} other {# images}}"
 msgstr "{0, plural, other {# รูปภาพ}}"
 
 #. placeholder {0}: docs.length
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "{0, plural, one {# memory} other {# memories}}"
 msgstr "{0, plural, other {ความจำ # รายการ}}"
 
@@ -2528,7 +2528,7 @@ msgstr "แอป"
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
@@ -4576,7 +4576,7 @@ msgstr "คอมพิวเตอร์ โมเดลเริ่มต้�
 msgid "Computers, the default model and apps go back to the server's own."
 msgstr "คอมพิวเตอร์ โมเดลเริ่มต้น และแอปจะกลับไปใช้ของเซิร์ฟเวอร์เอง"
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Confirm delete"
 msgstr "ยืนยันการลบ"
@@ -5729,7 +5729,7 @@ msgstr "ออกจากสเปซไม่สำเร็จ"
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/lib/auth/user-devices.ts
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Could not load"
 msgstr "โหลดไม่สำเร็จ"
@@ -6204,7 +6204,7 @@ msgstr "ปฏิเสธบอทนี้ไม่สำเร็จ"
 #: apps/mobile/lib/account/user-devices.ts
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/lib/auth/user-devices.ts
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not remove"
 msgstr "นำออกไม่สำเร็จ"
@@ -6353,7 +6353,7 @@ msgstr "รันรูทีนไม่สำเร็จ"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
@@ -7545,7 +7545,7 @@ msgstr "ขอบเขตเริ่มต้น"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -8081,7 +8081,7 @@ msgstr "ดีเจ"
 msgid "Docs"
 msgstr "เอกสาร"
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Document changed. Reopen to edit the latest version."
 msgstr "เอกสารมีการเปลี่ยนแปลง เปิดใหม่เพื่อแก้ไขเวอร์ชันล่าสุด"
@@ -8146,7 +8146,7 @@ msgid "Downgrade at renewal"
 msgstr "ดาวน์เกรดเมื่อต่ออายุ"
 
 #: apps/mobile/app/artifact.tsx
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Download"
@@ -8673,11 +8673,11 @@ msgstr "ทุก {n} {unit}"
 msgid "Every {n} hours at :{minute}"
 msgstr "ทุก {n} ชั่วโมง เวลา :{minute}"
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "Every bot in a space reads its memory and keeps it up to date."
 msgstr "บอททุกตัวในสเปซจะอ่านความจำของสเปซและอัปเดตให้เป็นปัจจุบันอยู่เสมอ"
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "Every bot reads this memory and keeps it up to date."
 msgstr "บอททุกตัวจะอ่านความจำนี้และอัปเดตให้เป็นปัจจุบันอยู่เสมอ"
 
@@ -10853,7 +10853,7 @@ msgstr "โฟลเดอร์อีเมล"
 msgid "Mailbox"
 msgstr "กล่องจดหมาย"
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Main memory"
 msgstr "ความจำหลัก"
@@ -11162,7 +11162,7 @@ msgstr "สมาชิกสามารถสร้างบอทได้"
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Memory"
@@ -12542,7 +12542,7 @@ msgid "Nothing is waiting on you here."
 msgstr "ไม่มีรายการที่รอคุณอยู่ตรงนี้"
 
 #: apps/mobile/app/(settings)/memory.tsx
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
 msgstr "ยังไม่มีความจำ"
@@ -15448,7 +15448,7 @@ msgstr "วันเสาร์"
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -16383,7 +16383,7 @@ msgstr "บอทที่แชร์"
 msgid "Shared logins"
 msgstr "ล็อกอินที่แชร์"
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "Shared memory"
 msgstr "ความจำที่แชร์"
 

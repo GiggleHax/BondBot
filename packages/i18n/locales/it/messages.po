@@ -139,7 +139,7 @@ msgid "{0, plural, one {# image} other {# images}}"
 msgstr "{0, plural, one {# immagine} other {# immagini}}"
 
 #. placeholder {0}: docs.length
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "{0, plural, one {# memory} other {# memories}}"
 msgstr "{0, plural, one {# memoria} other {# memorie}}"
 
@@ -2528,7 +2528,7 @@ msgstr "App"
 #: apps/mobile/app/mail/index.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/lib/inbox/inbox-swipe.ts
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 #: apps/web/src/pages/space/mail/MailThreadList.tsx
@@ -4576,7 +4576,7 @@ msgstr "Computer, modello predefinito e app"
 msgid "Computers, the default model and apps go back to the server's own."
 msgstr "Computer, modello predefinito e app tornano a quelli del server."
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Confirm delete"
 msgstr "Conferma eliminazione"
@@ -5729,7 +5729,7 @@ msgstr "Impossibile abbandonare lo spazio"
 #: apps/web/src/components/computers/ComputerHomeVersions.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/lib/auth/user-devices.ts
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Could not load"
 msgstr "Impossibile caricare"
@@ -6204,7 +6204,7 @@ msgstr "Impossibile rifiutare questo bot"
 #: apps/mobile/lib/account/user-devices.ts
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 #: apps/web/src/lib/auth/user-devices.ts
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Could not remove"
 msgstr "Impossibile rimuovere"
@@ -6353,7 +6353,7 @@ msgstr "Impossibile eseguire la routine"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
@@ -7545,7 +7545,7 @@ msgstr "Ambito predefinito"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -8081,7 +8081,7 @@ msgstr "DJ"
 msgid "Docs"
 msgstr "Documentazione"
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Document changed. Reopen to edit the latest version."
 msgstr "Documento modificato. Riaprilo per modificare l'ultima versione."
@@ -8146,7 +8146,7 @@ msgid "Downgrade at renewal"
 msgstr "Passa al piano inferiore al rinnovo"
 
 #: apps/mobile/app/artifact.tsx
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Download"
@@ -8673,11 +8673,11 @@ msgstr "ogni {n} {unit}"
 msgid "Every {n} hours at :{minute}"
 msgstr "Ogni {n} ore al minuto :{minute}"
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "Every bot in a space reads its memory and keeps it up to date."
 msgstr "Ogni bot di uno spazio legge la sua memoria e la tiene aggiornata."
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "Every bot reads this memory and keeps it up to date."
 msgstr "Ogni bot legge questa memoria e la tiene aggiornata."
 
@@ -10853,7 +10853,7 @@ msgstr "Cartelle di posta"
 msgid "Mailbox"
 msgstr "Casella di posta"
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Main memory"
 msgstr "Memoria principale"
@@ -11162,7 +11162,7 @@ msgstr "I membri possono creare bot"
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/settings/settings-nav.ts
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Memory"
@@ -12542,7 +12542,7 @@ msgid "Nothing is waiting on you here."
 msgstr "Non c'è nulla in attesa di te qui."
 
 #: apps/mobile/app/(settings)/memory.tsx
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Nothing remembered yet"
 msgstr "Nulla di memorizzato ancora"
@@ -15448,7 +15448,7 @@ msgstr "Sabato"
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -16383,7 +16383,7 @@ msgstr "Bot condivisi"
 msgid "Shared logins"
 msgstr "Accessi condivisi"
 
-#: apps/web/src/pages/settings/notes/SharedNotesSettings.tsx
+#: apps/web/src/pages/settings/SharedNotesSettings.tsx
 msgid "Shared memory"
 msgstr "Memoria condivisa"
 
