@@ -131,13 +131,14 @@ test("the preview shows progress while a running computer's screen connects", as
   });
   await rpc(page, "computer/boot", { botId: activeBotId(page) });
   await openBotPanel(page);
-  const preview = page.getByTestId("computer-preview");
+  const panel = page.getByTestId("side-panel");
+  const preview = panel.getByTestId("computer-preview");
   await expect.poll(() => heldScreens.length).toBeGreaterThan(0);
   await expect(preview.getByText("Connecting to the screen…")).toBeVisible();
   await captureScreenshot(page, testInfo, "computer-connecting-screen");
 
   const restartConfirm = page.getByRole("alertdialog");
-  await preview.getByRole("button", { name: "Computer actions", exact: true }).click();
+  await panel.getByRole("button", { name: "Computer actions", exact: true }).click();
   await page.getByRole("menuitem", { name: "Force restart computer", exact: true }).click();
   await expect(restartConfirm).toContainText("Force restart computer?");
   await restartConfirm.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -150,7 +151,7 @@ test("the preview shows progress while a running computer's screen connects", as
   await Promise.all(heldScreens.map((route) => route.fulfill({ json: { json: { url: null } } })));
   await expect(preview.getByRole("alert")).toContainText("Screen not connected");
   await captureScreenshot(page, testInfo, "computer-disconnected");
-  await preview.getByRole("button", { name: "Computer actions" }).click();
+  await panel.getByRole("button", { name: "Computer actions" }).click();
   await expect(page.getByRole("menuitem", { name: "Force restart computer" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Restore last save" })).toBeVisible();
   await captureScreenshot(page, testInfo, "computer-recovery-menu");
@@ -159,7 +160,7 @@ test("the preview shows progress while a running computer's screen connects", as
   await expect(preview.locator("iframe")).toHaveAttribute("src", screenUrl);
 
   await preview.hover();
-  await preview.getByTestId("computer-preview-open").click();
+  await panel.getByTestId("computer-preview-open").click();
   const chrome = page.getByTestId("computer-chrome");
   await expect(chrome).toBeVisible();
   const screen = page.locator('iframe[title="Bot screen"]');

@@ -205,7 +205,9 @@ test("Multiview acts on the bot each tile shows, even with four over plain HTTP"
   await box.fill("hello there");
   await box.press("Enter");
   const tile = workspace.getByTestId(`multiview-tile-${scoutId}`);
-  await expect(tile.getByText("done. i handled: hello there")).toBeVisible({ timeout: 30_000 });
+  await expect(
+    tile.getByTestId("message-bot-bubble").getByText("done. i handled: hello there"),
+  ).toBeVisible({ timeout: 30_000 });
   await read;
   const row = page.getByTestId("bots-sidebar").locator("[data-roster-bot-id]");
   await expect(row.filter({ hasText: "Scout" })).not.toContainText("(unread)");

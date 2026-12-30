@@ -63,12 +63,9 @@ test("the chat header floats over the transcript", async ({ page }, testInfo) =>
   // The header stays above the fade, so its pills never blur.
   expect(Number(layout.headerZ)).toBeGreaterThan(Number(layout.fadeZ));
 
-  const effect = await fade.evaluate((element) => {
-    const before = getComputedStyle(element, "::before");
-    return { filter: before.backdropFilter, mask: before.maskImage };
-  });
-  expect(effect.filter).toContain("blur(20px)");
-  expect(effect.mask).toContain("linear-gradient");
+  expect(await fade.evaluate((element) => getComputedStyle(element).backgroundImage)).toContain(
+    "linear-gradient",
+  );
 
   const header = await page.getByTestId("bot-settings-trigger").boundingBox();
   const scroller = await transcript.boundingBox();

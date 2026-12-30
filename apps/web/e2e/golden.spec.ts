@@ -14,14 +14,9 @@ import {
   openIntegrations,
   realSandboxTimeout,
   rpc,
+  sidebarBotButton,
   signup,
 } from "./helpers/helpers";
-
-function sidebarBotButton(page: Page, name: RegExp | string) {
-  return page.locator("[data-sidebar-group] [data-roster-bot-id]").filter({
-    has: page.locator("[data-roster-bot-name]").filter({ hasText: name }),
-  });
-}
 
 test("takeover, routine, plugins, and export are reachable", async ({ page }, testInfo) => {
   const stamp = Date.now();
@@ -440,7 +435,9 @@ test("sign-in, spawn, and stop work in the shell", async ({ page }, testInfo) =>
       (pathname === "/rpc/messaging/installations/list" ||
         pathname === "/rpc/models/credentials" ||
         pathname === "/rpc/routines/list" ||
-        pathname === "/rpc/collections/list") &&
+        pathname === "/rpc/collections/list" ||
+        pathname === "/rpc/onboarding/checklist" ||
+        pathname === "/api/fleet/inbox") &&
       request.failure()?.errorText === "net::ERR_ABORTED"
     ) {
       abortedLookups.add(pathname);

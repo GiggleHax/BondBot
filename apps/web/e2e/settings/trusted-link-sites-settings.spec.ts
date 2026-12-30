@@ -11,6 +11,8 @@ test("lists a trusted site in Settings and removes it", async ({ page }, testInf
   await signup(page, `trusted-sites-${Date.now()}@rakazo.test`, "password12", "Trusted sites");
   await completeOnboarding(page);
   await rpc(page, "trustedLinkSites/trust", { url: "https://example.com/" });
+  // Trusted outside the page, which may already hold the list it read before.
+  await page.reload();
   const settings = await openUserSettings(page);
   const group = settings.getByTestId("trusted-link-sites");
   const remove = group.getByRole("button", { name: "Remove example.com", exact: true });
