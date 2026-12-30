@@ -5,6 +5,8 @@ import { createRoot } from "react-dom/client";
 import type { NavigateFunction } from "react-router-dom";
 import { BrowserRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// Creating a bot loads this in the background; loaded here, it cannot outlive the tests.
+import "../../lib/preferences/bot-sound-assignments-pref";
 import type { RpcClient } from "../../lib/query/rpc";
 import { createBotInSpace } from "./bots/create-bot-in-space";
 import type * as SpaceSwitch from "./space-switch";
