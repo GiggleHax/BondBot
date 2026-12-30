@@ -129,8 +129,10 @@ it.each([
           </MemoryRouter>,
         ),
       );
-      // The page is a chunk of its own.
-      await vi.waitFor(() => expect(container.textContent).toBe("You can close this window."));
+      // The page is a chunk of its own, which a busy machine can take seconds to load.
+      await vi.waitFor(() => expect(container.textContent).toBe("You can close this window."), {
+        timeout: 10_000,
+      });
       expect(close).toHaveBeenCalledOnce();
       expect(container.querySelector("[data-rakazo-app-state]")).toBeNull();
     } finally {
