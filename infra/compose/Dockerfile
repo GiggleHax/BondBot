@@ -68,6 +68,8 @@ RUN pnpm --filter @rakazo/db generate
 # leave the copied tree unreadable to USER node at runtime. Copy only what the server build uses.
 COPY --chmod=755 tsconfig.base.json ./
 COPY --chmod=755 scripts/build-server.mjs scripts/
+# BondBot: the server bundle carries the web version it ships with.
+COPY --chmod=755 apps/web/src/lib/bondbot-version.ts apps/web/src/lib/
 COPY --chmod=755 packages/adapter-kit packages/adapter-kit
 COPY --chmod=755 packages/adapters packages/adapters
 COPY --chmod=755 packages/auth packages/auth
@@ -99,6 +101,8 @@ COPY --chmod=755 packages/ui-web packages/ui-web
 COPY --chmod=755 packages/adapters/src/providers/computer/wuying packages/adapters/src/providers/computer/wuying
 COPY --chmod=755 packages/adapters/src/models/model-provider-registry.ts packages/adapters/src/models/
 COPY --chmod=755 apps/web apps/web
+# BondBot: release notes shown after an update; the web build falls back to none without it.
+COPY --chmod=755 docs/bondbot/CHANGELOG-BONDBOT.md docs/bondbot/
 RUN RAKAZO_ALLOW_DEV_SECRETS=1 pnpm --filter @rakazo/web build
 RUN rm -rf apps/web/node_modules
 
