@@ -342,7 +342,7 @@ test("takeover, routine, plugins, and export are reachable", async ({ page }, te
       endpoint,
     );
     await dialog.getByRole("button", { name: "Close MCP servers" }).click();
-    await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+    await openIntegrations(page);
   }
   await addRemoteServer("Browser MCP", "https://mcp.example.test/mcp");
 

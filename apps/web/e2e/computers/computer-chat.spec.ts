@@ -27,7 +27,7 @@ test("the chat stays usable beside the fullscreen computer", async ({ page }, te
   await openBotPanel(page);
   const preview = page.getByTestId("computer-preview");
   await preview.hover();
-  await preview.getByTestId("computer-preview-open").click();
+  await page.getByTestId("side-panel").getByTestId("computer-preview-open").click();
   const chrome = page.getByTestId("computer-chrome");
   await expect(chrome).toBeVisible();
   await captureScreenshot(page, testInfo, "computer-chat-hidden");
@@ -71,7 +71,7 @@ test("the chat stays usable beside the fullscreen computer", async ({ page }, te
 
   // The panel is behind the computer, even one left open there, so the chat's name leaves it.
   await preview.hover();
-  await preview.getByTestId("computer-preview-open").click();
+  await page.getByTestId("side-panel").getByTestId("computer-preview-open").click();
   await expect(chrome.getByRole("button", { name: "Hide chat", exact: true })).toBeVisible();
   await page.getByTestId("bot-settings-trigger").click();
   await expect(chrome).toHaveCount(0);

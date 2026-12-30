@@ -162,7 +162,7 @@ async function updatesVisibleTo(
 }
 
 export function computerRoutes(ctx: RouterContext) {
-  const { deps, repos, taughtSkills, authed } = ctx;
+  const { deps, taughtSkills, authed } = ctx;
   // Routes that start or change the computer make a member's own on first use; reads do not.
   const computerBot = (actor: Actor, botId: string) =>
     getComputerBot(deps, actor, botId, { create: true });
@@ -261,7 +261,7 @@ export function computerRoutes(ctx: RouterContext) {
       ),
       // A reading only: it never wakes the computer, delays its idle sleep, or marks it gone.
       stats: authed.computer.stats.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
+        const bot = await getComputerBot(deps, context.actor, input.botId);
         const computer = bot.computer;
         if (computer?.state !== "running" || !computer.providerRef) return null;
         try {
