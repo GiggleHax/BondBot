@@ -107,6 +107,7 @@ async function safeBody(res: Response, signal?: AbortSignal): Promise<string> {
 }
 
 const STATS_TIMEOUT_MS = 10_000;
+const SET_VPN_TIMEOUT_MS = 12_000;
 
 async function readSandboxJson<T>(
   res: Response,
@@ -837,6 +838,24 @@ export class DockerSandboxProvider implements SandboxProvider {
     // Only the supervisor's missing-computer answer means already deleted.
     if (res.status === 404 && body.includes("computer not found")) return;
     throw new Error(`sandbox destroy failed: ${res.status} ${body}`.trim());
+  }
+
+  async setVpn(
+    homeKey: string,
+    policy: { profile: string | null; locked: boolean },
+    context: AdapterContext,
+  ) {
+    const res = await this.send(`/vpn/homes/${encodeURIComponent(homeKey)}`, {
+      method: "PUT",
+      headers: { ...this.headers(context), "content-type": "application/json" },
+      body: JSON.stringify(policy),
+      signal: deadlineSignal(SET_VPN_TIMEOUT_MS, context.signal),
+    });
+    if (!res.ok) {
+      const detail = await safeBody(res, context.signal);
+      throw new Error(`VPN update failed: ${res.status} ${detail}`.trim());
+    }
+    cancelResponseBody(res);
   }
 
   async rotateVpn(

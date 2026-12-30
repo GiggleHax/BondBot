@@ -1,5 +1,5 @@
 import * as z from "zod";
-import type { PrismaClient } from "../database/client.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
 
 const VpnFallbackProfilesSchema = z.array(z.string().min(1).max(64)).max(10);
@@ -16,9 +16,20 @@ export function readVpnFallbackProfiles(computerId: string, raw: unknown): strin
   );
 }
 
-export async function listPendingVpnSwitchPrompts(prisma: PrismaClient, spaceId: string) {
+/** Prompts a person may see and answer: on a private bot, only those of their own computer. */
+export function vpnPromptsVisibleTo(userId: string) {
+  return {
+    computer: { OR: [{ scope: { not: "member" } }, { userId }] },
+  } satisfies Prisma.VpnSwitchPromptWhereInput;
+}
+
+export async function listPendingVpnSwitchPrompts(
+  prisma: PrismaClient,
+  spaceId: string,
+  userId: string,
+) {
   return prisma.vpnSwitchPrompt.findMany({
-    where: { spaceId, status: "pending" },
+    where: { spaceId, status: "pending", ...vpnPromptsVisibleTo(userId) },
     orderBy: { createdAt: "desc" },
     take: 50,
   });

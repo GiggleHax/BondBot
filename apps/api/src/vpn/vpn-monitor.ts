@@ -90,6 +90,7 @@ export async function evaluateVpnStatusSnapshot(
         vpnLocked: true,
         vpnFallbackProfiles: true,
         vpnAutoFallback: true,
+        memberBotId: true,
         bots: {
           where: { archivedAt: null },
           orderBy: { createdAt: "asc" },
@@ -156,7 +157,7 @@ export async function evaluateVpnStatusSnapshot(
     const visibleProfiles = status.profiles.filter((p) => !p.owner || p.owner === computer.spaceId);
     const configuredFallbacks = readVpnFallbackProfiles(computer.id, computer.vpnFallbackProfiles);
     const selection = nextHealthyFallback(primaryId, configuredFallbacks, visibleProfiles);
-    const botId = computer.bots[0]?.id ?? null;
+    const botId = computer.bots[0]?.id ?? computer.memberBotId ?? null;
     const failureReason = primaryProfile?.failReason ?? bridgeState.state;
 
     if (computer.vpnAutoFallback && selection?.isConfiguredFallback) {

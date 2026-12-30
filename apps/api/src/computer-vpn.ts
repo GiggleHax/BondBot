@@ -31,7 +31,7 @@ export interface SupervisorVpnEnv {
   sandboxSupervisorToken?: string;
 }
 
-interface SupervisorVpnBridgeState {
+export interface SupervisorVpnBridgeState {
   bridge: string;
   profile: string | null;
   locked: boolean;
@@ -727,7 +727,10 @@ export async function removeVpnProfile(
     );
   }
   const users = await prisma.bot.findMany({
-    where: { spaceId, computer: { vpnProfile: id } },
+    where: {
+      spaceId,
+      OR: [{ computer: { vpnProfile: id } }, { memberComputers: { some: { vpnProfile: id } } }],
+    },
     select: { name: true, archivedAt: true },
     orderBy: { name: "asc" },
   });

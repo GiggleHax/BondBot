@@ -144,6 +144,31 @@ async function computerOwnerLocale(
   }
 }
 
+/**
+ * Puts a member's own computer on its VPN before its machine starts: the host learns of it here
+ * when the computer is new. One with the Kill Switch on never starts without it.
+ */
+async function applyMemberComputerVpn(
+  deps: Pick<ComputerLifecycleDeps, "prisma" | "sandbox">,
+  computerId: string,
+  context: AdapterContext,
+): Promise<void> {
+  const computer = await deps.prisma.computer.findUniqueOrThrow({
+    where: { id: computerId },
+    select: { homeKey: true, vpnProfile: true, vpnLocked: true },
+  });
+  if (!computer.vpnProfile && !computer.vpnLocked) return;
+  const policy = { profile: computer.vpnProfile, locked: computer.vpnLocked };
+  try {
+    if (!deps.sandbox.setVpn) throw new Error("This computer's provider has no VPN support");
+    await deps.sandbox.setVpn(computer.homeKey, policy, context);
+  } catch (error) {
+    if (computer.vpnLocked)
+      throw new Error("Refusing to start a VPN-locked computer without its VPN", { cause: error });
+    getLogger().warn("computer.vpn_unavailable", { "computer.id": computerId, error });
+  }
+}
+
 export async function provisionComputer(
   deps: ComputerLifecycleDeps & { notifications?: NotificationProvider },
   computerId: string,
@@ -546,6 +571,8 @@ export async function provisionComputer(
     const requestMachine = async (provisionContext: AdapterContext) => {
       const start = performance.now();
       try {
+        if (existing.scope === "member")
+          await applyMemberComputerVpn(deps, computerId, provisionContext);
         return await provisionAt(size, trial, provisionContext);
       } catch (error) {
         // A provider that cannot move the computer to the plan's size starts it at the size it has.

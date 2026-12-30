@@ -70,6 +70,7 @@ import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/r
 import { changedBotSettings, proactiveSettingsChange } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
+import { applyBotVpnToMemberComputers } from "../vpn/member-computer-vpn.js";
 import { vaultRoutes } from "./bondbot/vault-routes.js";
 import { botDetailsRoutes } from "./bot-details.js";
 import { botTemplateRoutes } from "./bot-templates.js";
@@ -521,6 +522,7 @@ export function botsRoutes(ctx: RouterContext) {
           if (input.mode === "team") {
             await clearOrphanDedicatedVpn(deps.prisma, deps.env, previousComputer, bot.id);
           }
+          await applyBotVpnToMemberComputers(deps.prisma, deps.env, bot.id);
         }
         return bot;
       }),

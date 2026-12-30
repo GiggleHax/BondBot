@@ -227,6 +227,7 @@ export async function refreshComputerProvider(sandbox: SandboxProvider) {
 /** Resolve settings per operation; retain only the adapter for each current ciphertext. */
 export class ConfiguredSandbox implements SandboxProvider {
   readonly rotateVpn?: SandboxProvider["rotateVpn"];
+  readonly setVpn?: SandboxProvider["setVpn"];
   readonly pageBrowser: NonNullable<SandboxProvider["pageBrowser"]> = async (
     computer,
     request,
@@ -292,6 +293,8 @@ export class ConfiguredSandbox implements SandboxProvider {
     });
     if (primary.rotateVpn)
       this.rotateVpn = (homeKey, request, context) => primary.rotateVpn!(homeKey, request, context);
+    if (primary.setVpn)
+      this.setVpn = (homeKey, policy, context) => primary.setVpn!(homeKey, policy, context);
   }
   /** Rereads everything now; a save on this instance calls it so its change applies at once. */
   async refresh() {

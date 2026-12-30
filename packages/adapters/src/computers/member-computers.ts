@@ -71,12 +71,30 @@ async function createMemberComputer(
         WHERE b.id = ${bot.id} AND b."conversationMode" = 'private' AND b."archivedAt" IS NULL
         FOR SHARE OF b, m`;
       if (live.length !== 1) throw new PrivateChatComputerOffError();
+      // VPN and Kill Switch are the bot's settings. Read under the lock, so a change to them
+      // either is in this copy or finds the new computer.
+      const { computer: settings } = await tx.bot.findUniqueOrThrow({
+        where: { id: bot.id },
+        select: {
+          computer: {
+            select: {
+              vpnProfile: true,
+              vpnLocked: true,
+              vpnFallbackProfiles: true,
+              vpnAutoFallback: true,
+            },
+          },
+        },
+      });
       return ensureComputerRecord(tx, {
         mode: "member",
         spaceId: bot.spaceId,
         userId,
         botId: bot.id,
         kind: bot.computer.kind,
+        ...(settings && {
+          vpn: { ...settings, vpnFallbackProfiles: settings.vpnFallbackProfiles ?? [] },
+        }),
       });
     }),
   );
@@ -105,6 +123,11 @@ export async function deleteRetiredMemberComputer(
   if (!computer) return;
   if (computer.providerRef)
     await deps.sandbox.destroy(toComputerRef(computer), context, { requireRemoval: true });
+  if (deps.sandbox.setVpn && (computer.vpnProfile || computer.vpnLocked))
+    await bestEffort(
+      "clear a deleted member computer's VPN",
+      deps.sandbox.setVpn(computer.homeKey, { profile: null, locked: false }, context),
+    );
   await recordComputerRunEnd(deps.prisma, computer, "deleted");
   await removeAgentHome(deps.home, computer.homeKey, deps.dataDir);
   await deps.prisma.computer.deleteMany({ where: { id: computer.id } });

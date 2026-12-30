@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { switchBotComputer } from "@rakazo/adapters";
+import type { Actor } from "@rakazo/contracts";
 import { fallbackProfilesAfterSwitch, normalizeFallbackProfiles } from "@rakazo/core";
 import {
   assertCanChangeBot,
@@ -8,6 +9,7 @@ import {
   readVpnFallbackProfiles,
   resolvePendingPromptsForComputer,
   resolveVpnSwitchPromptAtomic,
+  vpnPromptsVisibleTo,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { canManageBondbotUpdate } from "../../bondbot-update/bondbot-update-service.js";
@@ -24,23 +26,12 @@ import {
   setupSupervisorVpn,
   testVpnProfile,
 } from "../../computer-vpn.js";
+import {
+  applyBotVpnToMemberComputers,
+  COMPUTER_VPN_SELECT,
+  viewerVpnComputer,
+} from "../../vpn/member-computer-vpn.js";
 import type { RouterContext } from "../context.js";
-
-const BOT_VPN_SELECT = {
-  id: true,
-  computer: {
-    select: {
-      id: true,
-      scope: true,
-      homeKey: true,
-      state: true,
-      vpnProfile: true,
-      vpnLocked: true,
-      vpnFallbackProfiles: true,
-      vpnAutoFallback: true,
-    },
-  },
-} as const;
 
 export function computerVpnRoutes(ctx: RouterContext) {
   const { deps, repos, authed } = ctx;
@@ -53,10 +44,15 @@ export function computerVpnRoutes(ctx: RouterContext) {
     const [bots, supervisorStatus, pendingPrompts] = await Promise.all([
       deps.prisma.bot.findMany({
         where: { spaceId: actor.spaceId, archivedAt: null },
-        select: BOT_VPN_SELECT,
+        select: {
+          id: true,
+          conversationMode: true,
+          computer: { select: COMPUTER_VPN_SELECT },
+          memberComputers: { where: { userId: actor.userId }, select: COMPUTER_VPN_SELECT },
+        },
       }),
       overrideSupervisorStatus ?? fetchSupervisorVpnStatus(deps.env),
-      listPendingVpnSwitchPrompts(deps.prisma, actor.spaceId),
+      listPendingVpnSwitchPrompts(deps.prisma, actor.spaceId, actor.userId),
     ]);
     // Skip admin DB lookup when VPN + Kill Switch are already operational.
     const needsSetupPermissionCheck =
@@ -66,12 +62,19 @@ export function computerVpnRoutes(ctx: RouterContext) {
       overrideCanManage ??
       (needsSetupPermissionCheck ? await canManageBondbotUpdate(deps, actor) : undefined);
     return assembleVpnOverview(
-      bots,
+      bots.map((bot) => ({ id: bot.id, computer: viewerVpnComputer(bot) })),
       supervisorStatus,
       actor.spaceId,
       canManageSetup,
       pendingPrompts,
     );
+  }
+
+  /** Carries a private bot's new VPN to its members' computers; answers the caller's own, if any. */
+  async function applyToMembers(actor: Actor, botId: string, scope: string) {
+    const members = await applyBotVpnToMemberComputers(deps.prisma, deps.env, botId);
+    const own = members.find(({ computer }) => computer.userId === actor.userId);
+    return own && buildBotVpnStatus(botId, { ...own.computer, scope }, own.bridge, null, null);
   }
 
   return {
@@ -169,16 +172,7 @@ export function computerVpnRoutes(ctx: RouterContext) {
           vpnFallbackProfiles: nextFallbacks,
           vpnAutoFallback: nextAutoFallback,
         },
-        select: {
-          id: true,
-          scope: true,
-          homeKey: true,
-          state: true,
-          vpnProfile: true,
-          vpnLocked: true,
-          vpnFallbackProfiles: true,
-          vpnAutoFallback: true,
-        },
+        select: COMPUTER_VPN_SELECT,
       });
 
       if (input.profile !== bot.computer.vpnProfile) {
@@ -188,12 +182,19 @@ export function computerVpnRoutes(ctx: RouterContext) {
         });
       }
 
-      return buildBotVpnStatus(bot.id, updatedComputer, bridgeState, null, null);
+      return (
+        (await applyToMembers(context.actor, bot.id, updatedComputer.scope)) ??
+        buildBotVpnStatus(bot.id, updatedComputer, bridgeState, null, null)
+      );
     }),
     resolveVpnSwitchPrompt: authed.computer.resolveVpnSwitchPrompt.handler(
       async ({ context, input }) => {
         const prompt = await deps.prisma.vpnSwitchPrompt.findFirst({
-          where: { id: input.promptId, spaceId: context.actor.spaceId },
+          where: {
+            id: input.promptId,
+            spaceId: context.actor.spaceId,
+            ...vpnPromptsVisibleTo(context.actor.userId),
+          },
           include: {
             computer: {
               select: {
@@ -286,13 +287,15 @@ export function computerVpnRoutes(ctx: RouterContext) {
       const bot = await repos.getBot(context.actor, input.botId);
       if (!bot.computer) throw new IsolationError();
       await assertCanChangeBot(deps.prisma, context.actor, bot);
-      return rotateBotComputerVpn(
+      const rotated = await rotateBotComputerVpn(
         deps.prisma,
         deps.env,
         context.actor.spaceId,
         { id: bot.id, computer: bot.computer },
         input,
       );
+      const own = await applyToMembers(context.actor, bot.id, bot.computer.scope);
+      return own ? { ...rotated, status: own } : rotated;
     }),
     clearVpnCooldown: authed.computer.clearVpnCooldown.handler(({ context, input }) =>
       clearSupervisorVpnCooldown(deps.env, context.actor.spaceId, input.id, input.domain),
