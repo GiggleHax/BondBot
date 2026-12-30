@@ -166,6 +166,24 @@ describe("saves", () => {
     await expect(eventRefresh).resolves.toBe("second");
   });
 
+  it("finishes a refresh when the only screen showing that data closes", async () => {
+    const queryKey = key("fresh-closing-screen-test");
+    client.setQueryData(queryKey, "before change");
+    const read = deferred<string>();
+    const queryFn = vi.fn(({ signal }: { signal: AbortSignal }) => {
+      signal.addEventListener("abort", () => read.reject(signal.reason));
+      return read.promise;
+    });
+    const close = new QueryObserver(client, { queryKey, staleTime: Infinity, queryFn }).subscribe(
+      () => {},
+    );
+    const refresh = fetchFresh(client, { queryKey, queryFn });
+    await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+    close();
+    read.resolve("after change");
+    await expect(refresh).resolves.toBe("after change");
+  });
+
   it("isolates in-flight refresh tracking per QueryClient", async () => {
     const clientA = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const clientB = new QueryClient({ defaultOptions: { queries: { retry: false } } });

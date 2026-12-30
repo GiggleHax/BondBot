@@ -1,6 +1,6 @@
 import type { NotificationResumeReason } from "@rakazo/contracts";
 import type { DataTag, QueryClient, QueryFunction, QueryKey } from "@tanstack/query-core";
-import { hashKey, isCancelledError } from "@tanstack/query-core";
+import { hashKey, isCancelledError, QueryObserver } from "@tanstack/query-core";
 
 type NotificationResumeState = {
   cursor: string;
@@ -113,7 +113,16 @@ export async function fetchFresh<T, E>(
   const run = (async () => {
     try {
       await client.cancelQueries({ queryKey: options.queryKey, exact: true });
-      return await client.fetchQuery({ ...options, staleTime: 0 });
+      // A read stops with its last observer, so closing the screen that shows this data would
+      // otherwise end the refresh with the value from before the change.
+      const release = new QueryObserver<T, E>(client, { ...options, enabled: false }).subscribe(
+        () => undefined,
+      );
+      try {
+        return await client.fetchQuery({ ...options, staleTime: 0 });
+      } finally {
+        release();
+      }
     } catch (error) {
       const newer = freshAnswers.get(key);
       // A newer refresh of the same data cancelled this one; its answer is newer still.
