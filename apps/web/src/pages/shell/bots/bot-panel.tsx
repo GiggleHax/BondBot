@@ -791,8 +791,7 @@ export function BotSettings({
               vpn={vpn}
             />
           ) : null}
-          {/* Off in private chats, so the panel shows no computer to wake. */}
-          {computer && bot.conversationMode !== "private" ? (
+          {computer ? (
             <PanelSection label={<Trans>Computer</Trans>}>
               {computer}
               <ComputerTimeLimit botId={bot.id} />
