@@ -50,6 +50,7 @@ const ReplySnapshotSchema = z.object({
   lastSteeringResetAt: z.number().optional(),
   turnStartedAtMs: z.number().optional(),
   toolFinishedAt: z.array(z.tuple([z.string(), z.string()])).optional(),
+  toolPictures: z.array(z.tuple([z.string(), z.array(z.string())])).optional(),
 });
 export type ReplySnapshot = z.infer<typeof ReplySnapshotSchema>;
 
@@ -70,6 +71,7 @@ export function snapshotReply(reply: ReplyState): ReplySnapshot {
     toolOutcomes: [...reply.toolOutcomes],
     toolFinishedAt: [...reply.toolFinishedAt],
     toolStepCalls: [...reply.toolStepCalls],
+    ...(reply.toolPictures ? { toolPictures: [...reply.toolPictures] } : {}),
     ...(reply.toolUsage ? { toolUsage: [...reply.toolUsage] } : {}),
     keptResultChars: reply.keptResultChars,
     ...(shot && {
@@ -121,6 +123,7 @@ export function restoreReply(reply: ReplyState, saved: unknown, runId: string): 
     toolFinishedAt,
     toolStepCalls,
     toolUsage,
+    toolPictures,
     version: _,
     ...rest
   } = parsed.data;
@@ -129,6 +132,7 @@ export function restoreReply(reply: ReplyState, saved: unknown, runId: string): 
   reply.toolFinishedAt = new Map(toolFinishedAt);
   reply.toolStepCalls = new Map(toolStepCalls);
   if (toolUsage) reply.toolUsage = new Map(toolUsage);
+  if (toolPictures) reply.toolPictures = new Map(toolPictures);
   const mimeType = latestScreenshot && storedImageMimeType(latestScreenshot.mimeType);
   if (latestScreenshot && mimeType)
     reply.latestScreenshot = {

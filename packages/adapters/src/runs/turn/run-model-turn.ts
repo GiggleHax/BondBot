@@ -60,6 +60,7 @@ import { finishCheckSettings, runChecksFinish } from "./finish-check.js";
 import { responseTiming } from "./response-timing.js";
 import { consumeRunEvents } from "./run-turn.js";
 import { claimRunSteering } from "./run-turn-images.js";
+import { keepStepPictures } from "./step-pictures.js";
 import { appendToolCompletionAudit, toolCompletionOutcome } from "./tool-completion-audit.js";
 import { toolResultFingerprint } from "./tool-loop.js";
 import { keepToolStepResult } from "./tool-step-calls.js";
@@ -579,18 +580,21 @@ function modelTurnRequest(
       if (finishedAt) state.reply.toolFinishedAt.set(completion.executionId, finishedAt);
       keepToolStepResult(state.reply, completion, runSecrets);
       keepDisplayToolResult(state.reply, completion, runSecrets);
-      const audited = appendToolCompletionAudit(
-        deps,
-        {
-          spaceId: run.spaceId,
-          threadId: thread.id,
-          botId: bot.id,
-          runId,
-        },
-        completion,
-        runSecrets,
-        finishedAt,
-      );
+      const audit = (pictures?: string[]) =>
+        appendToolCompletionAudit(
+          deps,
+          {
+            spaceId: run.spaceId,
+            threadId: thread.id,
+            botId: bot.id,
+            runId,
+          },
+          completion,
+          runSecrets,
+          finishedAt,
+          { pictures },
+        );
+      const audited = keepStepPictures(ctx, completion)?.then(audit) ?? audit();
       state.toolResults.set(
         completion.executionId,
         toolResultFingerprint(completion.result, completion.error),

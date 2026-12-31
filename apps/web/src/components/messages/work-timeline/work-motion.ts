@@ -59,7 +59,7 @@ export function captureFold(root: HTMLElement): FoldStart | null {
   const view = transcript.getBoundingClientRect();
   const rows: Leaving[] = [];
   const dots: LeavingDot[] = [];
-  for (const row of root.querySelectorAll<HTMLElement>("[data-work-row]")) {
+  for (const row of root.querySelectorAll<HTMLElement>("[data-work-row]:not([aria-hidden])")) {
     const rect = row.getBoundingClientRect();
     if (!onScreen(rect, view)) continue;
     rows.push({ node: lifelessCopy(row), rect, scrolled: scrollTops(row) });

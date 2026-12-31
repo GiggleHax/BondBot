@@ -3,6 +3,12 @@
 Version is shown at the top left of the sidebar (apps/web/src/lib/bondbot-version.ts). Bump it on every deploy.
 Format: major.minor.patch (patch = small fix, minor = new feature, major = big change).
 
+## v0.47.0 / 1.49.0 (2026-12-31)  Calmer Chat & Step Pictures
+
+- **Code stays folded**: while a bot works, each step shows only its title. Click one to see its command and thinking, or turn on **Open steps while working** in the BondBot settings to have them open by themselves.
+- **See what the bot sees**: pictures a bot opens, fetches or captures appear as a row of thumbnails above its reply, and open full size. Only the person who started the run can open them.
+- **Smoother steps**: steps slide into the list, and it no longer shrinks and grows between them.
+
 ## v0.46.1 / 1.48.1 (2026-12-30)  Private Bot VPN & Fixes
 
 - **VPN on private bots**: a VPN and Kill Switch set on a private bot now cover each member's own computer. Before, they only covered the bot's shared computer, so members' traffic went out directly. With the Kill Switch on, a member's computer does not start without its VPN.

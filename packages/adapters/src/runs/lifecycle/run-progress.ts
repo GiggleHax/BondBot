@@ -242,6 +242,7 @@ export function withReplyToolOutcomes(
         ...(finishedAt ? { finishedAt } : {}),
         title,
         detail,
+        pictures: reply.toolPictures?.get(executionId),
       };
     }),
   );

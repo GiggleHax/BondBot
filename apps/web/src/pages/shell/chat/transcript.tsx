@@ -66,7 +66,7 @@ import { PointPanelContext } from "../point-ask/point-panel-context";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
 import { helperRowKey } from "./helper-details";
 import type { GalleryImage } from "./image-gallery";
-import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
+import { galleryImageKey, ImageGalleryProvider, stepGalleryImages } from "./image-gallery";
 import { JumpToLatest, useUnseenReplies } from "./jump/JumpToLatest";
 import { isHandoff, messageFrame, stabilizeReactionMaps, useTranscriptRows } from "./message-frame";
 import { MessageReactionChips } from "./message-reaction-chips";
@@ -291,21 +291,24 @@ export const Transcript = memo(function Transcript({
   const galleryImages = useMemo(() => {
     const seen = new Set<string>();
     const images: GalleryImage[] = [];
+    const add = (image: GalleryImage) => {
+      const key = galleryImageKey(image);
+      if (seen.has(key)) return;
+      seen.add(key);
+      images.push(image);
+    };
     for (const message of messages) {
+      for (const image of stepGalleryImages(message, artifactTarget)) add(image);
       for (const block of message.blocks) {
         if (block.kind !== "image") continue;
-        const image = {
+        add({
           artifactId: block.artifactId,
           name: block.name,
           mimeType: block.mimeType,
           target: artifactTarget,
           threadId: message.threadId,
           messageId: message.id,
-        };
-        const key = galleryImageKey(image);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        images.push(image);
+        });
       }
     }
     return images;

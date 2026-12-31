@@ -17,7 +17,10 @@ import {
 } from "react";
 import { webLogoAvatarActivity } from "../../../lib/bots/logo-avatar-activity";
 import type { ToolKind } from "../../../lib/chat/tool-kind";
-import { typingEffectPreference } from "../../../lib/preferences/chat-style-prefs";
+import {
+  stepDetailsPreference,
+  typingEffectPreference,
+} from "../../../lib/preferences/chat-style-prefs";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { StampTime, stampClockText } from "../StampTime";
 import type { ShellToken } from "./shell-tokens";
@@ -58,6 +61,11 @@ function stepCommand(step: WorkStep): string | undefined {
     : undefined;
 }
 
+/** With code folded away, an untitled command goes by its tool's name instead of its first line. */
+function shownHeading(step: WorkStep, details: boolean): string {
+  return details ? stepHeading(step) : (step.title ?? step.label);
+}
+
 /** Reads the layout just before React changes it, which a function component cannot do. */
 class BeforeFold extends Component<{ open: boolean; capture: () => void }> {
   override getSnapshotBeforeUpdate(previous: { open: boolean }) {
@@ -71,9 +79,10 @@ class BeforeFold extends Component<{ open: boolean; capture: () => void }> {
 }
 
 /**
- * What the bot does for a reply, as a timeline: every step stays listed and the current one is
- * open, with its thinking and the whole command. Once the reply begins it folds into one line,
- * which opens the same list again.
+ * What the bot does for a reply, as a timeline: every step stays listed by its title, and a click
+ * opens its thinking and the whole command (or the current one opens by itself, if that is on in
+ * Settings). Once the reply begins it folds into one line, which opens the same list again. The
+ * pictures the bot looked at stay in view either way.
  */
 export function WorkTimeline({
   work,
@@ -81,6 +90,7 @@ export function WorkTimeline({
   replying = false,
   finishedAt,
   face,
+  pictures,
   loadUsage,
   latestRun,
 }: {
@@ -92,6 +102,8 @@ export function WorkTimeline({
   finishedAt?: string;
   /** The working bot, where no name stands above the message. */
   face?: ReactNode;
+  /** What the bot looked at, drawn under the first line. */
+  pictures?: ReactNode;
   /** Fetches what each of a finished reply's tool steps was given and returned. */
   loadUsage?: LoadUsage;
   /** While live: the run, to tell when it is thinking. */
@@ -103,7 +115,9 @@ export function WorkTimeline({
   const panelId = useId();
   // One shared 1s clock for both Header and Steps so live timelines tick in lockstep.
   const now = useNow(live ? 1_000 : null);
-  const folded = !live || replying;
+  const details = stepDetailsPreference.use();
+  // Before the first step there is only thinking to show, which the first line already says.
+  const folded = !live || replying || (!details && work.steps.length === 0);
   // A click decides until the work moves on to its next phase.
   const [choice, setChoice] = useState<{ folded: boolean; open: boolean } | null>(null);
   const open = choice?.folded === folded ? choice.open : !folded;
@@ -156,12 +170,20 @@ export function WorkTimeline({
       </button>
       {live ? (
         <span role="status" className="sr-only">
-          {work.steps.length > 0 ? stepHeading(work.steps.at(-1)!) : t`Thinking…`}
+          {work.steps.length > 0 ? shownHeading(work.steps.at(-1)!, details) : t`Thinking…`}
         </span>
       ) : null}
       <div ref={setPanel} id={panelId}>
-        <Steps work={work} live={live} now={now} loadUsage={loadUsage} latestRun={latestRun} />
+        <Steps
+          work={work}
+          live={live}
+          now={now}
+          details={details}
+          loadUsage={loadUsage}
+          latestRun={latestRun}
+        />
       </div>
+      {pictures}
     </div>
   );
 }
@@ -201,7 +223,10 @@ function Header({
       />
       <span data-work-label className="flex flex-wrap items-center gap-x-2">
         {live ? (
-          <span className="text-shimmer">
+          <span
+            key={replying ? "reply" : steps.length > 0 ? "work" : "think"}
+            className="text-shimmer"
+          >
             {replying ? (
               <Trans>Replying…</Trans>
             ) : steps.length > 0 ? (
@@ -214,7 +239,7 @@ function Header({
           <span>{steps.length > 0 ? <Trans>Done</Trans> : <Trans>Reasoning</Trans>}</span>
         )}
         {steps.length === 0 ? null : live && !replying ? (
-          <span>
+          <span className="tabular-nums">
             <Trans>step {toolCount}</Trans>
           </span>
         ) : (
@@ -270,20 +295,24 @@ function Steps({
   work,
   live,
   now,
+  details,
   loadUsage,
   latestRun,
 }: {
   work: Work;
   live: boolean;
   now: number;
+  /** The running step opens by itself. */
+  details: boolean;
   loadUsage?: LoadUsage;
   latestRun?: { threadId: string; runId: string };
 }) {
   const { steps, note } = work;
   const typing = typingEffectPreference.use();
-  const reasoning = useTypedText(work.reasoning, typing && live);
+  const reasoning = useTypedText(work.reasoning, typing && live && details);
   const thinking = useRunThinking(latestRun);
   const [all, setAll] = useState(false);
+  const [thinkingShown, setThinkingShown] = useState(false);
   const [shown, setShown] = useState<ReadonlySet<number>>(() => new Set());
   const [usage, setUsage] = useState<UsageState>({ status: "unloaded" });
 
@@ -316,13 +345,19 @@ function Steps({
   const newest = steps.findLastIndex(running);
   const hidden =
     live && !all && steps.length > LIVE_STEP_WINDOW ? steps.length - LIVE_STEP_WINDOW : 0;
+  // The step that just left the list closes up instead of vanishing; ones hidden from the start
+  // never drew.
+  const [hiddenAtFirst] = useState(hidden);
+  const leaving = hidden > hiddenAtFirst ? 1 : 0;
   // A single call's clock is the one the header already shows.
   const headerStamp = !live && steps.length === 1 && timing ? toolActivityStamp(timing) : null;
   const headerClock = headerStamp ? stampClockText(headerStamp.at) : undefined;
 
   const openable = (step: WorkStep, index: number) =>
-    !running(step, index) &&
-    Boolean(stepCommand(step) || thoughtsBefore(index) || (loadUsage && !live));
+    !(details && running(step, index)) &&
+    Boolean(
+      (details ? stepCommand(step) : step.detail) || thoughtsBefore(index) || (loadUsage && !live),
+    );
   const openableRows = steps.flatMap((step, index) => (openable(step, index) ? [index] : []));
   const allOpen = openableRows.length > 0 && openableRows.every((index) => shown.has(index));
   const toggle = (index: number) => {
@@ -344,7 +379,8 @@ function Steps({
           type="button"
           data-testid="tool-rows-hidden"
           onClick={() => setAll(true)}
-          className="ms-6 rounded-md py-0.5 text-body-sm text-muted-foreground hover:text-foreground"
+          data-motion={live ? "enter" : undefined}
+          className="work-earlier ms-6 block rounded-md py-0.5 text-body-sm text-muted-foreground hover:text-foreground"
         >
           <Plural value={hidden} one="+# earlier step" other="+# earlier steps" />
         </button>
@@ -362,8 +398,8 @@ function Steps({
         </button>
       ) : null}
       <ol>
-        {steps.slice(hidden).map((step, offset) => {
-          const index = hidden + offset;
+        {steps.slice(hidden - leaving).map((step, offset) => {
+          const index = hidden - leaving + offset;
           return (
             <StepRow
               // Steps are only ever added at the end.
@@ -371,6 +407,8 @@ function Steps({
               step={step}
               now={now}
               live={live}
+              details={details}
+              leaving={index < hidden}
               running={running(step, index)}
               thoughts={thoughtsBefore(index)}
               headerClock={headerClock}
@@ -381,12 +419,21 @@ function Steps({
             />
           );
         })}
-        {live && !busy && !untimed && !work.writing ? (
+        {live && !untimed && !work.writing && (steps.length > 0 || work.reasoning) ? (
           <Row
             kind="think"
             current
+            live
+            // Its place is kept while a tool runs, so the list does not shrink and grow each time.
+            idle={busy}
             // Before the first step the header already says so.
             title={steps.length > 0 ? <Trans>Thinking…</Trans> : undefined}
+            open={!busy && (details || steps.length === 0 || thinkingShown)}
+            onToggle={
+              !details && steps.length > 0 && thoughtsBefore(steps.length)
+                ? () => setThinkingShown(!thinkingShown)
+                : undefined
+            }
           >
             <Thoughts text={thoughtsBefore(steps.length)} shimmer={thinking} />
           </Row>
@@ -400,6 +447,8 @@ function StepRow({
   step,
   now,
   live,
+  details,
+  leaving,
   running,
   thoughts,
   note,
@@ -411,6 +460,8 @@ function StepRow({
   step: WorkStep;
   now: number;
   live: boolean;
+  details: boolean;
+  leaving: boolean;
   running: boolean;
   thoughts: string;
   note?: string;
@@ -428,13 +479,14 @@ function StepRow({
       ? usage.steps[step.source.step]?.slice(step.source.from, step.source.from + step.count)
       : undefined;
   const showDetail = step.kind === "shell" || !calls?.some((call) => call?.arguments);
-  const command = showDetail ? stepCommand(step) : undefined;
-  const open = running || shown;
+  const command = showDetail ? (details ? stepCommand(step) : detail) : undefined;
+  const open = (details && running) || shown;
+  const heading = shownHeading(step, details);
   const said = note ?? step.note;
   const stamp = step.count === 1 ? toolCallStamp(step, now) : null;
   return (
     <>
-      {step.milestone ? (
+      {step.milestone && !leaving ? (
         <li
           data-testid="run-progress-milestone"
           dir="auto"
@@ -443,7 +495,7 @@ function StepRow({
           {step.milestone}
         </li>
       ) : null}
-      {said ? (
+      {said && !leaving ? (
         <li
           data-testid="tool-step-note"
           className="work-row work-row-plain relative py-1 ps-6 text-body-sm text-foreground/75"
@@ -455,12 +507,14 @@ function StepRow({
         kind={step.kind}
         current={running}
         failed={Boolean(step.failed)}
-        mono={!step.title && Boolean(detail)}
+        live={live}
+        leaving={leaving}
+        mono={details && !step.title && Boolean(detail)}
         title={
           <>
-            {step.title || !stepCommand(step) || stepHeading(step).length <= HEADING_MAX_CHARS
-              ? stepHeading(step)
-              : `${stepHeading(step).slice(0, HEADING_MAX_CHARS)}…`}
+            {step.title || !stepCommand(step) || heading.length <= HEADING_MAX_CHARS
+              ? heading
+              : `${heading.slice(0, HEADING_MAX_CHARS)}…`}
             {step.count > 1 ? ` ×${step.count}` : ""}
           </>
         }
@@ -627,6 +681,9 @@ function UsageText({ label, text }: { label: string; text: string }) {
 function Row({
   kind,
   current = false,
+  live = false,
+  idle = false,
+  leaving = false,
   failed = false,
   mono = false,
   title,
@@ -639,6 +696,12 @@ function Row({
 }: {
   kind: ToolKind | "think";
   current?: boolean;
+  /** Grows into the list as it arrives. */
+  live?: boolean;
+  /** Keeps its place without being seen. */
+  idle?: boolean;
+  /** Closes up as it leaves the list. */
+  leaving?: boolean;
   failed?: boolean;
   mono?: boolean;
   title?: ReactNode;
@@ -649,6 +712,9 @@ function Row({
   open?: boolean;
   children?: ReactNode;
 }) {
+  // Drawn from the first time it opens, so folded code and thinking cost nothing while they stream.
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) setOpened(true);
   const line = (
     <>
       <span
@@ -672,14 +738,17 @@ function Row({
       data-work-row
       data-step-kind={kind}
       data-step-failed={failed || undefined}
-      className="work-row relative animate-in py-1 ps-6 duration-200 fade-in-0 slide-in-from-bottom-1"
+      data-motion={leaving ? "leave" : live ? "enter" : undefined}
+      data-idle={idle || undefined}
+      aria-hidden={idle || leaving || undefined}
+      inert={idle || leaving}
+      className="work-row relative py-1 ps-6"
     >
       <span
         aria-hidden
         data-work-dot={failed ? "failed" : kind}
-        className={`absolute start-1 top-2.5 size-2 rounded-full bg-(--step) ${
-          current ? "ring-4 ring-[color-mix(in_oklab,var(--step)_25%,transparent)]" : ""
-        }`}
+        data-current={(current && !idle) || undefined}
+        className="work-dot absolute start-1 top-2.5 size-2 rounded-full bg-(--step)"
       />
       {onToggle ? (
         <button
@@ -699,7 +768,7 @@ function Row({
           open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
         }`}
       >
-        <div className="min-h-0 overflow-hidden">{children}</div>
+        <div className="min-h-0 overflow-hidden">{opened ? children : null}</div>
       </div>
     </li>
   );

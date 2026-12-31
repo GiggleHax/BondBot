@@ -97,6 +97,31 @@ export async function prepareImageForModel(
   return { data: encoded.data, mimeType: encoded.mimeType };
 }
 
+/** Longest edge of the copy of a picture kept for the chat. */
+const CHAT_PICTURE_MAX_EDGE = 1280;
+
+/** A small copy of a picture a tool returned, for people to see; undefined when unreadable. */
+export async function encodeForChat(
+  bytes: Uint8Array,
+): Promise<{ data: Uint8Array; mimeType: AttachmentImageMimeType } | undefined> {
+  if (!detectImageMimeType(bytes)) return undefined;
+  try {
+    const { default: sharp } = await import("sharp");
+    const data = await sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS, animated: false })
+      .rotate()
+      .resize(CHAT_PICTURE_MAX_EDGE, CHAT_PICTURE_MAX_EDGE, {
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .webp({ quality: 80 })
+      .toBuffer();
+    return { data, mimeType: "image/webp" };
+  } catch (error) {
+    getLogger().warn("chat_picture.decode_failed", { error });
+    return undefined;
+  }
+}
+
 async function encodeForModel(
   bytes: Uint8Array,
   format: string,

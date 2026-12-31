@@ -125,7 +125,17 @@ export function useArtifactImage(
   enabled = true,
   keeper?: ArtifactImageKeeper,
 ) {
-  const [image, setImage] = useState<{ key: string; src: string } | null>(null);
+  return useArtifactImageLoad(target, artifactId, enabled, keeper).src;
+}
+
+/** As useArtifactImage, telling a picture that could not be read from one still on its way. */
+export function useArtifactImageLoad(
+  target: ArtifactTarget | undefined,
+  artifactId: string,
+  enabled = true,
+  keeper?: ArtifactImageKeeper,
+): { src: string | null; failed: boolean } {
+  const [image, setImage] = useState<{ key: string; src: string | null } | null>(null);
   const botId = target && "botId" in target ? target.botId : undefined;
   const groupId = target && "groupId" in target ? target.groupId : undefined;
   useEffect(() => {
@@ -140,11 +150,15 @@ export function useArtifactImage(
         keeper?.keep(download.key, download.entry);
         setImage({ key: download.key, src: objectUrl });
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!cancelled) setImage({ key: download.key, src: null });
+      });
     return () => {
       cancelled = true;
       download.release();
     };
   }, [artifactId, botId, groupId, enabled, keeper]);
-  return enabled && target && image?.key === downloadKey({ target, artifactId }) ? image.src : null;
+  const loaded =
+    enabled && target && image?.key === downloadKey({ target, artifactId }) ? image : null;
+  return { src: loaded?.src ?? null, failed: loaded?.src === null };
 }

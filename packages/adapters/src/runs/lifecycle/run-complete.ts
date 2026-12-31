@@ -55,6 +55,7 @@ import {
   peerReplyWithoutSentinel,
   stripNoResponseReply,
 } from "../assembly/silent-reply.js";
+import { settleStepPictures } from "../turn/step-pictures.js";
 import { keptTurnTranscript, saveLatestStepScreenshot } from "../turn/tool-step-calls.js";
 import { toolUsageForReply } from "../turn/tool-usage-display.js";
 import { enqueueSteeringContinuation, renewRunLease } from "./run-lifecycle.js";
@@ -459,7 +460,7 @@ async function finalReply(ctx: RunContext) {
     reply.messageSegments = reply.messageSegments.filter((block) => block.kind !== "text");
   }
   flushPendingTools(reply);
-  await saveLatestStepScreenshot(ctx);
+  await Promise.all([saveLatestStepScreenshot(ctx), settleStepPictures(ctx)]);
   reply.messageSegments = withReplyToolOutcomes(reply);
   // Silent-allowed runs can choose an explicit NO_RESPONSE or finish empty.
   // Other runs still drop a stray sentinel at the edges of a real reply.

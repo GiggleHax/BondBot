@@ -1163,6 +1163,36 @@ describe("a reply's kept screenshot", () => {
     expect(get).not.toHaveBeenCalled();
   });
 
+  it("opens a picture a step looked at only for the person whose run it was", async () => {
+    const row = {
+      id: "picture-1",
+      userId: actor.userId,
+      botId: "bot-1",
+      groupId: null,
+      runId: "run-1",
+      storageKey: "stored-picture",
+      name: "picture",
+      description: null,
+      mimeType: "image/webp;profile=step-picture",
+      size: 3,
+      version: 1,
+      createdAt: new Date(),
+    };
+    const get = vi.fn(async () => new Uint8Array([1, 2, 3]));
+    const deps = {
+      prisma: { artifact: { findFirst: vi.fn(async () => row) } } as unknown as PrismaClient,
+      artifacts: { get } as unknown as ArtifactStore,
+    };
+    const input = { artifactId: "picture-1", botId: "bot-1" };
+    await expect(
+      getOwnedArtifact(deps, { ...actor, userId: "member-1" }, input),
+    ).rejects.toBeInstanceOf(IsolationError);
+    expect(get).not.toHaveBeenCalled();
+    await expect(getOwnedArtifact(deps, actor, input)).resolves.toMatchObject({
+      mimeType: "image/webp",
+    });
+  });
+
   it("is neither listed as a file's versions nor deletable from a client", async () => {
     const findFirst = vi.fn(async () => null);
     const prisma = { artifact: { findFirst, findMany: vi.fn() } } as unknown as PrismaClient;

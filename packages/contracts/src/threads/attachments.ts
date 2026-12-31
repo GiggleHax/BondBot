@@ -28,12 +28,14 @@ export const ATTACHMENT_IMAGE_MIME_TYPES = [
 
 export type AttachmentImageMimeType = (typeof ATTACHMENT_IMAGE_MIME_TYPES)[number];
 const STEP_SCREENSHOT_PROFILE = ";profile=step-screenshot";
+const STEP_PICTURE_PROFILE = ";profile=step-picture";
 /**
- * A screenshot a reply kept so its later turns can see it again. Stored and read like an image
- * attachment, but this type keeps it out of every file list, search and version history.
+ * An image a reply kept: a screenshot its later turns can see again, or a small copy of a picture
+ * a step looked at. Stored and read like an image attachment, but these types keep it out of every
+ * file list, search and version history.
  */
-export const STEP_SCREENSHOT_MIME_TYPES = ATTACHMENT_IMAGE_MIME_TYPES.map(
-  (type) => `${type}${STEP_SCREENSHOT_PROFILE}`,
+export const STEP_SCREENSHOT_MIME_TYPES = [STEP_SCREENSHOT_PROFILE, STEP_PICTURE_PROFILE].flatMap(
+  (profile) => ATTACHMENT_IMAGE_MIME_TYPES.map((type) => `${type}${profile}`),
 );
 export function stepScreenshotMimeType(imageType: AttachmentImageMimeType): string {
   return `${imageType}${STEP_SCREENSHOT_PROFILE}`;
@@ -41,11 +43,18 @@ export function stepScreenshotMimeType(imageType: AttachmentImageMimeType): stri
 export function isStepScreenshotMimeType(mimeType: string): boolean {
   return mimeType.endsWith(STEP_SCREENSHOT_PROFILE);
 }
+export function stepPictureMimeType(imageType: AttachmentImageMimeType): string {
+  return `${imageType}${STEP_PICTURE_PROFILE}`;
+}
+export function isStepPictureMimeType(mimeType: string): boolean {
+  return mimeType.endsWith(STEP_PICTURE_PROFILE);
+}
 /** The image type a kept screenshot, or an image attachment, shows as; else undefined. */
 export function storedImageMimeType(mimeType: string): AttachmentImageMimeType | undefined {
-  const type = mimeType.endsWith(STEP_SCREENSHOT_PROFILE)
-    ? mimeType.slice(0, -STEP_SCREENSHOT_PROFILE.length)
-    : mimeType;
+  const profile = [STEP_SCREENSHOT_PROFILE, STEP_PICTURE_PROFILE].find((suffix) =>
+    mimeType.endsWith(suffix),
+  );
+  const type = profile ? mimeType.slice(0, -profile.length) : mimeType;
   return (ATTACHMENT_IMAGE_MIME_TYPES as readonly string[]).includes(type)
     ? (type as AttachmentImageMimeType)
     : undefined;

@@ -37,6 +37,8 @@ export type Work = {
   /** How the finished work ended, and when. */
   timing?: ToolActivityTiming;
   durationMs?: number;
+  /** Pictures its steps looked at, each once, oldest first. */
+  pictures: string[];
 };
 
 /** A reply this long, or with a second paragraph, is the answer rather than a line before a step. */
@@ -71,6 +73,7 @@ export function workOf(blocks: readonly MessageBlock[], showReasoning: boolean):
   return {
     steps,
     reasoning,
+    pictures: picturesOf(tools),
     ...(waiting?.note ? { note: waiting.text } : {}),
     ...(liveMessageComposing(blocks) ? { writing: true } : {}),
     ...(tools.length > 0
@@ -78,6 +81,19 @@ export function workOf(blocks: readonly MessageBlock[], showReasoning: boolean):
       : {}),
     ...(groups.length === 1 ? { durationMs: groups[0]!.durationMs } : {}),
   };
+}
+
+function picturesOf(steps: readonly ToolStep[]): string[] {
+  return [
+    ...new Set(
+      steps.flatMap((step) => step.callTimes?.flatMap((call) => call.pictures ?? []) ?? []),
+    ),
+  ];
+}
+
+/** The pictures a message's steps looked at. */
+export function stepPictures(blocks: readonly MessageBlock[]): string[] {
+  return picturesOf(blocks.flatMap((block) => (block.kind === "steps" ? block.steps : [])));
 }
 
 /** The blocks left for the message itself once its work has its own place. */

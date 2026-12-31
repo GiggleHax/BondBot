@@ -5,7 +5,10 @@ import type { ComponentProps } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { typingEffectPreference } from "../../../lib/preferences/chat-style-prefs";
+import {
+  stepDetailsPreference,
+  typingEffectPreference,
+} from "../../../lib/preferences/chat-style-prefs";
 import { LIVE_STEP_WINDOW, WorkTimeline } from "./WorkTimeline";
 import { workOf } from "./work-steps";
 
@@ -25,6 +28,7 @@ const cleanups: (() => void)[] = [];
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
   typingEffectPreference.set(false);
+  stepDetailsPreference.set(true);
 });
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
@@ -64,6 +68,23 @@ const row = (view: ReturnType<typeof mount>, text: string) =>
   view.all("[data-work-row]").find((item) => item.textContent?.includes(text))!;
 
 describe("WorkTimeline", () => {
+  it("keeps code and thinking folded while working until a step is clicked", () => {
+    stepDetailsPreference.set(false);
+    const view = mount();
+    const think: MessageBlock = { kind: "reasoning", reasoning: "I should look first." };
+    view.render([think], true);
+    expect(view.open()).toBe("false");
+
+    const untitled = call("Shell", 0, 1, undefined, "cd /tmp && curl https://example.test");
+    const running = call("Shell", 1, undefined, "Check the page", "curl x");
+    view.render([think, tools(untitled, running)], true);
+    expect(view.open()).toBe("true");
+    expect(view.container.textContent).not.toContain("curl");
+    expect(view.container.textContent).not.toContain("I should look first.");
+    view.click(row(view, "Check the page").querySelector("button")!);
+    expect(row(view, "Check the page").querySelector("pre")?.textContent).toBe("curl x");
+  });
+
   it("opens the running step with its thinking and the whole command", () => {
     const view = mount();
     const command = `curl https://example.test/${"a".repeat(300)}\necho done`;
@@ -172,9 +193,10 @@ echo "$HOME" \\$NO`;
   it("shows that it thinks between steps", () => {
     const view = mount();
     view.render([tools(call("Shell", 0, 2, "Check the page"))], true);
-    expect(row(view, "Thinking…")).toBeTruthy();
+    expect(row(view, "Thinking…").hasAttribute("inert")).toBe(false);
     view.render([tools(call("Shell", 0, 2, "Check the page"), call("Read file", 3))], true);
-    expect(row(view, "Thinking…")).toBeUndefined();
+    // Its place is kept, so the list does not jump as the bot goes back to thinking.
+    expect(row(view, "Thinking…").hasAttribute("inert")).toBe(true);
   });
 
   it("lists only the latest steps of a long live run until asked", () => {

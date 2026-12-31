@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import type { ThreadMessage } from "@rakazo/contracts";
 import { isMarkableImageMimeType } from "@rakazo/contracts";
 import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
 import { ChevronLeft, ChevronRight, Download, Pencil, X } from "lucide-react";
@@ -15,10 +16,15 @@ import {
   useState,
 } from "react";
 import { ArrivingImage } from "../../../components/ArrivingImage";
+import { stepPictures } from "../../../components/messages/work-timeline/work-steps";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { downloadArtifactUrl } from "../../../lib/pages/artifact-open";
 import type { ArtifactImageKeeper } from "../../../lib/pages/use-artifact-image";
-import { useArtifactImage, useArtifactImageKeeper } from "../../../lib/pages/use-artifact-image";
+import {
+  useArtifactImage,
+  useArtifactImageKeeper,
+  useArtifactImageLoad,
+} from "../../../lib/pages/use-artifact-image";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { useNearViewport } from "../../../lib/use-near-viewport";
@@ -91,6 +97,61 @@ export function MessageImageRow({ images }: { images: GalleryImage[] }) {
         );
       })}
     </div>
+  );
+}
+
+/** The pictures a message's steps looked at, as the chat's gallery knows them. */
+export function stepGalleryImages(
+  message: Pick<ThreadMessage, "id" | "threadId" | "blocks">,
+  target: ArtifactTarget,
+): GalleryImage[] {
+  return stepPictures(message.blocks).map((artifactId, index) => ({
+    artifactId,
+    name: `picture-${index + 1}.webp`,
+    target,
+    threadId: message.threadId,
+    messageId: message.id,
+  }));
+}
+
+/** What a bot looked at while it worked: one row of small tiles, following the newest while live. */
+export function StepPictureStrip({ images, live }: { images: GalleryImage[]; live: boolean }) {
+  const strip = useRef<HTMLDivElement>(null);
+  const visible = useNearViewport(strip);
+  const count = images.length;
+  useEffect(() => {
+    const box = strip.current;
+    if (live && box && count > 1) box.scrollTo?.({ left: box.scrollWidth, behavior: "smooth" });
+  }, [live, count]);
+  if (count === 0) return null;
+  return (
+    <div
+      ref={strip}
+      data-testid="step-pictures"
+      className="my-1 flex max-w-full gap-2 overflow-x-auto [scrollbar-width:none] empty:hidden"
+    >
+      {images.map((image) => (
+        <StepPictureTile key={image.artifactId} image={image} visible={visible} />
+      ))}
+    </div>
+  );
+}
+
+function StepPictureTile({ image, visible }: { image: GalleryImage; visible: boolean }) {
+  const { t } = useLingui();
+  const openImage = useOpenImage();
+  const { src, failed } = useArtifactImageLoad(image.target, image.artifactId, visible);
+  // Others in a shared chat may not open what the bot saw for someone else.
+  if (failed) return null;
+  return (
+    <button
+      type="button"
+      aria-label={t`Show ${image.name}`}
+      onClick={() => openImage?.(image)}
+      className="size-32 shrink-0 overflow-hidden rounded-xl bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset max-sm:size-28"
+    >
+      {src ? <ArrivingImage src={src} alt="" className="size-full object-cover" /> : null}
+    </button>
   );
 }
 
