@@ -23,6 +23,7 @@ import {
   userComputerShellStepLabel,
 } from "../tools/run-tools-user-computer.js";
 import type { RuntimeEvent } from "./run-turn.js";
+import { keepStepPictures, settleStepPictures } from "./step-pictures.js";
 import {
   appendToolCompletionAudit,
   logLoopGuardStop,
@@ -109,6 +110,9 @@ function callStepPayload(reply: RunContext["state"]["reply"], executionId: strin
     ...(finishedAt ? { finishedAt } : {}),
     ...(call?.title ? { title: call.title } : {}),
     ...(call?.detail ? { detail: call.detail } : {}),
+    ...(reply.toolPictures?.has(executionId)
+      ? { pictures: reply.toolPictures.get(executionId) }
+      : {}),
   };
 }
 
@@ -210,6 +214,7 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
     keepDisplayToolResult(reply, completion, ctx.secrets);
     await appendToolCompletionAudit(deps, audit, completion, ctx.secrets, finishedAt, {
       refused: refusalCode(result) !== undefined,
+      pictures: await keepStepPictures(ctx, completion),
     });
     return isToolPauseResult(result);
   } catch (error) {
@@ -255,7 +260,7 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, refusal?: To
   ctx.runtimeAbortController.abort();
   ctx.tools.approvedReplays.assertDrained();
   flushPendingTools(reply);
-  await saveLatestStepScreenshot(ctx);
+  await Promise.all([saveLatestStepScreenshot(ctx), settleStepPictures(ctx)]);
   // Calls that had not finished when the loop was stopped never ran to the end.
   reply.messageSegments = withReplyToolOutcomes(reply, "stopped");
   if (!(await renewRunLease(deps, runId, workerId, fence))) return;

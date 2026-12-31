@@ -51,7 +51,9 @@ test("tool activity shows for live and finished runs", async ({ page }, testInfo
     await expect(liveCard.locator("button[aria-controls]")).toContainText(/Working…\s*step 9/);
     await expect(page.getByTestId("tool-rows-hidden")).toHaveText("+1 earlier step");
     await expect(page.getByTestId("tool-rows")).not.toContainText("Open calendar");
-    // The running step is open, with the whole command and nothing cut off.
+    // The running step shows its title; a click opens the whole command with nothing cut off.
+    await expect(page.getByTestId("tool-step-command")).toHaveCount(0);
+    await liveCard.getByRole("button", { name: "Check for conflicts" }).click();
     await expect(page.getByTestId("tool-step-command")).toHaveText(COMMAND);
     await expect(page.getByTestId("tool-step-command")).toBeVisible();
     await expect(page.getByTestId("tool-step-note")).toHaveCount(0);

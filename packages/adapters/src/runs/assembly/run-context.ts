@@ -176,6 +176,10 @@ export interface ReplyState {
   toolOutcomes: Map<string, ToolStepOutcome>;
   /** When each finished call ended (ISO), by execution id; a paused call has not ended. */
   toolFinishedAt: Map<string, string>;
+  /** Copies of the pictures each call looked at, as artifact ids by execution id. */
+  toolPictures?: Map<string, string[]>;
+  /** Picture copies still being saved; the finished reply waits for them. */
+  pendingPictures?: Set<Promise<unknown>>;
   /** What each call that shows as its own step was called with and returned, by execution id. */
   toolStepCalls: Map<string, ToolStepCall>;
   toolUsage?: Map<string, ToolUsageCall>;

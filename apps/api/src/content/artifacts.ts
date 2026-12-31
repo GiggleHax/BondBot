@@ -10,8 +10,10 @@ import {
   attachmentSizeLabel,
   isAttachmentArchiveMimeType,
   isAttachmentAudioMimeType,
+  isStepPictureMimeType,
   isStepScreenshotMimeType,
   STEP_SCREENSHOT_MIME_TYPES,
+  storedImageMimeType,
 } from "@rakazo/contracts";
 import {
   AttachmentValidationError,
@@ -480,7 +482,7 @@ export function createdArtifact(row: Prisma.ArtifactGetPayload<Record<string, ne
 /**
  * The artifact a person's client may read: in the actor's space and, when named, the bot's own
  * (not a group's) or the group's. A reply's kept screenshot is for the bot's own later runs, never
- * for a person's client.
+ * for a person's client. A picture a step looked at opens only for the person whose run it was.
  */
 export async function findClientArtifact(
   prisma: PrismaClient,
@@ -500,7 +502,9 @@ export async function findClientArtifact(
     },
   });
   if (!row || isStepScreenshotMimeType(row.mimeType)) throw new IsolationError();
-  return row;
+  if (!isStepPictureMimeType(row.mimeType)) return row;
+  if (row.userId !== actor.userId) throw new IsolationError();
+  return { ...row, mimeType: storedImageMimeType(row.mimeType) ?? row.mimeType };
 }
 
 export async function getOwnedArtifact(

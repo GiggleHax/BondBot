@@ -92,7 +92,7 @@ describe("thread event reduction", () => {
           name: "web_fetch",
           executionId: "first",
           startedAt,
-          ...(finishFirst ? { finishedAt } : {}),
+          ...(finishFirst ? { finishedAt, pictures: ["picture-1"] } : {}),
         },
       },
       {
@@ -100,7 +100,7 @@ describe("thread event reduction", () => {
         id: "timeline-3",
         seq: finishFirst ? 5 : 6,
         type: "agent.tool.completed",
-        payload: { executionId: "first", finishedAt },
+        payload: { executionId: "first", finishedAt, pictures: ["picture-1"] },
       },
       {
         ...base,
@@ -119,7 +119,11 @@ describe("thread event reduction", () => {
       {
         kind: "steps",
         steps: [
-          { label: "Web fetch", count: 1, callTimes: [{ id: "first", startedAt, finishedAt }] },
+          {
+            label: "Web fetch",
+            count: 1,
+            callTimes: [{ id: "first", startedAt, finishedAt, pictures: ["picture-1"] }],
+          },
           {
             label: "Web fetch",
             count: 1,

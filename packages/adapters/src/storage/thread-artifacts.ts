@@ -15,6 +15,7 @@ import {
   attachmentSizeLabel,
   HISTORY_ATTACHMENTS_PER_RESPONSE,
   MCP_APP_MIME_TYPE,
+  stepPictureMimeType,
   stepScreenshotMimeType,
 } from "@rakazo/contracts";
 import {
@@ -535,6 +536,7 @@ async function storeHiddenArtifact(
   deps: { prisma: PrismaClient; artifacts: ArtifactStore },
   input: HiddenArtifactOwner,
   file: { name: string; mimeType: string; bytes: Uint8Array },
+  { perRun = false }: { perRun?: boolean } = {},
 ): Promise<string> {
   const hash = createHash("sha256").update(file.bytes).digest("hex");
   const owner = {
@@ -545,7 +547,12 @@ async function storeHiddenArtifact(
     memberUserId: await runPrivateMember(deps.prisma, input.runId),
   };
   const existing = await deps.prisma.artifact.findFirst({
-    where: { ...owner, hash, mimeType: file.mimeType },
+    where: {
+      ...owner,
+      hash,
+      mimeType: file.mimeType,
+      ...(perRun ? { runId: input.runId } : {}),
+    },
     select: { id: true },
   });
   if (existing) return existing.id;
@@ -612,4 +619,26 @@ export function storeStepScreenshot(
     mimeType: stepScreenshotMimeType(input.image.mimeType),
     bytes: input.image.data,
   });
+}
+
+/**
+ * Keeps a small copy of a picture a step looked at, for the run's owner to see in the chat. Each
+ * run keeps its own copy, so clearing one reply never takes a picture from another.
+ */
+export function storeStepPicture(
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  input: HiddenArtifactOwner & {
+    image: { mimeType: AttachmentImageMimeType; data: Uint8Array };
+  },
+): Promise<string> {
+  return storeHiddenArtifact(
+    deps,
+    input,
+    {
+      name: "picture",
+      mimeType: stepPictureMimeType(input.image.mimeType),
+      bytes: input.image.data,
+    },
+    { perRun: true },
+  );
 }

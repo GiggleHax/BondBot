@@ -416,7 +416,7 @@ function applyLiveUpdate(
   ownsSteps = true,
 ): MessageBlock[] {
   if (update.type === "tool_finished")
-    return withCallFinished(blocks, update.executionId, update.finishedAt);
+    return withCallFinished(blocks, update.executionId, update.finishedAt, update.pictures);
   // Local addition (BondBot, 2026-11-20): the model's reasoning streams in ahead of everything else and keeps growing.
   if (update.type === "progress" && typeof update.payload?.reasoning === "string") {
     const known = blocks.find((block) => block.kind === "reasoning");
@@ -594,6 +594,7 @@ export function withToolStepOutcomes(
     finishedAt?: string;
     title?: string;
     detail?: string;
+    pictures?: string[];
   }[],
 ): MessageBlock[] {
   let next = 0;
@@ -619,11 +620,12 @@ export function withToolStepOutcomes(
         callTimes: _callTimes,
         ...rest
       } = step;
-      const callTimes = own.map(({ startedAt, finishedAt, title, detail }) => ({
+      const callTimes = own.map(({ startedAt, finishedAt, title, detail, pictures }) => ({
         ...(startedAt ? { startedAt } : {}),
         ...(finishedAt ? { finishedAt } : {}),
         ...(title ? { title } : {}),
         ...(detail ? { detail } : {}),
+        ...(pictures?.length ? { pictures } : {}),
       }));
       // Calls are kept for a step only when every one of them was, all of the same tool.
       const tool = own[0]?.tool;

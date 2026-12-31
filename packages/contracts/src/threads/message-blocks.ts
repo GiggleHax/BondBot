@@ -159,6 +159,8 @@ export const StepCallTimes = z.object({
   title: z.string().optional(),
   /** The command it ran, redacted and bounded; never its output. */
   detail: z.string().optional(),
+  /** Pictures it looked at, as artifact ids. Only the person who started the run may open them. */
+  pictures: z.array(Id).optional(),
 });
 export type StepCallTimes = z.infer<typeof StepCallTimes>;
 

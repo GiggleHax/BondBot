@@ -142,10 +142,11 @@ export async function appendToolCompletionAudit(
   /** When the call ended, as saved on its reply step, so live views show the same time. */
   finishedAt?: string,
   /** The call was turned away with a tagged refusal, already logged by its code alone. */
-  { refused = false }: { refused?: boolean } = {},
+  { refused = false, pictures }: { refused?: boolean; pictures?: string[] } = {},
 ): Promise<void> {
   const payload = toolCompletionAuditPayload(completion, secrets);
   if (finishedAt) payload.finishedAt = finishedAt;
+  if (pictures?.length) payload.pictures = pictures;
   const code = exitCode(completion.result);
   const toolError =
     payload.outcome === "error" &&

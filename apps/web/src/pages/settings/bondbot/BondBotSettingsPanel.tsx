@@ -18,6 +18,7 @@ import type { ChatPalette } from "../../../lib/preferences/chat-style-prefs";
 import {
   appFontPreference,
   chatPalettePreference,
+  stepDetailsPreference,
   textSizePreference,
   typingEffectPreference,
 } from "../../../lib/preferences/chat-style-prefs";
@@ -126,6 +127,16 @@ const FEATURE_GROUPS: readonly { title: string; switches: readonly FeatureSwitch
         set: (on) => reasoningPreference.set(on),
         subscribe: (listener) => reasoningPreference.subscribe(listener),
         use: () => reasoningPreference.use(),
+      },
+      {
+        id: "stepDetails",
+        label: "Open steps while working",
+        hint: "Show each step's code and thinking as it runs.",
+        optIn: true,
+        get: () => stepDetailsPreference.get(),
+        set: (on) => stepDetailsPreference.set(on),
+        subscribe: (listener) => stepDetailsPreference.subscribe(listener),
+        use: () => stepDetailsPreference.use(),
       },
       {
         id: "typingEffect",

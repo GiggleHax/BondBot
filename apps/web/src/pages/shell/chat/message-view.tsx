@@ -105,7 +105,7 @@ import { QuoteWells, ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
 import { HandoffRow } from "./handoff-row";
 import type { GalleryImage } from "./image-gallery";
-import { MessageImageRow } from "./image-gallery";
+import { MessageImageRow, StepPictureStrip, stepGalleryImages } from "./image-gallery";
 import {
   AppConnectCard,
   ArtifactImage,
@@ -475,6 +475,11 @@ export const MessageView = memo(function MessageView({
         finishedAt={message.createdAt}
         loadUsage={loadUsage}
         latestRun={latestRun}
+        pictures={
+          work.pictures.length > 0 ? (
+            <StepPictureStrip images={stepGalleryImages(message, artifactTarget)} live={isLive} />
+          ) : undefined
+        }
         face={
           hideSenderLabel || !speakerName ? (
             <BotAvatar

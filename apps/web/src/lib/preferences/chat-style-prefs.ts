@@ -64,6 +64,13 @@ export const typingEffectPreference = createStoredPreference<boolean>({
   serialize: (enabled) => (enabled ? "on" : "off"),
 });
 
+/** Off by default: a working bot's steps show as titles, and their code and thinking open on a click. */
+export const stepDetailsPreference = createStoredPreference<boolean>({
+  key: "bondbot.stepDetails",
+  parse: (raw) => raw === "on",
+  serialize: (enabled) => (enabled ? "on" : null),
+});
+
 /** Each typeface ships with the app and downloads only once someone picks it. */
 const FONT_FACES = {
   inter: () => import("@fontsource-variable/inter"),
