@@ -96,6 +96,8 @@ vi.mock("./pages/PageAppPage", () => ({
 
 import { App as RawApp } from "./App";
 import { writeComposerDraft } from "./lib/composer/composer-draft";
+// Loads the lazy page up front: a busy test run can take longer to load a file than a test waits.
+import "./pages/integrations/IntegrationCallback";
 
 function App() {
   const [client] = useState(
@@ -129,10 +131,8 @@ it.each([
           </MemoryRouter>,
         ),
       );
-      // The page is a chunk of its own, which a busy machine can take seconds to load.
-      await vi.waitFor(() => expect(container.textContent).toBe("You can close this window."), {
-        timeout: 10_000,
-      });
+      // The page is a chunk of its own.
+      await vi.waitFor(() => expect(container.textContent).toBe("You can close this window."));
       expect(close).toHaveBeenCalledOnce();
       expect(container.querySelector("[data-rakazo-app-state]")).toBeNull();
     } finally {

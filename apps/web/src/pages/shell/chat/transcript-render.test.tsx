@@ -6,6 +6,8 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
+// Voice notes load this in the background; loaded here, it cannot outlive the tests.
+import "../../../lib/voice-notes/recorder";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { pointPanelParts } from "../point-ask/point-panel-parts";
 import { useBotCall } from "../use-bot-call";
